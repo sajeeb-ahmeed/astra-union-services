@@ -58,13 +58,11 @@ test(
         .click();
       const form = page.getByTestId("service-application-form");
       await form.waitFor();
-      // QAFIX-07 (service 36 v6): the establishment-address block is
-      // gated on the NOC subject — a land subject reveals it. The
-      // cascade behaviour asserted below is unchanged.
-      await form.locator("[data-field-path='noc_subject']").selectOption("land");
-      const kind = form.locator("[data-field-path='noc_org_add_type']");
+      // REFMATCH (28 Nov 2026): the reference NOC form's business-address
+      // tab always cascades division → district → upazila → union (no
+      // address-type switch); a changed upazila clears the stale union.
       const selects = form.locator(".geography-picker select");
-      await kind.selectOption("union");
+      await selects.first().waitFor();
       assert.equal(await selects.count(), 4);
       const pick = async (index: number, label: RegExp) => {
         const option = selects.nth(index).locator("option", { hasText: label }).first();
@@ -76,12 +74,13 @@ test(
       await pick(2, /Debidwar/);
       await pick(3, /Subil/);
       assert.equal(await selects.nth(3).inputValue(), "uni-0001");
-      // Urban address: union level disappears and its stored code is dropped.
-      await kind.selectOption("municipality");
-      assert.equal(await selects.count(), 3);
-      assert.equal(await selects.nth(2).inputValue(), "upa-089");
-      await kind.selectOption("union");
-      assert.equal(await selects.count(), 4);
+      // Another upazila: the union chosen under the old one is dropped.
+      const otherUpazila = await selects
+        .nth(2)
+        .locator("option:not([value='']):not([value='upa-089'])")
+        .first()
+        .getAttribute("value");
+      await selects.nth(2).selectOption(otherUpazila!);
       assert.equal(await selects.nth(3).inputValue(), "");
       assert.deepEqual(errors, []);
     } finally {

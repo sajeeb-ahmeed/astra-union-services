@@ -5,8 +5,10 @@ import type {
   LocalizedText,
 } from "./types.js";
 import { deepFreeze } from "./engine.js";
+import { buildRefMatchVersion, refMatchServices } from "./refmatch.js";
 import {
   createSyntheticPayload,
+  syntheticGeography,
   expandedOperationalSchemas,
   buildTradeLicenseV2,
   buildFamilyV2,
@@ -548,9 +550,22 @@ const latestWithQaFix10 = (schema: FormSchema) =>
   qaFix10Schemas.find((item) => item.serviceNo === schema.serviceNo) ??
   latestWithQaFix9(schema);
 
+/** Versions superseded by REFMATCH (reference forms, 28 Nov 2026); retained for pinned applications. */
+export const refMatchSupersededSchemas: readonly FormSchema[] = deepFreeze(
+  [permanentResidentV1, familyV2, tradeLicenseV2, ...expandedOperationalSchemas]
+    .map(latestWithQaFix10)
+    .filter((schema) => refMatchServices.includes(schema.serviceNo)),
+);
+export const refMatchSchemas: readonly FormSchema[] = deepFreeze(
+  refMatchSupersededSchemas.map(buildRefMatchVersion),
+);
+const latestWithRefMatch = (schema: FormSchema) =>
+  refMatchSchemas.find((item) => item.serviceNo === schema.serviceNo) ??
+  latestWithQaFix10(schema);
+
 export const operationalSchemas: readonly FormSchema[] = deepFreeze(
   [permanentResidentV1, familyV2, tradeLicenseV2, ...expandedOperationalSchemas].map(
-    latestWithQaFix10,
+    latestWithRefMatch,
   ),
 );
 
@@ -593,61 +608,83 @@ export const serviceDescriptions: Readonly<Record<number, LocalizedText>> =
   });
 
 /** Initial example payloads for local form testing. */
+const REFMATCH_SYNTHETIC_EXCLUDED = new Set([22]);
 export const demoPayloads: Readonly<
   Record<number, Readonly<Record<string, unknown>>>
 > = deepFreeze({
   ...Object.fromEntries(
-    expandedOperationalSchemas.map(latestWithQaFix10).map((schema) => [
-      schema.serviceNo,
-      createSyntheticPayload(schema),
-    ]),
+    expandedOperationalSchemas
+      .map(latestWithRefMatch)
+      .filter((schema) => !REFMATCH_SYNTHETIC_EXCLUDED.has(schema.serviceNo))
+      .map((schema) => [schema.serviceNo, createSyntheticPayload(schema)]),
   ),
-  45: {
-    permanent_address_bn: "স্থানীয় গ্রাম, স্থানীয় ইউনিয়ন",
-    permanent_address_en: "Sample Village, Local Union",
-    residence_since: "2020-01-01",
-    // QAFIX-09: the v3 form asks which saved address the
-    // certificate carries; the fixture names the permanent one.
+  // REFMATCH: service 22's guardian consent letter is a required upload.
+  // The fixture carries a synthetic handle that is valid for the form;
+  // the API accepts only a real scanned upload in its place.
+  22: {
     address_source: "permanent",
-    purpose: "বাসিন্দা সনদ",
-    purpose_language: "bn",
+    guardian_consent_letter: {
+      attachmentId: "00000000-0000-4000-8000-000000000022",
+      mimeType: "application/pdf",
+      byteLength: 1024,
+    },
+    delivery_language: "bilingual",
+    confirmation: true,
+  },
+  45: {
+    address_source: "permanent",
+    residence_since: "2020-01-01",
     delivery_language: "bilingual",
     confirmation: true,
   },
   2: {
-    household_name_bn: "স্থানীয় পরিবার",
-    household_name_en: "Sample Household",
+    household_name_en: "Sample Household Head",
+    household_name_bn: "স্থানীয় পরিবার প্রধান",
+    household_father_name_en: "Sample Father",
+    household_father_name_bn: "নমুনা পিতা",
+    household_mother_name_en: "Sample Mother",
+    household_mother_name_bn: "নমুনা মাতা",
+    date_of_birth: "1980-01-01",
+    nid_number: "1234567890",
     members: [
       {
-        name_bn: "পরিবারের সদস্য",
-        name_en: "Sample Member",
-        relationship: "self",
+        member_verify_type: "nid",
+        member_verify_no: "1234567891",
         dob: "1990-01-01",
-        is_minor: false,
+        relationship: "son",
+        name_en: "Sample Member",
+        name_bn: "পরিবারের সদস্য",
       },
     ],
     address_source: "permanent",
-    purpose: "পারিবারিক সনদ",
-    purpose_language: "bn",
     delivery_language: "bilingual",
     confirmation: true,
   },
   42: {
-    business_name_bn: "স্থানীয় দোকান",
-    business_name_en: "Sample Shop",
-    business_type: "retail",
-    start_date: "2025-01-01",
-    business_address_bn: "স্থানীয় বাজার, স্থানীয় ইউনিয়ন",
-    business_address_en: "Sample Market, Local Union",
     proprietor_name_bn: "দোকানের মালিক",
     proprietor_name_en: "Sample Proprietor",
-    mobile: "01000000000",
-    has_previous_license: false,
-    confirmation: true,
+    proprietor_mother_name_bn: "নমুনা মাতা",
+    proprietor_mother_name: "Sample Mother",
+    proprietor_father_name_bn: "নমুনা পিতা",
+    proprietor_father_name: "Sample Father",
+    business_mobile: "01000000000",
+    business_village_bn: "স্থানীয় বাজার",
+    business_village_en: "Sample Market",
+    org_location: { ...syntheticGeography },
+    post_office_id: "Sample Post Office",
+    business_ownership: "own",
+    business_address_type: "present",
+    business_ward_no: 1,
+    business_name_bn: "স্থানীয় দোকান",
+    business_name_en: "Sample Shop",
+    business_nature: "retail",
+    business_form: "sole",
+    start_date: "2025-01-01",
+    trade_license_capital: 50000,
+    fiscal_year: "2026-2027",
     address_source: "permanent",
-    purpose: "ট্রেড লাইসেন্স",
-    purpose_language: "bn",
     delivery_language: "bilingual",
+    confirmation: true,
   },
 });
 

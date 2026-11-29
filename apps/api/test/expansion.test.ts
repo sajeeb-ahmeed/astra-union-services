@@ -1,3 +1,5 @@
+import { preRefMatchDemo } from "./fixtures/pinned-demo.js";
+import { cleanAttachment } from "./fixtures/clean-attachment.js";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -465,6 +467,9 @@ test("ALL47-01: every service validates, persists, submits and is issued by the 
       // W-002: the LANGUAGE gate needs both sides of the pair; the demo
       // payload carries only the Bangla occupation, so mirror it in English.
       payload = { ...payload, last_occupation_en: "Sample information" };
+    } else if (no === 22) {
+      // REFMATCH: the guardian consent letter is a required, scanned upload.
+      payload = { ...payload, guardian_consent_letter: await cleanAttachment(base, s.citizen, citizen.id) };
     }
     const created = await req(
       "POST",
@@ -595,13 +600,10 @@ test("GEO-FORM: v3 location selectors reject cross-parent codes server-side and 
     // for service 36 (the NOC subject gating) and QAFIX-08 v6 for
     // services 41 and 42; QAFIX-10 published v7 for service 42
     // (unicode-only — the selector behaviour asserted below is
-    // unchanged).
-    assert.equal(getServiceSchema(no).version, no === 42 ? 7 : 6);
-    // Trade v3 leaves the address type optional; a union applies only to a union address.
-    const payload =
-      no === 42
-        ? { ...getDemoPayload(no), trade_license_org_add_type: "union" }
-        : getDemoPayload(no);
+    // unchanged). REFMATCH published one more version for each (the
+    // reference's business-address tab keeps the location selector).
+    assert.equal(getServiceSchema(no).version, no === 42 ? 8 : 7);
+    const payload = getDemoPayload(no);
     // Shape-valid codes from two different districts: only the database can catch this.
     const crossParent = {
       ...payload,
@@ -852,7 +854,7 @@ test("CER-RENEW: trade renewal preserves lineage, applicant and authority; concu
     req("POST", `/applications/${source.applicationId}/renew`, { order: moneyOrder(42) }, s.citizen),
     req("POST", `/applications/${source.applicationId}/renew`, { order: moneyOrder(42) }, s.citizen),
   ]);
-  assert.deepEqual(concurrent.map((r) => r.status).sort(), [201, 409]);
+  assert.deepEqual(concurrent.map((r) => r.status).sort(), [201, 409], JSON.stringify(concurrent.map((r) => r.body)));
   const child = concurrent.find((r) => r.status === 201)!.body;
   const detail = await req(
     "GET",
@@ -861,8 +863,10 @@ test("CER-RENEW: trade renewal preserves lineage, applicant and authority; concu
     s.citizen,
   );
   assert.equal(detail.body.renewal.sourceCertificateId, source.id);
-  assert.equal(detail.body.payload.previous_license_number, source.number);
-  assert.equal(detail.body.payload.has_previous_license, true);
+  // REFMATCH: the reference trade form has no previous-licence fields;
+  // the lineage above is the link (the certificate prints it from there).
+  assert.equal(detail.body.payload.previous_license_number, undefined);
+  assert.equal(detail.body.renewal.sourceCertificateNumber ?? source.number, source.number);
   assert.equal(
     (await req("POST", `/applications/${child.id}/issue`, {}, s.approver))
       .status,
@@ -1276,7 +1280,9 @@ async function issuedV2ApplicationWith(no: number, overrides: Record<string, str
   ).rows[0];
   const v2 = allServiceSchemaVersions.find((x) => x.serviceNo === no && x.version === 2)!;
   assert.ok(v2 && getServiceSchema(no).version > 2);
-  const { org_location: _dropped, purpose: _purpose, purpose_language: _purposeLanguage, ...rest } = getDemoPayload(no) as Record<string, unknown>;
+  // REFMATCH: the v2-era payload derives from the version current before
+  // the reference-form release (its demo fixture), not today's form.
+  const { org_location: _dropped, purpose: _purpose, purpose_language: _purposeLanguage, ...rest } = preRefMatchDemo(no) as Record<string, unknown>;
   // QAFIX-08: service 42's v2 predates the whole purpose-and-language
   // section, so its v2-era payload also drops address_source and
   // delivery_language (the other two services carried the purpose
@@ -1357,38 +1363,27 @@ async function issuedV2Application(no: number, overrides: Record<string, string>
   return issuedV2ApplicationWith(no, overrides);
 }
 for (const no of [36, 41])
-  test(`B5: a v2-pinned service ${no} application renews unchanged onto v3 when its location text matches`, async () => {
+  test(`B5: a v2-pinned service ${no} application renews on its pinned version — the reference form's new facts cannot be invented`, async () => {
+    // PAR-05 renewed these v2 applications onto the geography versions
+    // when their location text matched the dataset. REFMATCH (28 Nov
+    // 2026) made the current form the reference form, which asks facts a
+    // v2 payload never held (the business-address tab, licence details),
+    // so — like service 42 — the renewal takes the designed pinned
+    // fallback: it renews on v2 with the payload unchanged, and issues.
     const { id, payload } = await issuedV2Application(no);
     // W-002: a policy is published for 41, so its renewal needs the order;
     // 36 has no policy, so an order would be rejected — keep it order-free.
-    // W-013: service 36's v6 added a required noc_subject with no v2
-    // source — a genuine v2 payload cannot validate against v6 without it,
-    // so the citizen supplies it in the renewal form (the renewal renders
-    // from the latest schema; the renew endpoint accepts a payload for
-    // exactly this). Service 41's v2 payload already validates against its
-    // latest, so it renews on the carried payload unchanged.
     const renewal = await req(
       "POST",
       `/applications/${id}/renew`,
-      {
-        ...([41, 42].includes(no) ? { order: moneyOrder(no) } : {}),
-        ...(no === 36 ? { payload: { ...payload, noc_subject: "land" } } : {}),
-      },
+      [41, 42].includes(no) ? { order: moneyOrder(no) } : {},
       s.citizen,
     );
     assert.equal(renewal.status, 201, `Renew v2 ${no}: ${JSON.stringify(renewal.body)}`);
-    assert.equal(renewal.body.locationUpgrade, "RESOLVED");
-    assert.equal(renewal.body.schemaVersion, getServiceSchema(no).version);
+    assert.equal(renewal.body.schemaVersion, 2);
     const child = (await req("GET", `/applications/${renewal.body.id}`, undefined, s.citizen)).body;
-    // Chattogram > Cumilla > Debidwar > Subil Union is the dataset's div-02 > dis-19 > upa-089 > uni-0001.
-    assert.deepEqual(child.payload.org_location, {
-      divisionCode: "div-02",
-      districtCode: "dis-19",
-      upazilaCode: "upa-089",
-      unionCode: "uni-0001",
-    });
-    for (const legacy of ["district_id", "thana_id", "union_id"])
-      assert.equal(child.payload[legacy], undefined);
+    assert.equal(child.payload.org_location, undefined);
+    assert.equal(child.payload.union_id, payload.union_id);
     const approvedRenewal = await approve(renewal.body.id);
     const reissued = await req("POST", `/applications/${renewal.body.id}/issue`, {}, s.approver);
     assert.equal(reissued.status, 200, JSON.stringify(reissued.body));
@@ -1443,8 +1438,9 @@ test("B5/QAFIX-10: a v4-pinned service 27 application renews onto v5 — the rem
     await db.query("SELECT tenant_id,citizen_id,created_by FROM applications WHERE id=$1", [issued.get(27).applicationId])
   ).rows[0];
   const v4 = allServiceSchemaVersions.find((x) => x.serviceNo === 27 && x.version === 4)!;
-  assert.ok(v4 && getServiceSchema(27).version === 5);
-  const { nid_number: _nid, date_of_birth: _dob, passport_number: _pn, ...v4Payload } = getDemoPayload(27) as Record<string, unknown>;
+  // REFMATCH (28 Nov 2026) published v6, the reference form.
+  assert.ok(v4 && getServiceSchema(27).version === 6);
+  const { nid_number: _nid, date_of_birth: _dob, passport_number: _pn, ...v4Payload } = preRefMatchDemo(27) as Record<string, unknown>;
   (v4Payload as Record<string, unknown>).purpose = "পাসপোর্টের জন্য";
   (v4Payload as Record<string, unknown>).purpose_language = "bn";
   const hash = (
@@ -1473,12 +1469,15 @@ test("B5/QAFIX-10: a v4-pinned service 27 application renews onto v5 — the rem
     payload: { ...v4Payload, nid_number: "1234567890", date_of_birth: "1990-05-17" },
   }, s.citizen);
   assert.equal(renewal.status, 201, `Renew v4 27: ${JSON.stringify(renewal.body)}`);
-  assert.equal(renewal.body.schemaVersion, 5);
+  // REFMATCH: the renewal lands on the reference form (v6). The carry-over
+  // keeps only what that form asks — the purpose pair and the identity
+  // fields it no longer asks are dropped, the passport purpose carries.
+  assert.equal(renewal.body.schemaVersion, 6);
   const child = (await req("GET", `/applications/${renewal.body.id}`, undefined, s.citizen)).body;
   assert.equal(child.payload.purpose, undefined);
   assert.equal(child.payload.purpose_language, undefined);
-  assert.equal(child.payload.nid_number, "1234567890");
-  assert.equal(child.payload.date_of_birth, "1990-05-17");
+  assert.equal(child.payload.nid_number, undefined);
+  assert.equal(child.payload.date_of_birth, undefined);
   assert.equal(child.payload.passport_purpose, (v4Payload as Record<string, unknown>).passport_purpose);
   const approvedRenewal = await approve(renewal.body.id);
   const reissued = await req("POST", `/applications/${renewal.body.id}/issue`, {}, s.approver);
@@ -1591,7 +1590,10 @@ test("ALL47-02: every service runs correction -> resubmit -> issue -> verify (to
     return { payload, order };
   };
   const create = async (no: number) => {
-    const { payload, order } = servicePayload(no);
+    const { payload: built, order } = servicePayload(no);
+    // REFMATCH: the guardian consent letter is a required, scanned upload.
+    const payload =
+      no === 22 ? { ...built, guardian_consent_letter: await cleanAttachment(base, s.citizen, citizen.id) } : built;
     const created = await req(
       "POST",
       "/applications",

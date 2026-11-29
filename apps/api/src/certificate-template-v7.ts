@@ -3,6 +3,7 @@ import {
   type FieldDefinition,
   isFieldVisible,
   getServiceSchema,
+  REFERENCE_RELATIONSHIPS,
 } from "@astra/shared-schemas";
 import type { PdfInput, GeoNameParts } from "./certificate-template.js";
 import {
@@ -239,6 +240,10 @@ export const RELATIONSHIP_LABELS: Record<string, { bn: string; en: string }> = {
   aunt: { bn: "চাচি/মামি/খালা", en: "Aunt" },
   guardian: { bn: "অভিভাবক", en: "Guardian" },
 };
+// REFMATCH (28 Nov 2026): the reference master relationship list
+// (shared-schemas refmatch.ts) — every value prints its label.
+for (const option of REFERENCE_RELATIONSHIPS)
+  RELATIONSHIP_LABELS[option.value] ??= { bn: option.label.bn, en: option.label.en };
 export const relationshipLabel = (value: unknown, bn: boolean) => {
   const entry = RELATIONSHIP_LABELS[text(value)];
   return entry ? (bn ? entry.bn : entry.en) : cleanText(value);
@@ -249,6 +254,22 @@ export const DELEGATION_SUBJECT_LABELS: Record<string, { bn: string; en: string 
   representation: { bn: "প্রতিনিধিত্ব", en: "representation" },
   other: { bn: "অন্যান্য", en: "other" },
 };
+// REFMATCH: the reference's delegation subjects (service 5).
+Object.assign(DELEGATION_SUBJECT_LABELS, {
+  sim_card: { bn: "ব্যবহৃত সিম কার্ড উত্তোলন", en: "collecting a used SIM card" },
+  pension: { bn: "পেনশনের টাকা উত্তোলন", en: "drawing pension money" },
+  family_transactions: { bn: "পারিবারিক যাবতীয় লেনদেন", en: "all family transactions" },
+  old_age_allowance: { bn: "বয়স্ক ভাতা উত্তোলন", en: "drawing the old-age allowance" },
+  family_pension_fund: { bn: "পারিবারিক পেনশন/ বদান্য তহবিলের টাকা উত্তোলন", en: "drawing family pension / benevolent fund money" },
+  group_insurance: { bn: "যৌথ বীমা, আনুতোষিক ও অবসর ভাতা", en: "group insurance, gratuity and retirement allowance" },
+  disability_allowance: { bn: "প্রতিবন্ধী ভাতা উত্তোলন", en: "drawing the disability allowance" },
+  widow_allowance: { bn: "বিধবা ও স্বামী পরিত্যক্ত ভাতা উত্তোলন", en: "drawing the widow / deserted-wife allowance" },
+  labour_welfare: { bn: "বাংলাদেশ শ্রমিক কল্যাণ ফাউন্ডেশন অর্থ উত্তোলন", en: "drawing Bangladesh Labour Welfare Foundation money" },
+  burial_grant: { bn: "লাশ ও দাফন বাবদ আর্থিক অনুদানের চেক গ্রহণ", en: "receiving the funeral grant cheque" },
+  passport: { bn: "পাসপোর্ট উত্তোলন", en: "collecting a passport" },
+  freedom_fighter_allowance: { bn: "মুক্তিযোদ্ধা ভাতার টাকা উত্তোলন", en: "drawing the freedom fighter allowance" },
+  bank_savings: { bn: "ব্যাংক হিসাব ও সঞ্চয়পত্র", en: "bank account and savings certificates" },
+});
 /** Marital-status labels (the shared marital status select value set). */
 export const MARITAL_LABELS: Record<string, { bn: string; en: string }> = {
   unmarried: { bn: "অবিবাহিত", en: "Unmarried" },
@@ -653,6 +674,12 @@ export const ATTESTATIONS_BN: Record<number, Attestation> = {
       DELEGATION_SUBJECT_LABELS[text(p.authority_delegation_letter_subject)]?.bn;
     if (!name)
       return "তাঁহার দাখিলকৃত ক্ষমতা অর্পণ পত্র অনুযায়ী মনোনীত ব্যক্তি তাঁহার প্রতিনিধি হিসেবে স্বীকৃত।";
+    // REFMATCH: the reference form names the person who DELEGATES (living or
+    // deceased) and the applicant receives the authority.
+    if (["living", "deceased"].includes(text(p.authority_delegation_letter_type))) {
+      const father = cleanText(p.authority_delegation_letter_father_name_bn);
+      return `${name}${father ? `, পিতা/স্বামীঃ ${father}` : ""} কর্তৃক প্রদত্ত ক্ষমতা অর্পণ পত্র অনুযায়ী তিনি${subject ? ` ${subject} সংক্রান্ত কাজে` : ""} তাঁহার প্রতিনিধি হিসেবে স্বীকৃত।`;
+    }
     return `তাঁহার দাখিলকৃত ক্ষমতা অর্পণ পত্র অনুযায়ী ${name}${present(p.authority_delegation_relationship) ? ` (আবেদনকারীর ${relationshipLabel(p.authority_delegation_relationship, true)})` : ""} কে${subject ? ` ${subject} সংক্রান্ত কাজে` : ""} তাঁহার প্রতিনিধি হিসেবে স্বীকৃতি দেওয়া যাচ্ছে।`;
   },
   6: (p) =>
@@ -975,6 +1002,10 @@ export const ATTESTATIONS_EN: Record<number, Attestation> = {
       : "";
     if (!name)
       return "Under the submitted letter of authority, the nominated person is recognised as the applicant's representative.";
+    if (["living", "deceased"].includes(text(p.authority_delegation_letter_type))) {
+      const father = cleanText(p.authority_delegation_letter_father_name_en);
+      return `Under the letter of authority given by ${name}${father ? `, father/husband: ${father}` : ""}, the applicant is recognised as their representative${subject ? ` for ${subject}` : ""}.`;
+    }
     return `Under the submitted letter of authority, ${name}${relation ? ` (the applicant's ${relation})` : ""} is recognised as the applicant's representative${subject ? ` for ${subject} matters` : ""}.`;
   },
   6: (p) =>
@@ -1496,7 +1527,61 @@ export function tableRelation(
     return bn ? g.bn[gender] : g.en[gender];
   if (["self", "spouse", "child", "parent", "sibling", "other"].includes(value))
     return selectLabel(schema, fieldId, childId, value, bn);
+  // REFMATCH: the reference master list (its labels are already gendered).
+  const known = RELATIONSHIP_LABELS[value];
+  if (known) return bn ? known.bn : known.en;
   return cleanText(value);
+}
+
+/**
+ * REFMATCH (28 Nov 2026): the reference forms renamed a few fields the
+ * certificate bodies read. Fill the keys the bodies already print from the
+ * reference fields — labels in the document's own language — without
+ * touching a key the payload already carries (older versions keep theirs).
+ */
+export function refMatchAliases(
+  serviceNo: number,
+  payload: Record<string, unknown>,
+  schema: FormSchema | undefined,
+  bn: boolean,
+): Record<string, unknown> {
+  const p: Record<string, unknown> = { ...payload };
+  const setIfAbsent = (key: string, value: unknown) => {
+    if (!present(p[key]) && present(value)) p[key] = value;
+  };
+  const label = (id: string, lang: boolean) =>
+    present(p[id]) ? selectLabel(schema, id, undefined, p[id], lang) : "";
+  const join = (...values: unknown[]) => values.map(text).filter(Boolean).join(", ");
+  if ([36, 41, 42].includes(serviceNo) && (present(p.business_village_bn) || present(p.business_village_en))) {
+    const addressBn = join(p.business_holding_bn, p.business_road_bn, p.business_village_bn);
+    const addressEn = join(p.business_holding_en, p.business_road_en, p.business_village_en);
+    if (serviceNo === 42) {
+      setIfAbsent("business_address_bn", addressBn);
+      setIfAbsent("business_address_en", addressEn);
+      setIfAbsent("trade_license_org_ward_no", p.business_ward_no);
+      setIfAbsent("business_type", label("business_nature", bn));
+      setIfAbsent("trade_license_org_type_bn", label("business_form", true));
+      setIfAbsent("trade_license_org_type", label("business_form", false));
+    }
+    if (serviceNo === 41) {
+      setIfAbsent("primises_license_org_type_bn", label("business_nature", true));
+      setIfAbsent("primises_license_org_type", label("business_nature", false));
+      setIfAbsent("primises_license_org_area_holding_bn", addressBn);
+      setIfAbsent("primises_license_org_area_holding", addressEn);
+      setIfAbsent("primises_license_org_ward_no", p.business_ward_no);
+    }
+    if (serviceNo === 36) {
+      setIfAbsent("noc_org_area_holding_bn", addressBn);
+      setIfAbsent("noc_org_area_holding", addressEn);
+    }
+  }
+  if (serviceNo === 46) {
+    setIfAbsent("transport_license_no", p.vehicle_number);
+    setIfAbsent("transport_license_engine_no", p.vehicle_engine_no);
+    setIfAbsent("transport_vehicle_class", label("vehicle_type", bn));
+  }
+  if (serviceNo === 18) setIfAbsent("community_name", label("community_type_id", bn));
+  return p;
 }
 
 export function selectLabel(
@@ -1601,6 +1686,11 @@ export function consentGuardianPurpose(
   const subject = text(p.consent_subject);
   if (!subject) return "";
   const label = selectLabel(schema, "consent_subject", undefined, subject, bn);
+  // REFMATCH (28 Nov 2026): the reference subjects are complete phrases
+  // ("পুলিশ বাহিনীতে যোগদানে", "বিদেশে লেখাপাড়া জন্য", "কাস্টম সিপাহী") —
+  // they print as they are; the older one-word topics keep "… বিষয়ে".
+  const phrase = /(যোগদানে|যোগদান|জন্য|প্রদানে|হওয়ার|হওয়ার|\)|সিপাহী)$/u.test(label.trim());
+  if (phrase) return bn ? label : `for ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
   return bn ? `${label} বিষয়ে` : `in respect of ${label}`;
 }
 /**
@@ -1623,6 +1713,16 @@ export function transferReasonPhrase(p: Record<string, unknown>, bn: boolean): s
   );
   if (other) return other;
   const reason = text(p.application_voter_area_transfer_reason);
+  // REFMATCH (28 Nov 2026): the reference's transfer reasons.
+  const reference: Record<string, { bn: string; en: string }> = {
+    husband_workplace: { bn: "স্বামীর কর্মস্থল পরিবর্তনের কারণে", en: "Following the husband's change of workplace," },
+    live_with_husband: { bn: "স্বামীর সাথে বসবাসের জন্য", en: "To live with the husband," },
+    permanent_settlement: { bn: "স্থায়ীভাবে বসবাসের জন্য", en: "To settle permanently," },
+    live_with_parents: { bn: "পিতা-মাতার সাথে বসবাসের জন্য", en: "To live with the parents," },
+    business: { bn: "ব্যবসার জন্য", en: "For business," },
+    transfer: { bn: "স্থানান্তরের জন্য", en: "For a transfer," },
+  };
+  if (reference[reason]) return bn ? reference[reason].bn : reference[reason].en;
   if (bn) {
     if (reason === "marriage") return "বৈবাহিক সূত্রে";
     if (reason === "employment") return "চাকরির কারণে";
@@ -1925,9 +2025,16 @@ function familyBody(ctx: DocContext): string {
     ? (p.members as Record<string, unknown>[])
     : [];
   const schema = input.schema ?? getServiceSchema(2);
-  const children = members.filter((m) => text(m.relationship) === "child");
-  const sons = children.filter((m) => text(m.gender) === "male").length;
-  const daughters = children.filter((m) => text(m.gender) === "female").length;
+  // REFMATCH: the reference list names sons and daughters directly.
+  const SON = ["son", "adopted_son", "stepson"];
+  const DAUGHTER = ["daughter", "adopted_daughter", "stepdaughter"];
+  const children = members.filter((m) =>
+    ["child", ...SON, ...DAUGHTER].includes(text(m.relationship)),
+  );
+  const childGender = (m: Record<string, unknown>) =>
+    SON.includes(text(m.relationship)) ? "male" : DAUGHTER.includes(text(m.relationship)) ? "female" : text(m.gender);
+  const sons = children.filter((m) => childGender(m) === "male").length;
+  const daughters = children.filter((m) => childGender(m) === "female").length;
   const genderKnown = children.length > 0 && sons + daughters === children.length;
   const counts = !children.length
     ? ""
@@ -2722,10 +2829,11 @@ function qrWithEmblem(qrDataUrl: string, emblemUrl: string | null, qrClass: stri
 }
 
 /* ---------- document assembly ---------- */
-export function renderCertificateHtmlV7(input: PdfInput, qrDataUrl: string): string {
+export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): string {
   const official = process.env.ISSUANCE_MODE === "official";
-  const bn = input.payload.delivery_language !== "en"; // samples are single-language; bilingual renders Bangla (flagged)
-  const serviceNo = input.service.service_no ?? 0;
+  const bn = rawInput.payload.delivery_language !== "en"; // samples are single-language; bilingual renders Bangla (flagged)
+  const serviceNo = rawInput.service.service_no ?? 0;
+  const input: PdfInput = { ...rawInput, payload: refMatchAliases(serviceNo, rawInput.payload, rawInput.schema, bn) };
   const format = certificatePageFormat(serviceNo);
   const issued = input.issuedAt ? new Date(input.issuedAt) : new Date();
   const origin = (() => {

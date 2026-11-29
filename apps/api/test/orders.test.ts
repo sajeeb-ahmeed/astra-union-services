@@ -600,7 +600,8 @@ test("ORDER-07: correction preserves order language and snapshot; uncollected po
   );
   const detail = (await request("GET", `/applications/${ordered.id}`)).body;
   const corrected = await request("PATCH", `/applications/${ordered.id}`, {
-    payload: { ...detail.payload, purpose: "Synthetic corrected purpose" },
+    // REFMATCH: the reference form asks no purpose; the residence date changes.
+    payload: { ...detail.payload, residence_since: "2019-06-01" },
   });
   assert.equal(corrected.status, 200, JSON.stringify(corrected.body));
   await transition(ordered.id, "resubmit", "citizen");

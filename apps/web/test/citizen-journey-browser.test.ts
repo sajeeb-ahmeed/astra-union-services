@@ -116,19 +116,14 @@ test(
       await page.getByRole("button", { name: "Save and continue to the form", exact: true }).click();
       await page.locator(".du-profile-completion").waitFor({ state: "detached" });
 
-      // …and the form opens with them already filled, still editable.
+      // …and the form opens on the reference create step. REFMATCH (28 Nov
+      // 2026): service 45 no longer asks for the address at all — the
+      // certificate takes it from the profile just completed — so nothing
+      // is typed twice (prefill itself: citizen-prefill.test.ts).
       const form = page.getByTestId("service-application-form");
-      const addressBn = form.locator('[data-field-path="permanent_address_bn"]');
-      await addressBn.waitFor();
-      assert.equal(await addressBn.inputValue(), address.bn, "the Bangla address is not typed twice");
-      assert.equal(
-        await form.locator('[data-field-path="permanent_address_en"]').inputValue(),
-        address.en,
-        "the English address is not typed twice",
-      );
-      const { permanent_address_bn: _bn, permanent_address_en: _en, ...rest } = demoPayloads[45] as Record<string, unknown>;
-      await fillApplicationForm(page, rest);
-      await page.locator('[data-field-path="purpose"]').fill("Journey test purpose");
+      await form.locator('[data-field-path="address_source"]').waitFor();
+      assert.equal(await form.locator('[data-field-path="permanent_address_bn"]').count(), 0, "the address is not asked again");
+      await fillApplicationForm(page, demoPayloads[45]);
       await page.getByRole("button", { name: "Next: fees and delivery", exact: true }).click();
       await throughFees(page);
       // On a phone the sticky action bar sits above the bottom tab bar: the

@@ -5,7 +5,12 @@ import { AttachmentStatus } from "../../src/AttachmentStatus.js";
 import { DynamicForm } from "../../src/DynamicForm.js";
 import { api } from "../../src/api.js";
 import { setLanguage, useLanguage } from "../../src/i18n.js";
-import { demoPayloads, getServiceSchema } from "@astra/shared-schemas";
+import { getServiceSchema } from "@astra/shared-schemas";
+import { createSyntheticPayloadForPinned } from "../../../../packages/shared-schemas/test/pinned-fixtures.js";
+
+// REFMATCH (28 Nov 2026): the reference trade form has no nested document
+// rows, so the harness pins the trade version (v7) whose rows it exercises.
+const TRADE_VERSION = 7;
 
 const params = new URLSearchParams(location.search);
 const handle = {
@@ -19,7 +24,7 @@ function Harness() {
   const [context, setContext] = useState("first-application");
   const [mounted, setMounted] = useState(true);
   const initial = () => ({
-    ...demoPayloads[42],
+    ...createSyntheticPayloadForPinned(getServiceSchema(42, TRADE_VERSION), 42),
     attachments: [
       {
         description: "Synthetic evidence",
@@ -47,7 +52,7 @@ function Harness() {
           <DynamicForm
             key={context}
             contextKey={context}
-            schema={getServiceSchema(42)}
+            schema={getServiceSchema(42, TRADE_VERSION)}
             citizenId="22222222-2222-4222-8222-222222222222"
             disabled={params.get("readonly") === "1"}
             value={value}

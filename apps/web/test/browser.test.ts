@@ -221,10 +221,8 @@ test(
       // FULL-UIUX-01 (UX M14): a signed-in citizen applying for themselves
       // skips the citizen step — their own record is pre-selected and the
       // flow opens directly on the application form.
+      // REFMATCH (28 Nov 2026): the reference form asks no purpose.
       await fillApplicationForm(citizen, demoPayloads[45]);
-      await citizen
-        .locator('[data-field-path="purpose"]')
-        .fill("Browser acceptance demonstration");
       await citizen
         .getByRole("button", { name: "Next: fees and delivery", exact: true })
         .click();
@@ -301,9 +299,10 @@ test(
       await action(approver, "Request correction");
       await citizen.reload();
       await openById(citizen, application.reference);
+      // REFMATCH: the correction changes the reference form's own field.
       await citizen
-        .locator('[data-field-path="purpose"]')
-        .fill("Corrected browser acceptance purpose");
+        .locator('[data-field-path="residence_since"]')
+        .fill("2019-06-01");
       const saved = citizen.waitForResponse(
         (r) => r.request().method() === "PATCH",
       );
@@ -429,11 +428,8 @@ test(
       );
       const persisted = await detail.json();
       assert.equal(persisted.versions.length, 2);
-      assert.equal(
-        // QAFIX-01: the purpose is a single field now (was purpose_en).
-        persisted.payload.purpose,
-        "Corrected browser acceptance purpose",
-      );
+      // REFMATCH: the correction changed the residence date.
+      assert.equal(persisted.payload.residence_since, "2019-06-01");
       assert.equal(persisted.application.state, "ISSUED");
       assert.deepEqual(errors, []);
     } finally {
@@ -503,25 +499,6 @@ test(
         .click();
       await fillApplicationForm(page, demoPayloads[42]);
       await page
-        .getByRole("button", { name: "Add supporting documents", exact: false })
-        .click();
-      await page
-        .getByLabel("Document description", { exact: false })
-        .fill("Synthetic PDF evidence");
-      const uploadResponse = page.waitForResponse(
-        (r) =>
-          r.url().endsWith("/attachments") && r.request().method() === "POST",
-      );
-      await page.locator('input[type="file"]').setInputFiles({
-        name: "synthetic.pdf",
-        mimeType: "application/pdf",
-        buffer: fs.readFileSync("execution/browser-resident-demo.pdf"),
-      });
-      assert.equal((await uploadResponse).status(), 201);
-      await page.getByTestId("attachment-status").waitFor();
-      await page.getByText("Waiting for safety check", { exact: true }).waitFor();
-      assert.equal(await page.getByRole("link", { name: "Download document", exact: true }).count(), 0);
-      await page
         .getByRole("button", { name: "Next: fees and delivery", exact: true })
         .click();
       await completeFees(page);
@@ -540,6 +517,41 @@ test(
         path: "execution/screenshots/mobile-trade.png",
         fullPage: true,
       });
+      // REFMATCH (28 Nov 2026): the reference trade form has no free
+      // uploads; the real private upload runs on service 22's required
+      // guardian consent letter (the reference's own upload).
+      await nav(page, "Service catalog");
+      await page.locator("button.svc-card", { hasText: "Unmarried Certificate" }).filter({ hasNotText: "Death" }).click();
+      await page.locator(".ax-citizen input").first().check();
+      await page
+        .getByRole("button", { name: "Next: application form", exact: true })
+        .click();
+      const uploadResponse = page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/attachments") && r.request().method() === "POST",
+      );
+      await page.locator('input[type="file"][data-field-path="guardian_consent_letter"]').setInputFiles({
+        name: "synthetic.pdf",
+        mimeType: "application/pdf",
+        buffer: fs.readFileSync("execution/browser-resident-demo.pdf"),
+      });
+      assert.equal((await uploadResponse).status(), 201);
+      await page.getByTestId("attachment-status").waitFor();
+      await page.getByText("Waiting for safety check", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("link", { name: "Download document", exact: true }).count(), 0);
+      await fillApplicationForm(page, { address_source: "permanent", delivery_language: "bilingual", confirmation: true });
+      await page
+        .getByRole("button", { name: "Next: fees and delivery", exact: true })
+        .click();
+      await completeFees(page);
+      const consentResponse = page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/applications") && r.request().method() === "POST",
+      );
+      await page
+        .getByRole("button", { name: "Save as draft only", exact: true })
+        .click();
+      assert.equal((await consentResponse).status(), 201);
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth > innerWidth,

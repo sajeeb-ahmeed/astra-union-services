@@ -130,11 +130,11 @@ test("order browser: explicit office fees, citizen-first quote acceptance, bilin
     // FULL-UIUX-01 (UX M14): a signed-in citizen applying for themselves
     // skips the citizen step — the flow opens on the application form.
     await fillApplicationForm(citizen, demoPayloads[45]);
-    await citizen.locator('[data-field-path="purpose"]').fill("Preserved custom order purpose");
+    // REFMATCH: the reference form's own field (no purpose is asked).
+    await citizen.locator('[data-field-path="residence_since"]').fill("2019-06-01");
     // Form values survive an interface-language switch before the fees step is reached.
     await language(citizen, "বাংলা");
-    // QAFIX-01: the purpose is one field now (was purpose_en).
-    assert.equal(await citizen.locator('[data-field-path="purpose"]').inputValue(), "Preserved custom order purpose");
+    assert.equal(await citizen.locator('[data-field-path="residence_since"]').inputValue(), "2019-06-01");
     await language(citizen, "English");
     await citizen.getByRole("button", { name: "Next: fees and delivery", exact: true }).click();
     await citizen.locator("#order-language").waitFor();

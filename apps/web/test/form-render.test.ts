@@ -15,6 +15,11 @@ import {
 } from "@astra/shared-schemas";
 import { DynamicForm } from "../src/DynamicForm.js";
 import { setLanguage } from "../src/i18n.js";
+import { createSyntheticPayloadForPinned } from "../../../packages/shared-schemas/test/pinned-fixtures.js";
+// REFMATCH (28 Nov 2026): these component tests pin the versions current
+// before the reference-form release (and their demo payloads).
+const PINNED_VERSIONS: Record<number, number> = {"1": 4, "2": 6, "3": 5, "4": 6, "5": 5, "6": 4, "7": 5, "8": 4, "9": 4, "10": 5, "11": 5, "12": 4, "13": 4, "14": 5, "15": 4, "16": 5, "17": 4, "18": 6, "19": 5, "20": 5, "21": 5, "22": 4, "23": 5, "24": 5, "25": 5, "26": 5, "27": 5, "28": 4, "29": 6, "30": 5, "31": 6, "32": 5, "33": 4, "34": 5, "35": 4, "36": 6, "37": 6, "38": 6, "39": 5, "40": 6, "41": 6, "42": 7, "43": 6, "44": 5, "45": 4, "46": 5, "47": 4};
+const pinnedDemo = (no: number) => createSyntheticPayloadForPinned(getServiceSchema(no, PINNED_VERSIONS[no]), no);
 
 test.beforeEach(() => setLanguage("en"));
 
@@ -95,9 +100,9 @@ test("FOR-01: actual React renderer renders all 47 captured service entries and 
 });
 
 test("operational labels switch languages and private upload accept rules render from the shared profile", () => {
-  const schema = getServiceSchema(42);
+  const schema = getServiceSchema(42, 7);
   const payload = {
-    ...demoPayloads[42],
+    ...pinnedDemo(42),
     attachments: [{ description: "Demo evidence" }],
   };
   const html = render(schema, payload);
@@ -137,8 +142,8 @@ test("nested family member rows expose local conditional guardian only for a min
     is_minor: true,
     guardian_name_bn: "নমুনা অভিভাবক",
   };
-  const payload = { ...demoPayloads[2], members: [adult, minor] };
-  const html = render(getServiceSchema(2), payload);
+  const payload = { ...pinnedDemo(2), members: [adult, minor] };
+  const html = render(getServiceSchema(2, 6), payload);
   const ids = controls(html).map((control) => control.id);
   assert.ok(ids.some((id) => id.endsWith("-members[0].name_bn")));
   assert.ok(ids.some((id) => id.endsWith("-members[1].guardian_name_bn")));
@@ -146,11 +151,11 @@ test("nested family member rows expose local conditional guardian only for a min
   assert.ok(html.includes("Remove 1"));
   assert.ok(html.includes("Remove 2"));
   assert.ok(html.includes("Guardian name (Bangla)"));
-  assert.equal(validateForm(getServiceSchema(2), payload).valid, true);
+  assert.equal(validateForm(getServiceSchema(2, 6), payload).valid, true);
 });
 
 test("checkboxes use strict boolean semantics: false remains unchecked, true checks the declaration", () => {
-  const html = render(getServiceSchema(42), demoPayloads[42]);
+  const html = render(getServiceSchema(42, 7), pinnedDemo(42));
   const previous = controls(html).find((control) =>
     control.id.endsWith("-has_previous_license"),
   )!;
@@ -162,8 +167,8 @@ test("checkboxes use strict boolean semantics: false remains unchecked, true che
   assert.ok(confirmation.attributes.includes('checked=""'));
   assert.ok(
     !controls(
-      render(getServiceSchema(42), {
-        ...demoPayloads[42],
+      render(getServiceSchema(42, 7), {
+        ...pinnedDemo(42),
         confirmation: "true",
       }),
     )
@@ -173,14 +178,14 @@ test("checkboxes use strict boolean semantics: false remains unchecked, true che
 });
 
 test("conditional trade previous-license control is hidden until selected and has an associated label", () => {
-  const schema = getServiceSchema(42);
+  const schema = getServiceSchema(42, 7);
   assert.ok(
-    !controls(render(schema, demoPayloads[42])).some((control) =>
+    !controls(render(schema, pinnedDemo(42))).some((control) =>
       control.id.endsWith("-previous_license_number"),
     ),
   );
   const html = render(schema, {
-    ...demoPayloads[42],
+    ...pinnedDemo(42),
     has_previous_license: true,
     previous_license_number: "DEMO-OLD-001",
   });
@@ -191,17 +196,17 @@ test("conditional trade previous-license control is hidden until selected and ha
   assert.ok(html.includes(`for="${previous.id}"`));
   assert.ok(html.includes("Previous license number"));
   setLanguage("bn");
-  assert.ok(render(schema, { ...demoPayloads[42], has_previous_license: true, previous_license_number: "DEMO-OLD-001" }).includes("পূর্বের লাইসেন্স নম্বর"));
+  assert.ok(render(schema, { ...pinnedDemo(42), has_previous_license: true, previous_license_number: "DEMO-OLD-001" }).includes("পূর্বের লাইসেন্স নম্বর"));
   assert.ok(html.includes("DEMO-OLD-001"));
 });
 
 test("field errors link bilingual error content to the exact nested input", () => {
-  const schema = getServiceSchema(2);
+  const schema = getServiceSchema(2, 6);
   const payload = {
-    ...demoPayloads[2],
+    ...pinnedDemo(2),
     members: [
       {
-        ...(demoPayloads[2].members as Record<string, unknown>[])[0],
+        ...(pinnedDemo(2).members as Record<string, unknown>[])[0],
         name_bn: "",
       },
     ],
@@ -224,8 +229,8 @@ test("field errors link bilingual error content to the exact nested input", () =
 });
 
 test("repeatable group errors are focusable and programmatically linked to their group", () => {
-  const schema = getServiceSchema(2);
-  const payload = { ...demoPayloads[2], members: [] };
+  const schema = getServiceSchema(2, 6);
+  const payload = { ...pinnedDemo(2), members: [] };
   const issues = validateForm(schema, payload).issues;
   const html = render(schema, payload, issues);
   const group = [...html.matchAll(/<div\b([^>]*)>/g)]
@@ -241,15 +246,15 @@ test("repeatable group errors are focusable and programmatically linked to their
 
 test("disabled application controls include nested add/remove and upload actions", () => {
   const payload = {
-    ...demoPayloads[2],
+    ...pinnedDemo(2),
     members: [
       {
-        ...(demoPayloads[2].members as Record<string, unknown>[])[0],
+        ...(pinnedDemo(2).members as Record<string, unknown>[])[0],
         attachments: [{ description: "Demo evidence" }],
       },
     ],
   };
-  const html = render(getServiceSchema(2), payload, [], true);
+  const html = render(getServiceSchema(2, 6), payload, [], true);
   assert.ok(
     controls(html).every((control) =>
       control.attributes.includes('disabled=""'),
@@ -264,13 +269,13 @@ test("disabled application controls include nested add/remove and upload actions
 
 test("saved private handles render fail-closed status without disabling readonly refresh", () => {
   const payload = {
-    ...demoPayloads[42],
+    ...pinnedDemo(42),
     attachments: [{ description: "Synthetic evidence", file: {
       attachmentId: "11111111-1111-4111-8111-111111111111",
       mimeType: "application/pdf", byteLength: 16,
     } }],
   };
-  const html = render(getServiceSchema(42), payload, [], true);
+  const html = render(getServiceSchema(42, 7), payload, [], true);
   assert.ok(html.includes('data-testid="attachment-status"'));
   assert.ok(html.includes("Checking document safety status"));
   assert.ok(!html.includes("Download document"));
