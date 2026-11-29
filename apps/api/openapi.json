@@ -16604,7 +16604,7 @@
                   },
                   "reason": {
                     "type": "string",
-                    "description": "z.string().trim().min(8).max(500).optional()"
+                    "description": "z.string().trim().max(500).optional()"
                   }
                 },
                 "required": [
@@ -16641,14 +16641,11 @@
           "422": {
             "description": "Validated request failed."
           }
-        },
-        "x-error-codes": [
-          "422:REASON_REQUIRED"
-        ]
+        }
       },
       "delete": {
         "summary": "Remove an office certificate asset (seal or signature)",
-        "description": "Removes the current seal or signature by writing a tombstone version (the history is kept) and an audit event. A reason of 8-500 characters is mandatory (422 REASON_REQUIRED when missing, as for a replace). Serialised with uploads by the same advisory lock. A later upload is a replace of the tombstone. Office admin or chairman (approver) of the caller's own office (officeActor).",
+        "description": "Removes the current seal or signature by writing a tombstone version (the history is kept) and an audit event. An optional reason (up to 500 characters) is recorded in the history when provided; it is never required. Serialised with uploads by the same advisory lock. A later upload is a replace of the tombstone. Office admin or chairman (approver) of the caller's own office (officeActor).",
         "tags": [
           "Certificates"
         ],
@@ -16682,7 +16679,7 @@
                 "properties": {
                   "reason": {
                     "type": "string",
-                    "description": "z.string().trim().min(8).max(500).optional()"
+                    "description": "z.string().trim().max(500).optional()"
                   }
                 }
               }
@@ -16717,8 +16714,7 @@
           }
         },
         "x-error-codes": [
-          "404:NOT_FOUND",
-          "422:REASON_REQUIRED"
+          "404:NOT_FOUND"
         ]
       }
     },

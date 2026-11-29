@@ -25,7 +25,8 @@ import type { Auth } from "./app.js";
  * Validation reuses the attachment pipeline's decodeUpload() — magic-byte
  * signature checked against the declared type, 2 MiB cap — restricted here to
  * PNG/JPEG artwork. Versions are append-only: a replace INSERTs the next
- * version and an immutable change row (reason mandatory), and the same event
+ * version and an immutable change row (reason optional since 29 Nov 2026 —
+ * recorded when provided, never required), and the same event
  * lands in audit_events, so asset changes show in the office audit log and
  * the owner's audit view. Removal (WS-5, migration 059) is a tombstone, not
  * a delete: DELETE INSERTs the next version with removed = true, copying the
@@ -225,7 +226,9 @@ certificateAssetsRouter.put(
       .object({
         mimeType: z.enum(["image/png", "image/jpeg"]),
         base64: z.string().max(2796204),
-        reason: z.string().trim().min(8).max(500).optional(),
+        // Reason is optional (owner order, 29 Nov 2026): any non-empty text
+        // up to 500 chars is recorded; absent or blank stores NULL.
+        reason: z.string().trim().max(500).optional(),
       })
       .strict()
       .parse(req.body);
@@ -237,12 +240,6 @@ certificateAssetsRouter.put(
         `cert-assets:${a.tenantId}:${kind}`,
       ]);
       const current = await currentAsset(db, a.tenantId, kind);
-      if (current && !input.reason)
-        fail(
-          422,
-          "REASON_REQUIRED",
-          "Replacing an existing certificate asset requires a reason (at least 8 characters).",
-        );
       const version = (current?.version ?? 0) + 1;
       const row = (
         await db.query(
@@ -267,7 +264,7 @@ certificateAssetsRouter.put(
           kind,
           version,
           current ? "REPLACED" : "UPLOADED",
-          input.reason ?? null,
+          input.reason ? input.reason : null,
           a.userId,
         ],
       );
@@ -312,24 +309,21 @@ certificateAssetsRouter.put(
  * WS-5 ASSETS-REMOVE: remove one kind's current asset. Nothing is ever
  * deleted — the endpoint INSERTs a tombstone version (removed = true,
  * previous row's bytes copied so the table CHECKs still pass) plus a REMOVED
- * change row (reason mandatory, 8–500 chars, same rule as replace) and an
- * audit event. A missing reason fails 422 REASON_REQUIRED, exactly like a
- * reason-less replace; a re-upload afterwards is a replace of the tombstone,
- * so it needs a reason and takes version = tombstone.version + 1.
+ * change row and an audit event. The reason is optional (owner order,
+ * 29 Nov 2026): recorded when provided, never required. A re-upload
+ * afterwards is a replace of the tombstone and takes
+ * version = tombstone.version + 1.
  */
 certificateAssetsRouter.delete(
   "/office/certificate-assets/:kind",
   wrap(async (req, res) => {
     const a = officeActor(req);
     const kind = kindOf(String(req.params.kind).toLowerCase());
-    // The reason is mandatory for a removal — the same audit rule as a
-    // replace (8–500 chars). It is optional in the schema so a missing
-    // reason fails below with REASON_REQUIRED, exactly like PUT does for a
-    // replace; a present-but-short reason fails here with INPUT_INVALID.
-    // A body-less DELETE has req.body undefined: treat it as an empty
-    // object so it also fails REASON_REQUIRED, not INPUT_INVALID.
+    // The reason is optional (owner order, 29 Nov 2026): any non-empty text
+    // up to 500 chars is recorded; absent or blank stores NULL. A body-less
+    // DELETE has req.body undefined: treat it as an empty object.
     const input = z
-      .object({ reason: z.string().trim().min(8).max(500).optional() })
+      .object({ reason: z.string().trim().max(500).optional() })
       .strict()
       .parse(req.body ?? {});
     const result = await transaction(a.tenantId, async (db) => {
@@ -340,12 +334,6 @@ certificateAssetsRouter.delete(
       const current = await currentAsset(db, a.tenantId, kind);
       if (!current || current.removed)
         fail(404, "NOT_FOUND", "No such certificate asset.");
-      if (!input.reason)
-        fail(
-          422,
-          "REASON_REQUIRED",
-          "Removing a certificate asset requires a reason (at least 8 characters).",
-        );
       const source = (
         await db.query(
           "SELECT mime_type, byte_length, content_sha256, bytes FROM office_certificate_assets WHERE id=$1",
@@ -370,7 +358,7 @@ certificateAssetsRouter.delete(
       ).rows[0];
       await db.query(
         "INSERT INTO office_certificate_asset_changes(tenant_id,asset_id,kind,version,action,reason,changed_by) VALUES($1,$2,$3,$4,'REMOVED',$5,$6)",
-        [a.tenantId, row.id, kind, version, input.reason, a.userId],
+        [a.tenantId, row.id, kind, version, input.reason ? input.reason : null, a.userId],
       );
       await audit(
         db,

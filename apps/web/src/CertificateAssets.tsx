@@ -67,9 +67,9 @@ const readFile = (file: File) =>
  * CERTASSETS-01: the office's certificate assets (logo, seal, chairman's
  * signature). Uploaded once here, stored per office, and picked up
  * dynamically by every certificate the office issues afterwards. Replacing
- * an asset requires a reason and keeps the full version history. The
- * chairman's printed name and designation come from the issuing chairman's
- * own account profile, so they are not duplicated here.
+ * an asset keeps the full version history; a reason may be noted but is
+ * never required. The chairman's printed name and designation come from the
+ * issuing chairman's own account profile, so they are not duplicated here.
  */
 export function CertificateAssetsSettings() {
   const pick = (text: { bn: string; en: string }) => choose(text);
@@ -135,28 +135,19 @@ export function CertificateAssetsSettings() {
    * WS-5 ASSETS-REMOVE: remove the current asset of one kind. The server
    * keeps a tombstone version (nothing is deleted): history keeps the
    * REMOVED entry, already-issued certificates never change, and the kind
-   * can be uploaded again afterwards. The reason is mandatory (8–500 chars,
-   * same rule as replace) and is asked inside the confirmation dialog.
+   * can be uploaded again afterwards. A reason may be noted in the dialog
+   * but is never required.
    */
   const remove = async () => {
     if (!removeKind) return;
     const kind = removeKind;
     const reason = removeReason.trim();
-    if (reason.length < 8 || reason.length > 500) {
-      setRemoveError(
-        pick({
-          bn: "সরানোর কারণ লিখুন (কমপক্ষে ৮ অক্ষর)।",
-          en: "Write a reason for removing (at least 8 characters).",
-        }),
-      );
-      return;
-    }
     setBusy(true);
     setMessage("");
     setErrorMessage("");
     setRemoveError("");
     try {
-      await api(`/office/certificate-assets/${kind.toLowerCase()}`, "DELETE", { reason });
+      await api(`/office/certificate-assets/${kind.toLowerCase()}`, "DELETE", reason ? { reason } : {});
       setReasons((prev) => ({ ...prev, [kind]: "" }));
       setRemoveKind(null);
       setRemoveReason("");
@@ -179,8 +170,8 @@ export function CertificateAssetsSettings() {
       <h2>{pick({ bn: "সনদে ব্যবহৃত ছবি", en: "Certificate images" })}</h2>
       <p>
         {pick({
-          bn: "অফিসের লোগো, সিল এবং চেয়ারম্যানের স্বাক্ষরের ছবি একবার এখানে আপলোড করুন। এরপর এই অফিসের প্রতিটি সনদে এগুলো নিজে থেকে ছাপা হবে। কোনো ছবি আর দরকার না হলে সেটি সরিয়েও ফেলা যায় — সরানোর কারণসহ ইতিহাসে থেকে যায়, আর ইতিমধ্যে ইস্যু করা সনদ কখনো বদলায় না।",
-          en: "Upload the office logo, seal and the chairman's signature once here. Every certificate this office issues afterwards prints them automatically. An image that is no longer needed can also be removed — the removal stays in the history with its reason, and certificates already issued never change.",
+          bn: "অফিসের লোগো, সিল এবং চেয়ারম্যানের স্বাক্ষরের ছবি একবার এখানে আপলোড করুন। এরপর এই অফিসের প্রতিটি সনদে এগুলো নিজে থেকে ছাপা হবে। কোনো ছবি আর দরকার না হলে সেটি সরিয়েও ফেলা যায় — সরানোর তথ্য ইতিহাসে থেকে যায়, আর ইতিমধ্যে ইস্যু করা সনদ কখনো বদলায় না।",
+          en: "Upload the office logo, seal and the chairman's signature once here. Every certificate this office issues afterwards prints them automatically. An image that is no longer needed can also be removed — the removal stays in the history, and certificates already issued never change.",
         })}
       </p>
       {message && (
@@ -244,13 +235,12 @@ export function CertificateAssetsSettings() {
               </div>
               {item.current && (
                 <label>
-                  {pick({ bn: "বদলানোর কারণ (বাধ্যতামূলক)", en: "Reason for replacing (required)" })}
+                  {pick({ bn: "বদলানোর কারণ (ঐচ্ছিক)", en: "Reason for replacing (optional)" })}
                   <input
                     value={reasons[item.kind] ?? ""}
                     onChange={(e) =>
                       setReasons((prev) => ({ ...prev, [item.kind]: e.target.value }))
                     }
-                    minLength={8}
                     maxLength={500}
                   />
                 </label>
@@ -322,8 +312,8 @@ export function CertificateAssetsSettings() {
       </fieldset>
       {/* WS-5 ASSETS-REMOVE: the irreversible-decision confirmation — an
           in-app modal following the WorkspaceApp pattern (QAFIX-09/B1),
-          never window.confirm. It names the image it will act on and asks
-          for the mandatory removal reason before anything is removed. */}
+          never window.confirm. It names the image it will act on and offers
+          an optional removal reason before anything is removed. */}
       {removeKind && (
         <div
           className="ws-confirm-backdrop"
@@ -348,16 +338,15 @@ export function CertificateAssetsSettings() {
             </h2>
             <p>
               {pick({
-                bn: "এখন থেকে ইস্যু করা সনদে এই অংশটি ছাপা হবে না। সরানোর কারণসহ ইতিহাসে থেকে যাবে, আর ইতিমধ্যে ইস্যু করা সনদ বদলাবে না। প্রয়োজনে পরে আবার আপলোড করা যাবে।",
-                en: "Certificates issued from now on will not print this part. The removal stays in the history with its reason, already-issued certificates will not change, and the image can be uploaded again later if needed.",
+                bn: "এখন থেকে ইস্যু করা সনদে এই অংশটি ছাপা হবে না। সরানোর তথ্য ইতিহাসে থেকে যাবে, আর ইতিমধ্যে ইস্যু করা সনদ বদলাবে না। প্রয়োজনে পরে আবার আপলোড করা যাবে।",
+                en: "Certificates issued from now on will not print this part. The removal stays in the history, already-issued certificates will not change, and the image can be uploaded again later if needed.",
               })}
             </p>
             <label>
-              {pick({ bn: "সরানোর কারণ (বাধ্যতামূলক)", en: "Reason for removing (required)" })}
+              {pick({ bn: "সরানোর কারণ (ঐচ্ছিক)", en: "Reason for removing (optional)" })}
               <input
                 value={removeReason}
                 onChange={(e) => setRemoveReason(e.target.value)}
-                minLength={8}
                 maxLength={500}
               />
             </label>

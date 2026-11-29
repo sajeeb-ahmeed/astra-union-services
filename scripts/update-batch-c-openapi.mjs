@@ -97,7 +97,7 @@ const ROUTES = [
     "method": "delete",
     "path": "/api/v1/office/certificate-assets/{kind}",
     "summary": "Remove an office certificate asset (seal or signature)",
-    "description": "Removes the current seal or signature by writing a tombstone version (the history is kept) and an audit event. A reason of 8-500 characters is mandatory (422 REASON_REQUIRED when missing, as for a replace). Serialised with uploads by the same advisory lock. A later upload is a replace of the tombstone. Office admin or chairman (approver) of the caller's own office (officeActor).",
+    "description": "Removes the current seal or signature by writing a tombstone version (the history is kept) and an audit event. An optional reason (up to 500 characters) is recorded in the history when provided; it is never required. Serialised with uploads by the same advisory lock. A later upload is a replace of the tombstone. Office admin or chairman (approver) of the caller's own office (officeActor).",
     "tag": "Certificates",
     "visibility": "authenticated",
     "source": "certificate-assets.ts:321",
@@ -110,8 +110,7 @@ const ROUTES = [
     "inlineLimit": null,
     "statuses": [],
     "errorCodes": [
-      "404:NOT_FOUND",
-      "422:REASON_REQUIRED"
+      "404:NOT_FOUND"
     ],
     "queryParams": [],
     "bodyKeys": [
@@ -120,7 +119,7 @@ const ROUTES = [
         "optional": true,
         "nullable": false,
         "type": "string",
-        "raw": "z.string().trim().min(8).max(500).optional()"
+        "raw": "z.string().trim().max(500).optional()"
       }
     ],
     "queryKeys": null,
@@ -4527,9 +4526,7 @@ const ROUTES = [
     "limiters": [],
     "inlineLimit": null,
     "statuses": [],
-    "errorCodes": [
-      "422:REASON_REQUIRED"
-    ],
+    "errorCodes": [],
     "queryParams": [],
     "bodyKeys": [
       {
@@ -4551,7 +4548,7 @@ const ROUTES = [
         "optional": true,
         "nullable": false,
         "type": "string",
-        "raw": "z.string().trim().min(8).max(500).optional()"
+        "raw": "z.string().trim().max(500).optional()"
       }
     ],
     "queryKeys": null,
