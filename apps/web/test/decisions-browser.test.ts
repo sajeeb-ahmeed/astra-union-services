@@ -160,3 +160,56 @@ test("Decisions in the browser: the Chairman rejects (citizen sees the reason) a
     await browser.close();
   }
 });
+
+test("R19: the citizen cancels through the reason dialog (no reason, no cancel)", { timeout: 240000 }, async () => {
+  const browser = await launch();
+  const errors: string[] = [];
+  try {
+    // ---- setup through the API: one submitted application.
+    const api = await browser.newContext();
+    const citizenCsrf = await apiLogin(api.request, "citizen@alpha.local.test");
+    const citizenId = (await (await api.request.get(`${origin}/api/v1/citizens`)).json()).items[0].id;
+    const created = await api.request.post(`${origin}/api/v1/applications`, {
+      data: { citizenId, serviceNo: 2, payload: (demoPayloads as any)[2] },
+      headers: { "X-CSRF-Token": citizenCsrf },
+    });
+    assert.equal(created.status(), 201, await created.text());
+    const body = await created.json();
+    const submitted = await api.request.post(`${origin}/api/v1/applications/${body.id}/transition`, {
+      data: { action: "submit" },
+      headers: { "X-CSRF-Token": citizenCsrf },
+    });
+    assert.equal(submitted.status(), 200, await submitted.text());
+    await api.close();
+    const reference = String(body.reference).replace(/\D/g, "");
+
+    // ---- the citizen cancels in the UI.
+    const citizenContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await citizenContext.addInitScript(() => localStorage.setItem("astra.language", "en"));
+    const citizen = await citizenContext.newPage();
+    citizen.on("pageerror", (e) => errors.push(`citizen: ${e.message}`));
+    await signIn(citizen, "citizen@alpha.local.test");
+    await openApplication(citizen, reference);
+    await citizen.getByRole("button", { name: "Cancel application", exact: true }).click();
+    const confirm = citizen.locator('[data-testid="confirm-transition"]');
+    await confirm.waitFor();
+    // Confirming without a reason is blocked in the dialog — nothing is sent.
+    await confirm.click();
+    await citizen.getByText("Choose or write a cancellation reason.", { exact: true }).waitFor();
+    assert.ok(await confirm.isVisible(), "the dialog stays open without a reason");
+    // With a preset reason the cancellation goes through.
+    await citizen.locator('[data-testid="dialog-reason"]').selectOption("no-longer-needed");
+    const cancelled = citizen.waitForResponse((r) => r.url().endsWith("/transition") && r.request().method() === "POST");
+    await confirm.click();
+    const cancelResponse = await cancelled;
+    assert.equal(cancelResponse.status(), 200, await cancelResponse.text());
+    assert.equal((await cancelResponse.json()).state, "CANCELLED");
+    // The detail refreshes after the transition; wait for it to land.
+    await citizen.getByText("Cancelled", { exact: true }).first().waitFor();
+    const detail = await citizen.locator("main").innerText();
+    assert.match(detail, /Cancelled/i, "the citizen sees the application cancelled");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

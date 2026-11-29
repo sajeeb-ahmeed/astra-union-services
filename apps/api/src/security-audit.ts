@@ -63,7 +63,12 @@ export type PlatformSecurityAction =
   | "TENANT_VERIFIED"
   | "TENANT_VERIFICATION_REFUSED"
   | "TENANT_BILLING_MODE_CHANGED"
-  | "CERTIFICATE_FEES_CHANGED";
+  | "CERTIFICATE_FEES_CHANGED"
+  // R19 owner dashboard (Md decisions 29 Nov 2026)
+  | "OWNER_OFFICE_USER_CREATED"
+  | "OWNER_OFFICE_USER_UPDATED"
+  | "OWNER_BACKUP_EXPORTED"
+  | "OWNER_BACKUP_IMPORTED";
 
 export type IdentifierKind =
   | "email"

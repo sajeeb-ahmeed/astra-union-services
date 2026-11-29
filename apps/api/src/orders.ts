@@ -294,6 +294,29 @@ export async function saveApplicationOrder(
       [tenantId, order.couponCode, applicationId, order.discountMinor],
     );
 }
+/**
+ * R19 dead-end fix: re-applying a rejected application in an office with
+ * an order policy used to fail 409 ORDER_REQUIRED because the UI sends
+ * no order preferences on that path. Reuse the source application's
+ * snapshot preferences against the CURRENT policy version (a coupon is
+ * never carried over — it may have expired or been redeemed).
+ */
+export async function reuseSourceOrder(
+  db: DB,
+  tenantId: string,
+  serviceNo: number,
+  sourceApplicationId: string,
+): Promise<OrderInput | undefined> {
+  const policy = await currentPolicy(db, tenantId, serviceNo);
+  if (!policy) return undefined;
+  const source = await getApplicationOrder(db, sourceApplicationId);
+  if (!source) return undefined;
+  return {
+    policyVersion: policy.version,
+    preferences: source.preferences as Preferences,
+  };
+}
+
 export async function getApplicationOrder(db: DB, applicationId: string) {
   const row = (
     await db.query(

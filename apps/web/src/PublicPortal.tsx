@@ -40,7 +40,7 @@ import "./public-usability.css";
 import "./public-portal.css";
 // Public pages need names only; canonical metadata parity is checked by the web tests.
 import serviceCatalog from "./service-catalog.js";
-import { api, items } from "./api.js";
+import { api, items, ApiError } from "./api.js";
 import { ServicePriceList, taka } from "./ServicePriceList.js";
 import { DesignatedOfficers, OfficeInclusionForm } from "./OfficeInclusion.js";
 import { OfficeSelfSetupForm } from "./OfficeSelfSetup.js";
@@ -225,12 +225,19 @@ function ApplicationTracking() {
     setResult(null);
     try {
       setResult(await api(`/track/${encodeURIComponent(reference.trim())}`));
-    } catch {
+    } catch (e) {
+      // R19: a server/network failure is not "not found" — only a 404
+      // means the reference is wrong.
       setMessage(
-        choose({
-          bn: "আবেদনটি পাওয়া যায়নি। সম্পূর্ণ রেফারেন্স নম্বরটি যাচাই করে আবার চেষ্টা করুন।",
-          en: "Application not found. Check the full reference and try again.",
-        }),
+        e instanceof ApiError && e.status === 404
+          ? choose({
+              bn: "আবেদনটি পাওয়া যায়নি। সম্পূর্ণ রেফারেন্স নম্বরটি যাচাই করে আবার চেষ্টা করুন।",
+              en: "Application not found. Check the full reference and try again.",
+            })
+          : choose({
+              bn: "এখন যাচাই করা যাচ্ছে না। কিছুক্ষণ পরে আবার চেষ্টা করুন।",
+              en: "Could not check right now. Please try again in a moment.",
+            }),
       );
     } finally {
       setBusy(false);

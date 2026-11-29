@@ -225,7 +225,17 @@ export function OwnerPlans() {
       </label>
       {error && (
         <p role="alert" className="error">
-          {error}
+          {error}{" "}
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setError("");
+              void load();
+            }}
+          >
+            {choose({ bn: "আবার চেষ্টা করুন", en: "Try again" })}
+          </button>
         </p>
       )}
       {message && (

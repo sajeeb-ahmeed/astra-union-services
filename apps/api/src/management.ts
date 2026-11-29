@@ -1336,7 +1336,7 @@ managementRouter.get(
             )
           ).rowCount! > 0;
       }
-      return users.map(camelRow);
+      return users.map((u) => ({ ...camelRow(u), self: u.id === a.userId }));
     });
     res.json({ items: rows });
   }),
@@ -1823,15 +1823,24 @@ managementRouter.patch(
     const a = role(req, ["owner"]),
       id = uuid.parse(req.params.id),
       d = z
-        .object({ status: z.enum(["ACTIVE", "SUSPENDED"]) })
+        .object({
+          status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
+          // R19 owner control centre: the owner may also correct the
+          // office's display names (audited like the status change).
+          nameBn: z.string().min(2).max(150).optional(),
+          nameEn: z.string().min(2).max(150).optional(),
+        })
         .strict()
+        .refine((v) => v.status !== undefined || v.nameBn !== undefined || v.nameEn !== undefined, {
+          message: "Nothing to change.",
+        })
         .parse(req.body);
     const item = await transaction(id, async (db) => {
       const t = (
-        await db.query("UPDATE tenants SET status=$2 WHERE id=$1 RETURNING *", [
-          id,
-          d.status,
-        ])
+        await db.query(
+          "UPDATE tenants SET status=coalesce($2,status),name_bn=coalesce($3,name_bn),name_en=coalesce($4,name_en) WHERE id=$1 RETURNING *",
+          [id, d.status ?? null, d.nameBn ?? null, d.nameEn ?? null],
+        )
       ).rows[0];
       if (!t) fail(404, "NOT_FOUND", "Tenant not found.");
       await audit(db, id, a.userId, "TENANT_STATUS_UPDATED", id, d);
@@ -1842,7 +1851,7 @@ managementRouter.patch(
       actorId: a.userId,
       actorRole: a.role,
       action: "TENANT_STATUS_UPDATED",
-      metadata: { tenantId: id, status: d.status },
+      metadata: { tenantId: id, ...d },
     });
     res.json(item);
   }),

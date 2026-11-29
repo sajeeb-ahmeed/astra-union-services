@@ -211,3 +211,48 @@ test("Phase 4b: the database recomputes every discount and keeps redemptions app
     /Append-only/,
   );
 });
+
+test("R19/BUG-2: re-apply in a policy office reuses the source order preferences instead of 409", async () => {
+  // The synthetic office starts with no credits; the first submit needs 1.
+  const credited = await req(
+    "POST",
+    `/owner/tenants/${tenantId}/adjust`,
+    { delta: 100, reason: "Synthetic credits for the reapply test" },
+    s.owner,
+  );
+  assert.equal(credited.status, 201, JSON.stringify(credited.body));
+  const approverEmail = `approver@${slug}.test`;
+  const created = await req(
+    "POST",
+    "/admin/users",
+    { email: approverEmail, displayName: "Synthetic coupon approver", password, role: "approver" },
+    s.admin,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const approverId = created.body.id as string;
+  const authorized = await req(
+    "PUT",
+    `/admin/authorizations/${approverId}/45`,
+    { active: true, authorityNote: "Synthetic authorization for the reapply test" },
+    s.admin,
+  );
+  assert.equal(authorized.status, 200, JSON.stringify(authorized.body));
+  await login("approver", approverEmail, password);
+  const applied = await apply();
+  assert.equal(applied.status, 201, JSON.stringify(applied.body));
+  const id = applied.body.id as string;
+  const submitted = await req("POST", `/applications/${id}/transition`, { action: "submit" }, s.admin);
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  const rejected = await req(
+    "POST",
+    `/applications/${id}/transition`,
+    { action: "reject", reason: "Synthetic rejection for reapply" },
+    s.approver,
+  );
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  const reapplied = await req("POST", `/applications/${id}/reapply`, {}, s.admin);
+  assert.equal(reapplied.status, 201, JSON.stringify(reapplied.body));
+  const child = (await req("GET", `/applications/${reapplied.body.id}`, undefined, s.admin)).body;
+  assert.ok(child.order, "the re-application carries an order snapshot");
+  assert.equal(child.order.preferences.deliveryMode, "office_collection");
+});

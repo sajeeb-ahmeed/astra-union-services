@@ -52,6 +52,14 @@ export function CitizenDocumentsVault({
   const [busyKind, setBusyKind] = useState<string>("");
   const [error, setError] = useState("");
 
+  const loadDocuments = () =>
+    api(`/citizens/${citizen.id}/documents`)
+      .then((r) => {
+        setDocuments(r.items ?? []);
+        setError("");
+      })
+      .catch((e) => setError((e as Error).message));
+
   useEffect(() => {
     let active = true;
     api(`/citizens/${citizen.id}/documents`)
@@ -172,7 +180,10 @@ export function CitizenDocumentsVault({
       })}
       {error && (
         <div className="error" role="alert">
-          {t(error)}
+          {t(error)}{" "}
+          <button type="button" className="text-button" onClick={() => void loadDocuments()}>
+            {t("আবার চেষ্টা করুন / Try again")}
+          </button>
         </div>
       )}
     </div>

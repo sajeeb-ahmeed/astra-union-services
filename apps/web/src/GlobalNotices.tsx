@@ -37,15 +37,34 @@ type PublicCoupon = {
 export function GlobalNoticeBanner() {
   useLanguage();
   const [notices, setNotices] = useState<GlobalNotice[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
     let active = true;
     api("/global-notices")
-      .then((r) => active && setNotices(Array.isArray(r?.items) ? r.items : []))
-      .catch(() => active && setNotices([]));
+      .then((r) => {
+        if (!active) return;
+        setNotices(Array.isArray(r?.items) ? r.items : []);
+        setFailed(false);
+      })
+      .catch(() => active && setFailed(true));
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadKey]);
+  // R19/F7: a failed banner load is visible (small, muted) with a retry —
+  // never a silent empty strip.
+  if (failed && !notices.length)
+    return (
+      <div className="du-global-notices" role="region" aria-label={choose({ bn: "ঘোষণা", en: "Announcements" })}>
+        <article className="du-global-notice">
+          <span>{choose({ bn: "ঘোষণাগুলো লোড করা যায়নি।", en: "Announcements could not be loaded." })}</span>
+          <button type="button" className="text-button" onClick={() => setReloadKey((k) => k + 1)}>
+            {choose({ bn: "আবার চেষ্টা করুন", en: "Try again" })}
+          </button>
+        </article>
+      </div>
+    );
   if (!notices.length) return null;
   return (
     <div className="du-global-notices" role="region" aria-label={choose({ bn: "ঘোষণা", en: "Announcements" })}>

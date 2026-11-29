@@ -132,10 +132,11 @@ test(
       await page.getByText(/New recharge requests are paused/).waitFor();
       const item = page.locator(".owner-recharges .recharge-item", { hasText: `TXN-${stamp}` });
       await item.waitFor();
-      // Rejecting without a reason is refused by the server.
-      await item.getByRole("button", { name: "Reject", exact: true }).click();
-      await page.locator(".owner-recharges [role=status]").first().waitFor();
+      // R19: Reject stays disabled until the mandatory note is written
+      // (previously the click reached the server and failed there).
+      assert.equal(await item.getByRole("button", { name: "Reject", exact: true }).isDisabled(), true);
       await item.locator("input").fill("Deposit not on the statement");
+      assert.equal(await item.getByRole("button", { name: "Reject", exact: true }).isEnabled(), true);
       await item.getByRole("button", { name: "Reject", exact: true }).click();
       await page.getByText("Rejected.", { exact: true }).waitFor();
       await item.waitFor({ state: "detached" });

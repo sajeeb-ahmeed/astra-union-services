@@ -4,6 +4,7 @@ import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { demoPayloads } from "@astra/shared-schemas";
 import { app } from "../src/app.js";
+import { closePdfBrowser } from "../src/pdf.js";
 import { pool, adminConnectionString } from "../src/db.js";
 
 // Phase 4 Stage 3 workflows — Batch A: S-011 (per-service authorization on
@@ -71,6 +72,9 @@ after(async () => {
   // test itself; this is a backstop so a failure mid-test cannot leave the
   // seeded approver unauthorized for the rest of the suite.
   await setApproverAuthorization(45, true);
+  // R19 tests approve+issue, which launches the PDF browser; close it or
+  // the test process never exits.
+  await closePdfBrowser().catch(() => {});
   server.close();
   await admin.end();
   await pool.end();
@@ -482,7 +486,9 @@ test("W-015: an application past its charter date is flagged overdue", async () 
   } finally {
     // Cancelling through the API leaves a coherent CANCELLED row behind
     // (its events are append-only); the overdue count drops back.
-    await req("POST", `/applications/${id}/transition`, { action: "cancel" }, "citizen");
+    // R19: cancel requires a reason — without one this cleanup 422'd
+    // silently and the row stayed SUBMITTED.
+    await req("POST", `/applications/${id}/transition`, { action: "cancel", reason: "test cleanup" }, "citizen");
   }
 });
 
@@ -494,4 +500,158 @@ test("W-015: without a charter policy there is no due date and nothing is overdu
   assert.equal(row.charterDays, null);
   assert.equal(row.dueAt, null);
   assert.equal(row.overdue, false);
+});
+
+test("R19: cancel requires a reason — reason-less cancel is 422, with reason it cancels", async () => {
+  const id = await submittedApplication(45);
+  const noReason = await req("POST", `/applications/${id}/transition`, { action: "cancel" }, "citizen");
+  assert.equal(noReason.status, 422, JSON.stringify(noReason.body));
+  assert.equal(noReason.body.error.code, "REASON_REQUIRED");
+  const blankReason = await req("POST", `/applications/${id}/transition`, { action: "cancel", reason: "   " }, "citizen");
+  assert.equal(blankReason.status, 422, JSON.stringify(blankReason.body));
+  const cancelled = await req("POST", `/applications/${id}/transition`, { action: "cancel", reason: "no longer needed" }, "citizen");
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.equal(cancelled.body.state, "CANCELLED");
+});
+
+test("R19: staff cancel also requires and accepts a reason", async () => {
+  const id = await submittedApplication(45);
+  const noReason = await req("POST", `/applications/${id}/transition`, { action: "cancel" }, "staff");
+  assert.equal(noReason.status, 422, JSON.stringify(noReason.body));
+  assert.equal(noReason.body.error.code, "REASON_REQUIRED");
+  const cancelled = await req("POST", `/applications/${id}/transition`, { action: "cancel", reason: "duplicate application" }, "staff");
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.equal(cancelled.body.state, "CANCELLED");
+});
+
+test("R19: reject, correction and summon require a reason (422), and succeed with one", async () => {
+  const id = await submittedApplication(45);
+  const rejectNoReason = await req("POST", `/applications/${id}/transition`, { action: "reject" }, "approver");
+  assert.equal(rejectNoReason.status, 422, JSON.stringify(rejectNoReason.body));
+  assert.equal(rejectNoReason.body.error.code, "REASON_REQUIRED");
+  const correctionNoReason = await req("POST", `/applications/${id}/transition`, { action: "request_correction" }, "approver");
+  assert.equal(correctionNoReason.status, 422, JSON.stringify(correctionNoReason.body));
+  assert.equal(correctionNoReason.body.error.code, "REASON_REQUIRED");
+  const summonNoReason = await req("POST", `/applications/${id}/transition`, { action: "summon" }, "approver");
+  assert.equal(summonNoReason.status, 422, JSON.stringify(summonNoReason.body));
+  assert.equal(summonNoReason.body.error.code, "REASON_REQUIRED");
+  const summoned = await req("POST", `/applications/${id}/transition`, { action: "summon", reason: "Come to the office on Sunday" }, "approver");
+  assert.equal(summoned.status, 200, JSON.stringify(summoned.body));
+  assert.equal(summoned.body.state, "SUBMITTED");
+  const rejected = await req("POST", `/applications/${id}/transition`, { action: "reject", reason: "information is incomplete" }, "approver");
+  assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.state, "REJECTED");
+});
+
+test("R19/B5: staff saving the masked NID back does not corrupt the stored value", async () => {
+  const created = await req("POST", "/applications", { citizenId, serviceNo: 2, payload: demoPayloads[2] }, "staff");
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.id as string;
+  const staffView = (await req("GET", `/applications/${id}`, undefined, "staff")).body;
+  const masked = staffView.versions[staffView.versions.length - 1].payload.nid_number;
+  assert.equal(masked, "••••890", "staff read is masked (S-010)");
+  const patched = await req("PATCH", `/applications/${id}`, { payload: { ...demoPayloads[2], nid_number: masked }, partial: true }, "staff");
+  assert.equal(patched.status, 200, JSON.stringify(patched.body));
+  const citizenView = (await req("GET", `/applications/${id}`, undefined, "citizen")).body;
+  const stored = citizenView.versions[citizenView.versions.length - 1].payload.nid_number;
+  assert.equal(stored, "1234567890", "the real NID survived the staff save");
+  const submitted = await req("POST", `/applications/${id}/transition`, { action: "submit" }, "staff");
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.state, "SUBMITTED");
+});
+
+test("R19/BUG-3: svc1 submit without an order fails early with AMOUNTS_REQUIRED (no APPROVED trap)", async () => {
+  const created = await req("POST", "/applications", { citizenId, serviceNo: 1, payload: demoPayloads[1] }, "staff");
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const submitted = await req("POST", `/applications/${created.body.id}/transition`, { action: "submit" }, "staff");
+  assert.equal(submitted.status, 422, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.error.code, "AMOUNTS_REQUIRED");
+});
+
+test("R19/BUG-4: svc10 submit with BN occupation but no EN pair fails early naming the field", async () => {
+  const created = await req("POST", "/applications", { citizenId, serviceNo: 10, payload: demoPayloads[10] }, "staff");
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const submitted = await req("POST", `/applications/${created.body.id}/transition`, { action: "submit" }, "staff");
+  assert.equal(submitted.status, 422, JSON.stringify(submitted.body));
+  assert.equal(submitted.body.error.code, "LANGUAGE_VALUE_MISSING");
+  assert.match(submitted.body.error.message, /last_occupation_en/);
+});
+
+test("R19: correction from APPROVED is refused once a certificate is issued", async () => {
+  // The seed ships a seal but no signature; upload one so approval issues.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  ).toString("base64");
+  const uploaded = await req("PUT", "/office/certificate-assets/signature", { mimeType: "image/png", base64: png }, "admin");
+  assert.ok([200, 201].includes(uploaded.status), JSON.stringify(uploaded.body));
+  const id = await submittedApplication(45);
+  const approved = await req("POST", `/applications/${id}/transition`, { action: "approve" }, "approver");
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  const correction = await req("POST", `/applications/${id}/transition`, { action: "request_correction", reason: "Too late now" }, "approver");
+  assert.equal(correction.status, 409, JSON.stringify(correction.body));
+});
+
+test("R19: gate-blocked approval (no signature) can be sent back for correction from APPROVED", async () => {
+  const id = await submittedApplication(45);
+  const tenantId = (
+    await admin.query("SELECT tenant_id FROM applications WHERE id=$1", [id])
+  ).rows[0].tenant_id;
+  await admin.query(
+    "UPDATE office_certificate_assets SET removed=true WHERE tenant_id=$1 AND kind='SIGNATURE'",
+    [tenantId],
+  );
+  try {
+    const approved = await req("POST", `/applications/${id}/transition`, { action: "approve" }, "approver");
+    assert.equal(approved.status, 422, JSON.stringify(approved.body));
+    assert.equal(approved.body.error.code, "SIGNATURE_MISSING");
+    const detail = (await req("GET", `/applications/${id}`, undefined, "approver")).body;
+    assert.equal(detail.application.state, "APPROVED", "approval was recorded on the gate");
+    const correction = await req("POST", `/applications/${id}/transition`, { action: "request_correction", reason: "Signature missing at the office" }, "approver");
+    assert.equal(correction.status, 200, JSON.stringify(correction.body));
+    assert.equal(correction.body.state, "CORRECTION_REQUIRED");
+  } finally {
+    await admin.query(
+      "UPDATE office_certificate_assets SET removed=false WHERE tenant_id=$1 AND kind='SIGNATURE'",
+      [tenantId],
+    );
+  }
+});
+
+test("R19/F4: chairman (approver) cancel — needs authorization + reason, then cancels", async () => {
+  const id = await submittedApplication(45);
+  // No reason → 422 (authorization is active for 45 in the seed).
+  const noReason = await req("POST", `/applications/${id}/transition`, { action: "cancel" }, "approver");
+  assert.equal(noReason.status, 422, JSON.stringify(noReason.body));
+  assert.equal(noReason.body.error.code, "REASON_REQUIRED");
+  // Without per-service authorization → 403.
+  await setApproverAuthorization(45, false);
+  const unauthorized = await req(
+    "POST",
+    `/applications/${id}/transition`,
+    { action: "cancel", reason: "Chairman cancelling this application" },
+    "approver",
+  );
+  assert.equal(unauthorized.status, 403, JSON.stringify(unauthorized.body));
+  await setApproverAuthorization(45, true);
+  // Authorized + reason → cancelled.
+  const cancelled = await req(
+    "POST",
+    `/applications/${id}/transition`,
+    { action: "cancel", reason: "Chairman cancelling this application" },
+    "approver",
+  );
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+  assert.equal(cancelled.body.state, "CANCELLED");
+});
+
+test("R19/F8: canApprove follows the full authorization predicate", async () => {
+  const id = await submittedApplication(45);
+  const detail = await req("GET", `/applications/${id}`, undefined, "approver");
+  assert.equal(detail.status, 200, JSON.stringify(detail.body));
+  assert.equal(detail.body.canApprove, true);
+  await setApproverAuthorization(45, false);
+  const denied = await req("GET", `/applications/${id}`, undefined, "approver");
+  assert.equal(denied.body.canApprove, false);
+  await setApproverAuthorization(45, true);
 });

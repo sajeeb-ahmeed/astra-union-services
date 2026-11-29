@@ -124,7 +124,7 @@ export function OwnerPointsAdjust({ tenantId }: { tenantId: string }) {
           if (!minor) throw Error(label("শূন্যের বেশি লিখুন।", "Enter more than zero."));
           await api(`/owner/tenants/${tenantId}/points/adjust`, "POST", {
             deltaMinor: direction === "credit" ? minor : -minor,
-            reason,
+            reason: reason.trim(),
             requestKey,
           });
           setRequestKey(randomUUID());

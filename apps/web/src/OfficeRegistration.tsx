@@ -29,6 +29,8 @@ export function OfficeRegistration() {
     });
   }, [language]);
   const [offices, setOffices] = useState<any[] | null>(null);
+  const [officesError, setOfficesError] = useState("");
+  const [officesRetry, setOfficesRetry] = useState(0);
   const [tenantId, setTenantId] = useState("");
   const [types, setTypes] = useState<any[]>([]);
   const [accountType, setAccountType] = useState("");
@@ -49,9 +51,18 @@ export function OfficeRegistration() {
       );
       return [first, ...rest].flatMap((r) => items(r));
     })()
-      .then(setOffices)
-      .catch(() => setOffices([]));
-  }, []);
+      .then((loaded) => {
+        setOffices(loaded);
+        setOfficesError("");
+      })
+      // R19 dead-end fix: a failed office load used to collapse into an
+      // empty list — the form could never be submitted and nothing said
+      // why. Surface the error with a retry instead.
+      .catch((e) => {
+        setOffices(null);
+        setOfficesError((e as Error).message);
+      });
+  }, [officesRetry]);
   useEffect(() => {
     setAccountType("");
     setTypes([]);
@@ -116,6 +127,21 @@ export function OfficeRegistration() {
           }}
         >
           <div className="form-grid">
+            {officesError && (
+              <p role="alert" className="error">
+                {officesError}{" "}
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setOfficesError("");
+                    setOfficesRetry((n) => n + 1);
+                  }}
+                >
+                  {choose({ bn: "আবার চেষ্টা করুন", en: "Retry" })}
+                </button>
+              </p>
+            )}
             <label htmlFor="office-reg-office">
               {choose({ bn: "অফিস", en: "Office" })}
               <select

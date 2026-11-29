@@ -73,7 +73,7 @@ test("campaign pattern: one citizen session submits many applications in sequenc
   assert.ok(citizenId);
   // The 47-service campaign pattern, reduced to a representative spread: create + submit in
   // sequence, ordinary navigation interleaved, identity checked throughout.
-  for (const serviceNo of [45, 1, 12, 30, 47, 23]) {
+  for (const serviceNo of [45, 2, 12, 30, 47, 23]) {
     const created = await request("POST", "/applications", {
       ...citizen,
       body: {

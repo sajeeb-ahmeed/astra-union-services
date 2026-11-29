@@ -164,6 +164,27 @@ export function assertCertificateGates(prepared: any): void {
   }
 
   // 3 — BN/EN pair completeness.
+  const missing = missingLanguagePairValues(serviceNo, payload);
+  if (missing.length) {
+    throw new ApiError(
+      422,
+      "LANGUAGE_VALUE_MISSING",
+      `Issuance is blocked: the application is missing the paired-language value(s): ${missing.join(", ")}. Both language versions of the certificate must render from their own values.`,
+      { missing },
+    );
+  }
+}
+
+/**
+ * R19: the same pair check, exported so submit/resubmit can fail early
+ * with the missing field named instead of trapping an approved
+ * application at issuance (e.g. svc10 last_occupation_en is optional in
+ * the schema but mandatory for the bilingual certificate).
+ */
+export function missingLanguagePairValues(
+  serviceNo: number,
+  payload: Record<string, unknown>,
+): string[] {
   const missing: string[] = [];
   for (const [bnKey, enKey] of LANGUAGE_PAIRS[serviceNo] ?? []) {
     const b = present(payload[bnKey]);
@@ -179,12 +200,5 @@ export function assertCertificateGates(prepared: any): void {
     const e = present(payload.property_description_en);
     if (!legacy && b !== e) missing.push(b ? "property_description_en" : "property_description_bn");
   }
-  if (missing.length) {
-    throw new ApiError(
-      422,
-      "LANGUAGE_VALUE_MISSING",
-      `Issuance is blocked: the application is missing the paired-language value(s): ${missing.join(", ")}. Both language versions of the certificate must render from their own values.`,
-      { missing },
-    );
-  }
+  return missing;
 }

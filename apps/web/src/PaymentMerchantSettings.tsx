@@ -92,6 +92,7 @@ export function PaymentMerchantSettings() {
               required
               autoComplete="off"
               maxLength={100}
+              pattern="[A-Za-z0-9_.\-]{3,100}"
             />
           </div>
           <div className="field">
@@ -103,6 +104,7 @@ export function PaymentMerchantSettings() {
               onChange={(e) => setStorePassword(e.target.value)}
               autoComplete="new-password"
               maxLength={200}
+              minLength={4}
               placeholder={state?.storeId ? label("সংরক্ষিত — বদলাতে নতুনটি লিখুন", "Saved — type a new one to change it") : ""}
             />
           </div>
@@ -173,6 +175,12 @@ export function BkashMerchantSettings() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          // R19: credentials are all-or-none server-side; a partial set
+          // used to be sent with empty strings and fail zod opaquely.
+          if (typed && !Object.values(creds).every((v) => v.trim())) {
+            setError(label("চারটি তথ্যই লিখুন, অথবা সবগুলো খালি রাখুন।", "Enter all four credentials, or leave all four blank."));
+            return;
+          }
           setBusy(true);
           setError("");
           setMessage("");
@@ -200,7 +208,7 @@ export function BkashMerchantSettings() {
           </div>
           <div className="field">
             <label htmlFor="bkash-account">{label("মার্চেন্ট নম্বর", "Merchant number")}</label>
-            <input id="bkash-account" inputMode="numeric" value={merchantAccount} onChange={(e) => setMerchantAccount(e.target.value)} required maxLength={11} />
+            <input id="bkash-account" inputMode="numeric" value={merchantAccount} onChange={(e) => setMerchantAccount(e.target.value)} required maxLength={11} pattern="01[3-9][0-9]{8}" title={label("১১ ডিজিটের মোবাইল নম্বর (01 দিয়ে শুরু)", "11-digit mobile number starting with 01")} />
           </div>
           {(
             [
@@ -242,6 +250,49 @@ export function BkashMerchantSettings() {
           {error}
         </p>
       )}
+    </section>
+  );
+}
+
+/**
+ * R19/F6: read-only merchant status for the finance role (the GET
+ * endpoints already allow finance; only the admin may change settings).
+ */
+export function MerchantStatusView() {
+  useLanguage();
+  const [ssl, setSsl] = useState<any>(null);
+  const [bkash, setBkash] = useState<any>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api("/admin/payment-merchants/sslcommerz").then(setSsl).catch((e) => setError((e as Error).message));
+    api("/admin/payment-merchants/bkash").then(setBkash).catch((e) => setError((e as Error).message));
+  }, []);
+  return (
+    <section className="panel merchant-status-view">
+      <h2>{label("অনলাইন পেমেন্টের অবস্থা", "Online payment status")}</h2>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <p>
+        SSLCommerz:{" "}
+        <strong>{ssl ? reasonText(ssl.reason) : label("লোড হচ্ছে…", "Loading…")}</strong>
+        {ssl?.storeId ? ` · ${ssl.storeId}` : ""}
+        {ssl?.environment ? ` · ${ssl.environment}` : ""}
+      </p>
+      <p>
+        bKash:{" "}
+        <strong>{bkash ? reasonText(bkash.reason) : label("লোড হচ্ছে…", "Loading…")}</strong>
+        {bkash?.merchantAccount ? ` · ${bkash.merchantAccount}` : ""}
+        {bkash?.environment ? ` · ${bkash.environment}` : ""}
+      </p>
+      <p className="hint">
+        {label(
+          "সেটিংস বদলাতে অফিস অ্যাডমিনের অ্যাকাউন্ট ব্যবহার করুন।",
+          "Use the office admin account to change these settings.",
+        )}
+      </p>
     </section>
   );
 }

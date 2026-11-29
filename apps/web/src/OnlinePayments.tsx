@@ -332,10 +332,12 @@ export function ApplicationPayment({
   applicationId,
   role,
   revision = "",
+  hasCertificate = false,
 }: {
   applicationId: string;
   role: string;
   revision?: string;
+  hasCertificate?: boolean;
 }) {
   useLanguage();
   const [payment, setPayment] = useState<Payment | null>(null),
@@ -463,7 +465,11 @@ export function ApplicationPayment({
             <LatestCheck check={attempt.lastReconciliation} />
           )}
           {["COLLECTED", "REFUND_PENDING", "REFUNDED"].includes(payment.paymentStatus) && (
-            <ApplicationRefunds applicationId={applicationId} canRequest={canPay && payment.paymentStatus === "COLLECTED"} />
+            <>
+              {/* R19/B9: once a certificate is issued the API refuses
+                  refunds (409 REFUND_AFTER_ISSUANCE); do not offer the form. */}
+              <ApplicationRefunds applicationId={applicationId} canRequest={canPay && payment.paymentStatus === "COLLECTED" && !hasCertificate} />
+            </>
           )}
           {payment.totalMinor > 0 && (
             <>

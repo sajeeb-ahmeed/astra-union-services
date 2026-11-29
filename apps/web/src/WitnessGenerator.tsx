@@ -17,11 +17,12 @@ export function WitnessGenerator() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [download, setDownload] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     api("/public/witness/options")
       .then((r) => setTypes(r.items))
       .catch((e) => setError((e as Error).message));
-  }, []);
+  }, [retry]);
   const religions = useMemo(() => {
     const seen = new Map<string, any>();
     for (const t of types) if (!seen.has(t.religionEn)) seen.set(t.religionEn, t);
@@ -40,6 +41,22 @@ export function WitnessGenerator() {
       </p>
       {types.length === 0 && !error ? (
         <p>{label("এখনও কোনো ধরন যুক্ত করা হয়নি।", "No certificate types have been added yet.")}</p>
+      ) : types.length === 0 ? (
+        // R19 dead-end fix: options failed to load — an empty required
+        // select made the form unsubmittable. Error + retry only.
+        <p role="alert" className="error">
+          {error}{" "}
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setError("");
+              setRetry((n) => n + 1);
+            }}
+          >
+            {label("আবার চেষ্টা করুন", "Retry")}
+          </button>
+        </p>
       ) : (
         <form
           onSubmit={(e) => {
@@ -112,7 +129,7 @@ export function WitnessGenerator() {
           <button disabled={busy}>{label("নথি তৈরি করুন", "Create document")}</button>
         </form>
       )}
-      {error && (
+      {error && types.length > 0 && (
         <p className="error" role="alert">
           {error}
         </p>

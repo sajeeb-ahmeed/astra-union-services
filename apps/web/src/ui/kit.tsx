@@ -340,6 +340,7 @@ export function assetActionMeta(action: string | null | undefined) {
  */
 export function RefChip({ value, label }: { value: string; label?: string }) {
   const [copied, setCopied] = React.useState(false);
+  const [copyFailed, setCopyFailed] = React.useState(false);
   const canonical = String(value).replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d)));
   return (
     <span className="ax-refchip">
@@ -354,10 +355,16 @@ export function RefChip({ value, label }: { value: string; label?: string }) {
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1600);
           };
+          // R19: only claim "Copied" when the write actually succeeded —
+          // a false success sends the user to paste stale clipboard text.
           if (navigator.clipboard?.writeText) {
-            navigator.clipboard.writeText(canonical).then(done).catch(done);
+            navigator.clipboard.writeText(canonical).then(done).catch(() => {
+              setCopyFailed(true);
+              window.setTimeout(() => setCopyFailed(false), 2400);
+            });
           } else {
-            done();
+            setCopyFailed(true);
+            window.setTimeout(() => setCopyFailed(false), 2400);
           }
         }}
       >
@@ -366,6 +373,11 @@ export function RefChip({ value, label }: { value: string; label?: string }) {
       {copied && (
         <span className="ax-refchip-done" role="status">
           {choose({ bn: "কপি হয়েছে", en: "Copied" })}
+        </span>
+      )}
+      {copyFailed && (
+        <span className="ax-refchip-done" role="status">
+          {choose({ bn: "কপি হয়নি — নম্বরটি চেপে ধরে কপি করুন", en: "Copy failed — long-press the number to copy" })}
         </span>
       )}
     </span>

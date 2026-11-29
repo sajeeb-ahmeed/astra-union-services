@@ -73,6 +73,7 @@ import {
 import { dhakaDayMonthStamp } from "./dhaka.js";
 import { randomTenDigits } from "./references.js";
 import { pointsRouter } from "./points.js";
+import { ownerControlRouter } from "./owner-control.js";
 import {
   CERTIFICATE_FEE_GATE_CODES,
   assertOfficeVerified,
@@ -99,7 +100,7 @@ import {
   certificateAssetsRouter,
   resolveCertificateAssets,
 } from "./certificate-assets.js";
-import { assertCertificateGates } from "./cert-gates.js";
+import { assertCertificateGates, missingLanguagePairValues } from "./cert-gates.js";
 import { applySubscriptionAction } from "./subscriptions.js";
 import { rechargeRouter } from "./recharge.js";
 import { merchantRouter } from "./gateways.js";
@@ -141,6 +142,7 @@ import {
   prepareApplicationOrder,
   saveApplicationOrder,
   getApplicationOrder,
+  reuseSourceOrder,
   validateApplicationOrder,
 } from "./orders.js";
 import {
@@ -1030,6 +1032,7 @@ app.use("/api/v1", ownerOfficeRegistrationRouter);
 app.use("/api/v1", protectedToolsRouter);
 app.use("/api/v1", ordersRouter);
 app.use("/api/v1", pointsRouter);
+app.use("/api/v1", ownerControlRouter);
 app.use("/api/v1", billingRouter);
 app.use("/api/v1", couponsRouter);
 app.use("/api/v1", noticesRouter);
@@ -2271,12 +2274,15 @@ app.get(
         ),
         // QA-14: tell the approver UI whether this user may decide this
         // service, so it can hide decision buttons instead of letting the
-        // click fail with APPROVAL_AUTHORITY_REQUIRED.
+        // click fail with APPROVAL_AUTHORITY_REQUIRED. R19/F8: use the
+        // exact authorization() predicate (active membership + approver
+        // role + active user + ACTIVE tenant) so the UI never promises
+        // a decision the API would refuse.
         canApprove:
           a.role === "approver" &&
           (
             await db.query(
-              "SELECT 1 FROM approval_authorizations WHERE tenant_id=$1 AND user_id=$2 AND service_no=$3 AND active",
+              "SELECT 1 FROM approval_authorizations aa JOIN staff_memberships m ON m.tenant_id=aa.tenant_id AND m.user_id=aa.user_id JOIN platform_users u ON u.id=m.user_id JOIN tenants t ON t.id=m.tenant_id WHERE aa.tenant_id=$1 AND aa.user_id=$2 AND aa.service_no=$3 AND aa.active AND m.active AND m.role='approver' AND u.active AND t.status='ACTIVE'",
               [a.tenantId, a.userId, r.service_no],
             )
           ).rowCount! > 0,
@@ -2715,7 +2721,11 @@ app.post(
           db,
           a.tenantId!,
           original.service_no,
-          d.order,
+          // R19: with no explicit order, carry the source application's
+          // preferences forward (current policy version) instead of
+          // failing ORDER_REQUIRED in policy offices.
+          d.order ??
+            (await reuseSourceOrder(db, a.tenantId!, original.service_no, id)),
           payload,
         );
         const schema = (
@@ -2803,6 +2813,31 @@ app.patch(
           "STATE_CONFLICT",
           "This application cannot be edited in its current state.",
         );
+      // R19 dead-end fix (S-010 round-trip): staff read the payload with
+      // nid_number masked ("••••"+last3). Saving that form back used to
+      // persist the masked string as the new payload version —
+      // destroying the real NID and making submit impossible (masked
+      // value fails the schema's minLength, and staff may not read the
+      // real number to retype it). If the submitted value is exactly
+      // the mask of the stored one, restore the stored value.
+      if (
+        a.role === "staff" &&
+        typeof data.payload.nid_number === "string" &&
+        data.payload.nid_number.includes("•")
+      ) {
+        const stored = (
+          await db.query(
+            "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+            [r.id, r.latest_version],
+          )
+        ).rows[0]?.payload;
+        if (
+          stored &&
+          typeof stored.nid_number === "string" &&
+          maskIdentityNumber(stored.nid_number) === data.payload.nid_number
+        )
+          data.payload = { ...data.payload, nid_number: stored.nid_number };
+      }
       if (!data.partial)
         await validatePayload(
           db,
@@ -3431,6 +3466,50 @@ app.post(
         // that makes partial drafts safe — an invalid payload stays a draft.
         await validatePayload(db, r.service_no, payload, r.schema_version, r.citizen_id);
         await validateApplicationOrder(db, r, payload);
+        // R19 dead-end fix (BUG-3): services 1/41/42 print money amounts
+        // from the application order at issuance (cert-gates
+        // AMOUNTS_REQUIRED). In an office with no order policy the
+        // application could be submitted and approved but could never
+        // issue. Fail at submit with the real reason instead of
+        // trapping an approved application.
+        if ([1, 41, 42].includes(r.service_no)) {
+          const order = await getApplicationOrder(db, r.id);
+          const present = (v: unknown) =>
+            v !== undefined && v !== null && String(v).trim() !== "";
+          const hasPayloadAmounts =
+            (r.service_no === 41 &&
+              (present(payload.premises_fee_licence) ||
+                present(payload.premises_fee_vat))) ||
+            (r.service_no === 42 &&
+              [
+                "trade_fee_new",
+                "trade_fee_renewal",
+                "trade_fee_arrear",
+                "trade_fee_surcharge",
+                "trade_fee_amendment",
+                "trade_fee_signboard",
+                "trade_fee_profession_tax",
+                "trade_fee_vat",
+              ].some((k) => present(payload[k])));
+          if (!order && !hasPayloadAmounts)
+            fail(
+              422,
+              "AMOUNTS_REQUIRED",
+              "This office has not configured the fee/order policy for this service yet, so its certificate cannot be issued. Please contact the office.",
+            );
+        }
+        // R19 dead-end fix (BUG-4): the bilingual certificate needs
+        // both sides of each BN/EN pair; some EN fields are optional
+        // in the form schema, so an application could be approved and
+        // then never issue. Name the missing field at submit instead.
+        const missingPairs = missingLanguagePairValues(r.service_no, payload);
+        if (missingPairs.length)
+          throw new ApiError(
+            422,
+            "LANGUAGE_VALUE_MISSING",
+            `Please also fill the paired-language field(s): ${missingPairs.join(", ")}. The certificate is issued in both languages.`,
+            { missing: missingPairs },
+          );
       }
       switch (data.action) {
         case "submit":
@@ -3456,7 +3535,26 @@ app.post(
           // as approve/issue — an approver authorized for service X cannot demand
           // corrections on service Y applications.
           await authorization(db, a, r.service_no);
-          if (!DECISION_STATES.includes(r.state))
+          // R19 dead-end fix: an approval recorded while an issuance
+          // gate was closed (AMOUNTS_REQUIRED, LANGUAGE_VALUE_MISSING,
+          // …) left the application in APPROVED with no exit at all.
+          // The Chairman may send it back for correction while no
+          // certificate has been issued yet; once issued, the state
+          // machine is unchanged.
+          if (r.state === "APPROVED") {
+            const issued = (
+              await db.query(
+                "SELECT 1 FROM certificates WHERE application_id=$1",
+                [r.id],
+              )
+            ).rowCount;
+            if (issued)
+              fail(
+                409,
+                "STATE_CONFLICT",
+                "A certificate has already been issued for this application.",
+              );
+          } else if (!DECISION_STATES.includes(r.state))
             fail(
               409,
               "STATE_CONFLICT",
@@ -3506,11 +3604,16 @@ app.post(
           next = "REJECTED";
           break;
         case "cancel":
-          roles(req, ["citizen", "staff", "admin"]);
+          // Md decision (29 Nov 2026): the Chairman gets all three —
+          // approve, reject AND cancel. An approver cancel needs the
+          // same per-service authorization as reject (S-011) and the
+          // same mandatory reason (the citizen is notified with it).
+          roles(req, ["citizen", "staff", "admin", "approver"]);
+          if (a.role === "approver") await authorization(db, a, r.service_no);
           // A-015: a resubmitted application can be cancelled too — before this
           // the citizen was stuck with no cancel path after resubmitting and the
           // Chairman had to reject instead (a terminal, negatively-framed outcome).
-          if (!["DRAFT", "SUBMITTED", "CORRECTION_REQUIRED", "RESUBMITTED"].includes(r.state))
+          if (!["DRAFT", "SUBMITTED", "CORRECTION_REQUIRED", "RESUBMITTED", "UNDER_REVIEW"].includes(r.state))
             fail(409, "STATE_CONFLICT", "Application cannot be cancelled now.");
           if (!data.reason)
             fail(422, "REASON_REQUIRED", "A cancellation reason is required.");

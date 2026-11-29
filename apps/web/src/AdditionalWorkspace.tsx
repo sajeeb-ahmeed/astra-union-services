@@ -34,6 +34,7 @@ function Field({
   type = "text",
   required = false,
   maxLength = 150,
+  minLength,
   disabled = false,
   hint,
   error,
@@ -45,6 +46,7 @@ function Field({
   type?: string;
   required?: boolean;
   maxLength?: number;
+  minLength?: number;
   disabled?: boolean;
   hint?: string;
   error?: string;
@@ -60,6 +62,7 @@ function Field({
         onChange={(e) => onChange(e.target.value)}
         required={required}
         maxLength={maxLength}
+        minLength={minLength}
         disabled={disabled}
         aria-describedby={hint ? `${name}-hint` : undefined}
       />
@@ -457,6 +460,7 @@ export function AdditionalWorkspace({
                         onChange={(v) => setProfile({ ...profile, displayName: v })}
                         required
                         maxLength={120}
+                        minLength={2}
                         error={profileErrors.displayName}
                       />
                       <Field
@@ -494,6 +498,7 @@ export function AdditionalWorkspace({
                           value={details[key]}
                           onChange={(v) => setDetails({ ...details, [key]: v })}
                           maxLength={120}
+                          minLength={2}
                           error={profileErrors[key]}
                         />
                       ))}
@@ -964,7 +969,14 @@ export function AdditionalWorkspace({
                                 k === "annualValueMinor" ? "number" : "text"
                               }
                               required
-                              maxLength={k.startsWith("address") ? 1000 : 150}
+                              maxLength={
+                                k === "number"
+                                  ? 80
+                                  : k.startsWith("address")
+                                    ? 1000
+                                    : 150
+                              }
+                              minLength={k === "number" ? undefined : 2}
                             />
                           )),
                         )}
@@ -1165,9 +1177,15 @@ export function AdditionalWorkspace({
                   const openRow =
                     n.applicationId && onOpenApplication
                       ? () => {
+                          // R19: a failed mark-read must not leave the
+                          // row looking read — reload the list so the
+                          // unread state tells the truth.
                           if (!n.readAt)
                             void api(`/notifications/${n.id}/read`, "POST", {}).catch(
-                              () => undefined,
+                              () =>
+                                void api("/notifications")
+                                  .then((r) => setNotifications(items(r)))
+                                  .catch(() => undefined),
                             );
                           onOpenApplication(n.applicationId);
                         }
