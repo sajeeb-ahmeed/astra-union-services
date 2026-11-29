@@ -423,11 +423,12 @@ test("FOR-02 / APP-01 / APP-04: valid versioned draft, correction, resubmission 
   assert.equal(detail.body.application.feeMethod, "ALLOWANCE");
   assert.equal(detail.body.application.feeCredits, 0);
   assert.equal(detail.body.versions.length, 2);
+  // REFMATCH: the revision changed the residence date (no purpose is asked).
   assert.equal(
-    detail.body.versions[0].payload.purpose,
-    demoPayloads[45].purpose,
+    detail.body.versions[0].payload.residence_since,
+    demoPayloads[45].residence_since,
   );
-  assert.equal(detail.body.payload.purpose, revised.purpose);
+  assert.equal(detail.body.payload.residence_since, revised.residence_since);
   // Phase 3B: the successful approval adds an approve AND an issue event
   // (the old blocked approval recorded only the approve event).
   assert.equal(detail.body.events.length, 7);
