@@ -102,11 +102,11 @@ test(
       await staff.getByRole("button", { name: "Next: application form", exact: true }).click();
       // Staff intake starts blank (Release 0.4) — nothing carried over.
       const form = staff.getByTestId("service-application-form");
-      const addressBn = form.locator('[data-field-path="permanent_address_bn"]');
-      await addressBn.waitFor();
-      assert.equal(await addressBn.inputValue(), "");
+      // REFMATCH: the reference form's own field starts empty.
+      const residence = form.locator('[data-field-path="residence_since"]');
+      await residence.waitFor();
+      assert.equal(await residence.inputValue(), "");
       await fillApplicationForm(staff, demoPayloads[45]);
-      await staff.locator('[data-field-path="purpose"]').fill("Office journey purpose");
       await staff.getByRole("button", { name: "Next: fees and delivery", exact: true }).click();
       const submit = staff.getByRole("button", { name: "Submit application", exact: true });
       const language = staff.locator("#order-language");
@@ -145,7 +145,8 @@ test(
       await card.getByRole("button", { name: "Open", exact: true }).click();
 
       // Read first, decide after: the details come before the decision panel.
-      const details = chair.getByText("Residence details", { exact: true });
+      // REFMATCH: service 45's reference form is one create step ("Application").
+      const details = chair.getByText("Application", { exact: true }).first();
       const reason = chair.locator("#reason");
       await reason.waitFor();
       const detailsTop = (await details.boundingBox())!.y;

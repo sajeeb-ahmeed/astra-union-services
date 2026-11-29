@@ -94,7 +94,9 @@ test(
       // session: upload a document (it stays QUARANTINED — nothing
       // scans it on this stack), then create a service-1 draft whose
       // payload carries that document.
-      const payload = structuredClone(demoPayloads[1]) as Record<
+      // REFMATCH (28 Nov 2026): the reference forms carry no free uploads;
+      // service 22's required guardian consent letter carries the document.
+      const payload = structuredClone(demoPayloads[22]) as Record<
         string,
         unknown
       >;
@@ -147,19 +149,14 @@ test(
       ).json();
       const created = await post("/applications", {
         citizenId: own.id,
-        serviceNo: 1,
+        serviceNo: 22,
         payload: {
           ...payload,
-          supporting_documents: [
-            {
-              description: "Synthetic supporting document",
-              file: {
-                attachmentId,
-                mimeType: "application/pdf",
-                byteLength: 14,
-              },
-            },
-          ],
+          guardian_consent_letter: {
+            attachmentId,
+            mimeType: "application/pdf",
+            byteLength: 14,
+          },
         },
       });
       const app = created.body?.application ?? created.body;

@@ -45,7 +45,12 @@ async function completeSeededDocumentsRow(scope: Locator): Promise<void> {
     await description.fill("Synthetic supporting document");
   }
   const file = row.locator('input[type="file"]');
-  if (await file.count()) {
+  if (await file.count()) await uploadSyntheticPdf(scope, file);
+}
+
+/** Upload a unique, complete synthetic PDF and drive its scan CLEAN. */
+async function uploadSyntheticPdf(scope: Locator, file: Locator): Promise<void> {
+  {
     // A complete minimal PDF: the upload pipeline verifies the
     // signature AND the %%EOF end marker, so a header-only
     // buffer is rejected ("end marker does not match"). The
@@ -178,6 +183,14 @@ async function fillField(
         await fillField(scope, `${path}[${index}].${childKey}`, childValue);
       }
     }
+    return;
+  }
+  if (value !== null && typeof value === "object" && "attachmentId" in (value as object)) {
+    // REFMATCH (28 Nov 2026): a top-level upload field (service 22's
+    // guardian consent letter). The payload's handle is a fixture
+    // placeholder; a real synthetic upload replaces it.
+    const file = scope.locator(`input[type="file"][data-field-path="${path}"]`).first();
+    if (await file.count()) await uploadSyntheticPdf(scope, file);
     return;
   }
   if (value !== null && typeof value === "object") {

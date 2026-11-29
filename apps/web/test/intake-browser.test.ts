@@ -155,14 +155,14 @@ test(
         .getByRole("button", { name: "Next: application form", exact: true })
         .click();
       await assertBlank(page);
+      // REFMATCH: the reference form's own field (no purpose is asked).
       await page
-        .locator('[data-field-path="purpose"]')
-        .fill("Unsaved applicant entered purpose");
+        .locator('[data-field-path="residence_since"]')
+        .fill("2019-06-01");
       await page.getByRole("button", { name: "বাংলা", exact: true }).click();
       assert.equal(
-        // QAFIX-01: the purpose is one field now (was purpose_en).
-        await page.locator('[data-field-path="purpose"]').inputValue(),
-        "Unsaved applicant entered purpose",
+        await page.locator('[data-field-path="residence_since"]').inputValue(),
+        "2019-06-01",
       );
       assert.match(await page.locator(".ax-eyebrow").innerText(), /৪৫/);
       // The chosen citizen survives the language switch: going back shows the same citizen checked.
