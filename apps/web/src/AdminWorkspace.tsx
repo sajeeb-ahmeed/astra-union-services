@@ -485,7 +485,7 @@ export function AdminWorkspace() {
                               <select
                                 aria-label={`${choose({ bn: "পদ", en: "Office post" })}: ${u.email}`}
                                 value={u.accountType || ""}
-                                disabled={busy}
+                                disabled={busy || u.self}
                                 onChange={(e) =>
                                   e.target.value &&
                                   void run(async () => {
@@ -510,7 +510,7 @@ export function AdminWorkspace() {
                             <select
                               aria-label={`${t("Role for")} ${u.email}`}
                               value={u.role}
-                              disabled={u.role === "citizen" || busy}
+                              disabled={u.role === "citizen" || busy || u.self}
                               onChange={(e) =>
                                 void run(async () => {
                                   await api(
@@ -543,7 +543,7 @@ export function AdminWorkspace() {
                           <td>
                             <button
                               className="secondary"
-                              disabled={busy}
+                              disabled={busy || u.self}
                               onClick={() =>
                                 void run(async () => {
                                   await api(
@@ -815,19 +815,19 @@ export function AdminWorkspace() {
                 <div className="form-grid">
                   <label>
                     {t("Notice title (Bangla) ")}
-                    <input name="titleBn" required />
+                    <input name="titleBn" required minLength={2} />
                   </label>
                   <label>
                     {t("Notice title (English) ")}
-                    <input name="titleEn" required />
+                    <input name="titleEn" required minLength={2} />
                   </label>
                   <label>
                     {t("Notice body (Bangla) ")}
-                    <textarea name="bodyBn" required />
+                    <textarea name="bodyBn" required minLength={2} />
                   </label>
                   <label>
                     {t("Notice body (English) ")}
-                    <textarea name="bodyEn" required />
+                    <textarea name="bodyEn" required minLength={2} />
                   </label>
                   <label>
                     {t("Publication ")}

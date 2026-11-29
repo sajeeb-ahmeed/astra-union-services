@@ -333,7 +333,7 @@ export function ServiceFlow({
   // carries the same key, so the server returns the original application
   // instead of a duplicate draft. A new flow mount mints a new key, so
   // a legitimate repeat application is still possible.
-  const [requestKey] = useState(() => randomUUID());
+  const [requestKey, setRequestKey] = useState(() => randomUUID());
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ id: string; reference?: string; state: string; note?: string; partial?: boolean } | null>(null);
   // W-013: whether this office has an order policy for the service. A
@@ -342,18 +342,25 @@ export function ServiceFlow({
   // snapshot, which is only chosen at the delivery step. Resolved from the
   // same prefetched options the delivery step uses.
   const [orderPolicyConfigured, setOrderPolicyConfigured] = useState<boolean | null>(null);
+  const [orderProbeFailed, setOrderProbeFailed] = useState(false);
   // W-006: the fee outcome of this submit, fetched when the review step is
   // reached so the citizen / responsible office sees it BEFORE committing.
   // The preview is advisory (balances move); the submit stays authoritative.
   const [feePreview, setFeePreview] = useState<any>(null);
+  const [feePreviewFailed, setFeePreviewFailed] = useState(false);
   useEffect(() => {
     if (step !== 3) return;
     let active = true;
+    setFeePreviewFailed(false);
     api(`/fee-preview?serviceNo=${serviceNo}`)
       .then((r) => {
         if (active) setFeePreview(r);
       })
-      .catch(() => {});
+      // R19 dead-end fix: a failed preview used to render "Loading…"
+      // forever. Say it is unavailable instead.
+      .catch(() => {
+        if (active) setFeePreviewFailed(true);
+      });
     return () => {
       active = false;
     };
@@ -396,7 +403,13 @@ export function ServiceFlow({
         .then((options) => {
           if (active) setOrderPolicyConfigured(Boolean(options?.configured));
         })
-        .catch(() => {});
+        // R19 dead-end fix: a failed probe used to leave the state null
+        // forever — the draft-save button and its hint both vanished.
+        // Flag the failure so the button still renders; the server
+        // decides and its refusal surfaces as an error.
+        .catch(() => {
+          if (active) setOrderProbeFailed(true);
+        });
       return () => {
         active = false;
       };
@@ -781,7 +794,7 @@ export function ServiceFlow({
                   order policy for the service — with a policy the draft needs
                   the delivery options, which are chosen at the next step, and
                   a draft can be saved at the review step instead. */}
-              {orderPolicyConfigured === false && (
+              {(orderPolicyConfigured === false || orderProbeFailed) && (
                 <button
                   type="button"
                   className="secondary"
@@ -901,7 +914,12 @@ export function ServiceFlow({
               <h4>{choose({ bn: "ফি — জমা দেওয়ার আগে", en: "Fees — before you submit" })}</h4>
               {!feePreview ? (
                 <p className="ax-flow-muted">
-                  {choose({ bn: "ফির হিসাব লোড হচ্ছে…", en: "Loading the fee summary…" })}
+                  {feePreviewFailed
+                    ? choose({
+                        bn: "ফির হিসাব এখন পাওয়া যাচ্ছে না — জমা দেওয়ার সময়ের হিসাবই চূড়ান্ত হবে।",
+                        en: "The fee summary is unavailable right now — the amounts at submit are final.",
+                      })
+                    : choose({ bn: "ফির হিসাব লোড হচ্ছে…", en: "Loading the fee summary…" })}
                 </p>
               ) : (
                 <>
@@ -1029,6 +1047,11 @@ export function ServiceFlow({
                   setOrder(null);
                   setFeeSkipped(false);
                   setResult(null);
+                  // R19 dead-end fix: a NEW application attempt needs a
+                  // NEW idempotency key — reusing the mount key made the
+                  // server replay the first application, so "Another
+                  // application" silently opened the original.
+                  setRequestKey(randomUUID());
                   go(1);
                 }}
               >

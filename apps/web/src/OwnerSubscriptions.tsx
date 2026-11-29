@@ -319,19 +319,23 @@ export function OwnerPendingOrders() {
               </div>
             </div>
             {order.status === "PENDING" && (
-              <form onSubmit={(e) => e.preventDefault()}>
+              <form
+                onSubmit={(e) => {
+                  // R19: Enter in the reason field settles (the primary
+                  // action) instead of doing nothing.
+                  e.preventDefault();
+                  const form = e.currentTarget;
+                  if (!form.reportValidity()) return;
+                  decide(order, "settle", String(new FormData(form).get("reason")));
+                }}
+              >
                 <label>
                   {label("অর্ডারের কারণ", "Order reason")}
                   <input name="reason" required minLength={8} maxLength={500} />
                 </label>
                 <button
-                  type="button"
+                  type="submit"
                   disabled={busyId === order.id}
-                  onClick={(e) => {
-                    const form = e.currentTarget.form;
-                    if (form && !form.reportValidity()) return;
-                    decide(order, "settle", String(new FormData(form!).get("reason")));
-                  }}
                 >
                   {label("নিষ্পত্তি করুন", "Settle")}
                 </button>{" "}

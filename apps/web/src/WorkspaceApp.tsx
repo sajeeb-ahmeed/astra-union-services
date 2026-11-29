@@ -107,6 +107,14 @@ const OwnerPointsPanel = lazyWithRetry(() => import("./PointsWallet.js"), (m) =>
 const OwnerSubscriptionPanel = lazyWithRetry(() => import("./OwnerSubscriptions.js"), (m) => m.OwnerSubscriptionPanel);
 const OwnerPendingOrders = lazyWithRetry(() => import("./OwnerSubscriptions.js"), (m) => m.OwnerPendingOrders);
 const OfficeRefunds = lazyWithRetry(() => import("./Refunds.js"), (m) => m.OfficeRefunds);
+const MerchantStatusView = lazyWithRetry(() => import("./PaymentMerchantSettings.js"), (m) => m.MerchantStatusView);
+const OwnerPointPrices = lazyWithRetry(() => import("./OwnerControl.js"), (m) => m.OwnerPointPrices);
+const OwnerOfficeUsers = lazyWithRetry(() => import("./OwnerControl.js"), (m) => m.OwnerOfficeUsers);
+const OwnerBackup = lazyWithRetry(() => import("./OwnerControl.js"), (m) => m.OwnerBackup);
+const OwnerPublicDataPurge = lazyWithRetry(() => import("./OwnerControl.js"), (m) => m.OwnerPublicDataPurge);
+const OwnerGatewayStatus = lazyWithRetry(() => import("./OwnerControl.js"), (m) => m.OwnerGatewayStatus);
+const OwnerOfficeDetail = lazyWithRetry(() => import("./OwnerControl.js"), (m) => m.OwnerOfficeDetail);
+const AccountSessions = lazyWithRetry(() => import("./AccountSessions.js"), (m) => m.AccountSessions);
 const NotificationHealthCard = lazyWithRetry(() => import("./NotificationHealth.js"), (m) => m.NotificationHealthCard);
 const AccountSecurity = lazyWithRetry(() => import("./AdminWorkspace.js"), (m) => m.AccountSecurity);
 const OwnerOnboarding = lazyWithRetry(() => import("./AdminWorkspace.js"), (m) => m.OwnerOnboarding);
@@ -246,6 +254,10 @@ const transitionConfirmText: Record<string, { bn: string; en: string }> = {
     bn: "এই সনদটি প্রত্যাহার করলে তা ফেরানো যাবে না।",
     en: "Revoking this certificate cannot be undone.",
   },
+  cancel: {
+    bn: "আবেদনটি বাতিল করবেন? এটি ফেরানো যাবে না। বাতিলের কারণ আবেদনের ইতিহাসে থাকবে।",
+    en: "Cancel this application? This cannot be undone. The cancellation reason stays in the application history.",
+  },
 };
 const transitionConfirmTitle: Record<string, { bn: string; en: string }> = {
   approve: {
@@ -259,6 +271,7 @@ const transitionConfirmTitle: Record<string, { bn: string; en: string }> = {
     en: "Ask the applicant to come",
   },
   revoke: { bn: "সনদ প্রত্যাহার করুন", en: "Revoke certificate" },
+  cancel: { bn: "আবেদন বাতিল করুন", en: "Cancel application" },
 };
 const transitionConfirmButton: Record<string, { bn: string; en: string }> = {
   approve: { bn: "হ্যাঁ, অনুমোদন করুন", en: "Confirm approval" },
@@ -266,6 +279,7 @@ const transitionConfirmButton: Record<string, { bn: string; en: string }> = {
   request_correction: { bn: "সংশোধনের অনুরোধ পাঠান", en: "Send correction request" },
   summon: { bn: "আসতে বলুন", en: "Ask to come" },
   revoke: { bn: "হ্যাঁ, প্রত্যাহার করুন", en: "Confirm revocation" },
+  cancel: { bn: "হ্যাঁ, বাতিল করুন", en: "Confirm cancellation" },
 };
 /** WS-D2 (item 16): decision dialogs carry preset reasons — a rejection,
     correction request or summons is never sent without a reason. The
@@ -289,6 +303,16 @@ const summonReasons: { value: string; bn: string; en: string }[] = [
   { value: "verify-originals", bn: "মূল নথি যাচাই করতে হবে", en: "Original documents must be verified" },
   { value: "verify-info", bn: "তথ্য যাচাই করতে হবে", en: "Information must be verified" },
   { value: "signature", bn: "স্বাক্ষর প্রয়োজন", en: "A signature is required" },
+  { value: "other", bn: "অন্যান্য", en: "Other" },
+];
+/** R19 dead-end fix: cancellation also collects its reason in the
+    dialog. Before this, the cancel button fired the transition at
+    once with no reason anywhere in the citizen/staff view, so the
+    server's REASON_REQUIRED 422 stranded every cancellation. */
+const cancelReasons: { value: string; bn: string; en: string }[] = [
+  { value: "no-longer-needed", bn: "আর প্রয়োজন নেই", en: "No longer needed" },
+  { value: "applied-by-mistake", bn: "ভুল করে আবেদন করেছি", en: "Applied by mistake" },
+  { value: "wrong-information", bn: "তথ্য ভুল আছে, নতুন করে আবেদন করব", en: "Wrong information — will apply again" },
   { value: "other", bn: "অন্যান্য", en: "Other" },
 ];
 /** WS-D2 (item 16): correction deadlines are presets, never a date
@@ -648,6 +672,7 @@ export function WorkspaceApp({
     [applications, setApplications] = useState<any[]>([]),
     [wallet, setWallet] = useState<any>(null),
     [billing, setBilling] = useState<any>(null),
+    [gatewayAvailability, setGatewayAvailability] = useState<any>(null),
     // Phase 3E (§3.7): the office's coupon code for its next order, if any.
     [orderCoupon, setOrderCoupon] = useState(""),
     [tenants, setTenants] = useState<any[]>([]),
@@ -695,6 +720,7 @@ export function WorkspaceApp({
     // CH-004: the last applications-list failure, if any — the section
     // renders it with a retry instead of a stale/empty list.
     [appLoadError, setAppLoadError] = useState(""),
+    [loadErrors, setLoadErrors] = useState<Record<string, string>>({}),
     // CH-005: true while a list fetch is in flight (filter/page/search
     // change) — the list renders skeletons instead of the previous
     // filter's rows, and the total reads "—" until the answer arrives.
@@ -936,6 +962,15 @@ export function WorkspaceApp({
     // the skeleton up forever).
     const loadsApplications = !["owner", "finance"].includes(role);
     if (loadsApplications) setAppListLoading(true);
+    // R19/F7: each dashboard source fails independently — a failed source
+    // keeps its previous data and is named in the load-error banner with
+    // a Retry, instead of rejecting the whole refresh into silent zeros.
+    const errors: Record<string, string> = {};
+    const guarded = <T,>(name: string, promise: Promise<T>, fallback: T): Promise<T> =>
+      promise.catch((e) => {
+        errors[name] = (e as Error).message;
+        return fallback;
+      });
     try {
       const [
         servicesResult,
@@ -944,12 +979,13 @@ export function WorkspaceApp({
         walletResult,
         billingResult,
         tenantResult,
+        gatewayResult,
       ] = await Promise.all([
-        api("/services"),
+        guarded("services", api("/services"), { items: [] }),
         // CH-009: the shared register is NOT paginated — the Citizens
         // directory pages on its own fetch (see the directory effect).
         !["owner", "finance"].includes(role)
-          ? api(`/citizens?q=${encodeURIComponent(citizenQuery)}`)
+          ? guarded("citizens", api(`/citizens?q=${encodeURIComponent(citizenQuery)}`), { items: [] })
           : Promise.resolve({ items: [] }),
         !["owner", "finance"].includes(role)
           ? api(
@@ -970,27 +1006,39 @@ export function WorkspaceApp({
               })
           : Promise.resolve({ items: [], total: 0 }),
         ["admin", "finance", "approver"].includes(role)
-          ? api("/wallet")
+          ? guarded("wallet", api("/wallet"), null)
           : Promise.resolve(null),
         ["admin", "finance"].includes(role)
-          ? api("/billing")
+          ? guarded("billing", api("/billing"), null)
           : Promise.resolve(null),
-        role === "owner" ? api("/owner/tenants") : Promise.resolve({ items: [] }),
+        role === "owner"
+          ? guarded("offices", api("/owner/tenants"), { items: [] })
+          : Promise.resolve({ items: [] }),
+        ["admin", "finance"].includes(role)
+          ? api("/billing/gateway-availability").catch(() => null)
+          : Promise.resolve(null),
       ]);
       if (epoch !== refreshEpoch.current) return;
-      setCatalog(items(servicesResult));
-      setCitizens(items(citizenResult));
-      setCitizenTotal(citizenResult.total ?? items(citizenResult).length);
+      if (!errors.services) setCatalog(items(servicesResult));
       // CH-004: null when the list fetch failed (see above) — keep the
       // previously loaded rows and total instead of wiping the list.
       if (applicationResult) {
         setApplications(items(applicationResult));
         setAppTotal(applicationResult.total ?? items(applicationResult).length);
       }
-      setWallet(walletResult);
-      setBilling(billingResult);
-      setTenants(items(tenantResult));
-      setPlans(tenantResult.plans ?? []);
+      // R19/F7: a failed source keeps its previously loaded data.
+      if (!errors.wallet) setWallet(walletResult);
+      if (!errors.billing) setBilling(billingResult);
+      setGatewayAvailability(gatewayResult);
+      if (!errors.offices) {
+        setTenants(items(tenantResult));
+        setPlans(tenantResult.plans ?? []);
+      }
+      if (!errors.citizens) {
+        setCitizens(items(citizenResult));
+        setCitizenTotal(citizenResult.total ?? items(citizenResult).length);
+      }
+      setLoadErrors(errors);
     } finally {
       if (epoch === refreshEpoch.current && loadsApplications)
         setAppListLoading(false);
@@ -1058,7 +1106,12 @@ export function WorkspaceApp({
         if (active)
           setUnreadCount(items(r).filter((n: any) => !n.readAt).length);
       })
-      .catch(() => undefined);
+      // R19/F7: -1 marks "could not load" (badge shows "!") — never a
+      // silent zero. The effect re-runs on every page change, which
+      // doubles as the retry.
+      .catch(() => {
+        if (active) setUnreadCount(-1);
+      });
     return () => {
       active = false;
     };
@@ -1448,6 +1501,13 @@ export function WorkspaceApp({
         );
       return parts.join("। ");
     }
+    if (action === "cancel") {
+      const preset = cancelReasons.find((r) => r.value === dialogReason);
+      const label = preset ? choose(preset) : "";
+      const note = dialogNote.trim();
+      if (preset?.value === "other") return note;
+      return note ? `${label} — ${note}` : label;
+    }
     if (action === "summon") {
       const preset = summonReasons.find((r) => r.value === dialogReason);
       const parts = [
@@ -1486,6 +1546,18 @@ export function WorkspaceApp({
         return err("সংশোধনের কারণ বেছে নিন।", "Choose a correction reason.");
       if (dialogReason === "other" && dialogNote.trim().length < 3)
         return err("কারণটি লিখুন।", "Write the reason.");
+      return true;
+    }
+    if (action === "cancel") {
+      if (!dialogReason && dialogNote.trim().length < 3)
+        return err("বাতিলের কারণ বেছে নিন বা লিখুন।", "Choose or write a cancellation reason.");
+      if (dialogReason === "other" && dialogNote.trim().length < 3)
+        return err("কারণটি লিখুন।", "Write the reason.");
+      return true;
+    }
+    if (action === "revoke") {
+      if (dialogNote.trim().length < 3)
+        return err("প্রত্যাহারের কারণ লিখুন।", "Write the revocation reason.");
       return true;
     }
     if (action === "summon") {
@@ -1565,17 +1637,18 @@ export function WorkspaceApp({
   // R13-GAPS (B1 limit): revocation runs from the same in-app
   // confirmation modal as approve/reject — the native window.confirm
   // this replaced was the last one in the workspace.
-  async function revokeCertificate(cert: any) {
+  async function revokeCertificate(cert: any, reasonText?: string) {
     setActionError("");
     try {
       await api(`/certificates/${cert.id}/revoke`, "POST", {
-        reason: reason.trim(),
+        reason: (reasonText ?? reason).trim(),
       });
     } catch (e) {
       setActionError((e as Error).message);
       return;
     }
     await openApplication(application.id);
+    await refresh();
     setMessage(choose(actionDone.revoke));
   }
   // CHAIRMAN-DASH-01: the Pending applications queue. Counts always come from the
@@ -2019,22 +2092,22 @@ export function WorkspaceApp({
             </span>
           )}
           {tx(
-            approver && cert.status !== "REVOKED" && (
+            approver &&
+              detail?.canApprove !== false &&
+              cert.status !== "REVOKED" && (
               <button
                 className="danger"
                 onClick={() =>
                   run(async () => {
-                    if (reason.trim().length < 3)
-                      throw Error(
-                        choose({
-                          bn: "প্রত্যাহারের কারণ লিখুন।",
-                          en: "Enter a revocation reason.",
-                        }),
-                      );
                     // QA-13 → R13-GAPS (B1 limit): revocation is
                     // permanent; confirm with the number in the in-app
                     // modal (the same one approve/reject use), not the
-                    // native window.confirm.
+                    // native window.confirm. R19: the modal collects
+                    // the reason itself (seeded from the rail box), so
+                    // no pre-check here; the API also requires the
+                    // per-service authorization (canApprove gate above).
+                    resetDialog();
+                    if (reason.trim()) setDialogNote(reason.trim());
                     setRevokeTarget(cert);
                     setConfirmAction("revoke");
                   })
@@ -2367,9 +2440,22 @@ export function WorkspaceApp({
               onClick={() => nav("notifications")}
             >
               <NavIcon name="notifications" size={22} />
+              {/* R19/F7: -1 = the count could not be loaded — show "!"
+                  instead of a silent zero. */}
               {unreadCount > 0 && (
                 <span className="ws-bell-badge">
                   {localDigits(String(unreadCount), language)}
+                </span>
+              )}
+              {unreadCount < 0 && (
+                <span
+                  className="ws-bell-badge"
+                  aria-label={choose({
+                    bn: "নোটিফিকেশনের সংখ্যা লোড করা যায়নি",
+                    en: "Notification count could not be loaded",
+                  })}
+                >
+                  !
                 </span>
               )}
             </button>
@@ -2455,6 +2541,24 @@ export function WorkspaceApp({
           errorMessage && (
             <div role="alert" className="notice message error">
               {tx(errorMessage)}
+            </div>
+          ),
+        )}
+        {tx(
+          Object.keys(loadErrors).length > 0 && (
+            <div role="alert" className="notice message error">
+              {choose({
+                bn: "কিছু তথ্য লোড করা যায়নি — সংখ্যাগুলো পুরনো হতে পারে।",
+                en: "Some information could not be loaded — the figures below may be out of date.",
+              })}{" "}
+              <button
+                type="button"
+                className="text-button"
+                disabled={busy}
+                onClick={() => run(refresh)}
+              >
+                {choose({ bn: "আবার চেষ্টা করুন", en: "Try again" })}
+              </button>
             </div>
           ),
         )}
@@ -3855,6 +3959,7 @@ export function WorkspaceApp({
                         applicationId={application.id}
                         role={role}
                         revision={application.state}
+                        hasCertificate={Boolean(detail.certificate)}
                       />
                     </AsyncPanel>
                     <p className="hint">
@@ -3889,6 +3994,7 @@ export function WorkspaceApp({
                       />
                       <button
                         className="secondary"
+                        disabled={busy}
                         onClick={() =>
                           run(async () => {
                             await api(
@@ -3986,8 +4092,10 @@ export function WorkspaceApp({
                 )}
                 <div className="actions">
                   {tx(
-                    (staff || role === "citizen") &&
-                      ["DRAFT", "SUBMITTED", "CORRECTION_REQUIRED", "RESUBMITTED"].includes(
+                    (staff ||
+                      role === "citizen" ||
+                      (approver && detail.canApprove !== false)) &&
+                      ["DRAFT", "SUBMITTED", "CORRECTION_REQUIRED", "RESUBMITTED", "UNDER_REVIEW"].includes(
                         application.state,
                       ) && (
                         <button
@@ -4341,8 +4449,8 @@ export function WorkspaceApp({
                         {detail.canApprove === false && (
                           <p className="hint" role="note">
                             {choose({
-                              bn: "এই সেবার আবেদন অনুমোদনের ক্ষমতা আপনাকে দেওয়া হয়নি। অফিস প্রশাসককে ‘অনুমোদনের ক্ষমতা’ থেকে এই সেবা যুক্ত করতে বলুন। আপনি সংশোধন চাইতে বা প্রত্যাখ্যান করতে পারবেন।",
-                              en: "You are not authorized to approve this service. Ask the office admin to add it under ‘Approval authority’. You can still request a correction or reject.",
+                              bn: "এই সেবার আবেদনে সিদ্ধান্ত নেওয়ার ক্ষমতা আপনাকে দেওয়া হয়নি। অফিস প্রশাসককে ‘অনুমোদনের ক্ষমতা’ থেকে এই সেবা যুক্ত করতে বলুন।",
+                              en: "You are not authorized to decide this service. Ask the office admin to add it under ‘Approval authority’.",
                             })}
                           </p>
                         )}
@@ -4380,50 +4488,69 @@ export function WorkspaceApp({
                             />
                           </React.Suspense>
                         )}
-                        <button
-                          disabled={busy}
-                          className="secondary"
-                          onClick={() =>
-                            run(() => transition("request_correction"))
-                          }
-                        >
-                          {choose({
-                            bn: "সংশোধন চান",
-                            en: "Request correction",
-                          })}
-                        </button>
-                        {/* QA-14: summon needs the service authorization;
-                            reject does not (server rule), so it stays. */}
+                        {/* R19 dead-end fix: every decision (approve,
+                            correction, summon, reject) needs the
+                            per-service authorization server-side (S-011),
+                            so without it none of the buttons render —
+                            previously correction/reject stayed visible
+                            and every click 403'd. */}
                         {detail.canApprove !== false && (
-                          <button
-                            disabled={busy}
-                            className="secondary"
-                            onClick={() => run(() => transition("summon"))}
-                          >
-                            {choose({
-                              bn: "আবেদনকারীকে আসতে বলুন",
-                              en: "Ask the applicant to come",
-                            })}
-                          </button>
+                          <>
+                            {/* R19/B7: after 3 correction cycles the API
+                                refuses another correction (409); offer
+                                approve/reject only, with the reason. */}
+                            {(application.correctionCount ?? 0) < 3 ? (
+                              <button
+                                disabled={busy}
+                                className="secondary"
+                                onClick={() =>
+                                  run(() => transition("request_correction"))
+                                }
+                              >
+                                {choose({
+                                  bn: "সংশোধন চান",
+                                  en: "Request correction",
+                                })}
+                              </button>
+                            ) : (
+                              <p className="hint">
+                                {choose({
+                                  bn: "সংশোধনের সুযোগ শেষ (৩ বার)। এখন অনুমোদন বা বাতিল করুন।",
+                                  en: "Correction limit reached (3 cycles). Approve or reject now.",
+                                })}
+                              </p>
+                            )}
+                            <button
+                              disabled={busy}
+                              className="secondary"
+                              onClick={() => run(() => transition("summon"))}
+                            >
+                              {choose({
+                                bn: "আবেদনকারীকে আসতে বলুন",
+                                en: "Ask the applicant to come",
+                              })}
+                            </button>
+                            {/* P0-4: the destructive action is separated from
+                                the decision stack by a divider. */}
+                            <div
+                              className="detail-rail-divider"
+                              aria-hidden="true"
+                            />
+                            <button
+                              className="danger"
+                              disabled={busy}
+                              onClick={() => run(() => transition("reject"))}
+                            >
+                              {choose({ bn: "প্রত্যাখ্যান করুন", en: "Reject application" })}
+                            </button>
+                          </>
                         )}
-                        {/* P0-4: the destructive action is separated from
-                            the decision stack by a divider. */}
-                        <div
-                          className="detail-rail-divider"
-                          aria-hidden="true"
-                        />
-                        <button
-                          className="danger"
-                          disabled={busy}
-                          onClick={() => run(() => transition("reject"))}
-                        >
-                          {choose({ bn: "প্রত্যাখ্যান করুন", en: "Reject application" })}
-                        </button>
                       </div>
                     ),
                 )}
                 {tx(
                   approver &&
+                    detail.canApprove !== false &&
                     ["APPROVED", "ISSUANCE_PENDING", "ISSUED"].includes(
                       application.state,
                     ) && (
@@ -4484,6 +4611,26 @@ export function WorkspaceApp({
                             : choose({ bn: "সনদ ইস্যু করুন", en: "Issue certificate" })}
                         </button>
                         )}
+                        {/* R19: if issuance is gate-blocked (amounts,
+                            paired-language value, …) the Chairman can
+                            send the approved application back for
+                            correction instead of it being stuck. */}
+                        {application.state !== "ISSUED" &&
+                          !detail.certificate &&
+                          (application.correctionCount ?? 0) < 3 && (
+                            <button
+                              className="secondary"
+                              disabled={busy}
+                              onClick={() =>
+                                run(() => transition("request_correction"))
+                              }
+                            >
+                              {choose({
+                                bn: "সংশোধন চান",
+                                en: "Request correction",
+                              })}
+                            </button>
+                          )}
                       </div>
                     ),
                 )}
@@ -4595,6 +4742,8 @@ export function WorkspaceApp({
                 <RechargeRequests />
               </PointsWallet>
               <OfficeRefunds />
+              {/* R19/F6: finance sees the merchant status (read-only). */}
+              {role === "finance" && <MerchantStatusView />}
               <section className="panel" id="billing-topup">
                 <h2>{t("Subscription and top-up")}</h2>
                 {/* P2-6: plan / status / balance live ONCE, in the summary
@@ -4618,6 +4767,7 @@ export function WorkspaceApp({
                 />
                 <div className="actions">
                   <button
+                    disabled={busy}
                     onClick={() =>
                       run(async () => {
                         await api("/billing/orders", "POST", {
@@ -4644,6 +4794,7 @@ export function WorkspaceApp({
                       <button
                         className="secondary"
                         key={plan.id}
+                        disabled={busy}
                         onClick={() =>
                           run(async () => {
                             await api("/billing/orders", "POST", {
@@ -4718,6 +4869,7 @@ export function WorkspaceApp({
                                   billing?.demoSettleEnabled && (
                                   <button
                                     className="text-button"
+                                    disabled={busy}
                                     onClick={() =>
                                       run(async () => {
                                         await api(
@@ -4738,6 +4890,96 @@ export function WorkspaceApp({
                                     {choose({ bn: "পেমেন্ট নিষ্পত্তি করুন", en: "Settle payment" })}
                                   </button>
                                 ),
+                              )}
+                              {/* R19/F2: online checkout — built and ready,
+                                  inactive until the owner activates the
+                                  platform gateway (availability drives it).
+                                  Manual/demo settle above stays as-is. */}
+                              {tx(
+                                o.status === "PENDING" &&
+                                  gatewayAvailability?.anyAvailable && (
+                                    <>
+                                      {gatewayAvailability.bkash?.available && (
+                                        <button
+                                          className="text-button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            run(async () => {
+                                              const payment: any = await api(
+                                                `/billing/orders/${o.id}/gateway/checkout`,
+                                                "POST",
+                                                { provider: "BKASH", requestKey: crypto.randomUUID() },
+                                              );
+                                              if (payment?.checkoutUrl)
+                                                window.location.assign(payment.checkoutUrl);
+                                              else
+                                                setMessage(
+                                                  choose({
+                                                    bn: "পেমেন্ট শুরু হয়েছে — পেমেন্ট যাচাই বোতাম দিয়ে অবস্থা দেখুন।",
+                                                    en: "Payment started — use Check payment to see the status.",
+                                                  }),
+                                                );
+                                            })
+                                          }
+                                        >
+                                          {choose({ bn: "বিকাশে পেমেন্ট করুন", en: "Pay with bKash" })}
+                                        </button>
+                                      )}
+                                      {gatewayAvailability.sslcommerz?.available && (
+                                        <button
+                                          className="text-button"
+                                          disabled={busy}
+                                          onClick={() =>
+                                            run(async () => {
+                                              const payment: any = await api(
+                                                `/billing/orders/${o.id}/gateway/checkout`,
+                                                "POST",
+                                                { provider: "SSLCOMMERZ", requestKey: crypto.randomUUID() },
+                                              );
+                                              if (payment?.checkoutUrl)
+                                                window.location.assign(payment.checkoutUrl);
+                                              else
+                                                setMessage(
+                                                  choose({
+                                                    bn: "পেমেন্ট শুরু হয়েছে — পেমেন্ট যাচাই বোতাম দিয়ে অবস্থা দেখুন।",
+                                                    en: "Payment started — use Check payment to see the status.",
+                                                  }),
+                                                );
+                                            })
+                                          }
+                                        >
+                                          {choose({ bn: "কার্ড/ওয়ালেটে পেমেন্ট করুন", en: "Pay by card/wallet" })}
+                                        </button>
+                                      )}
+                                      <button
+                                        className="text-button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          run(async () => {
+                                            const result: any = await api(
+                                              `/billing/orders/${o.id}/gateway/check`,
+                                              "POST",
+                                              { requestKey: crypto.randomUUID() },
+                                            );
+                                            await refresh();
+                                            setMessage(
+                                              result?.settled || result?.status === "PAID"
+                                                ? choose({
+                                                    bn: "পেমেন্ট সম্পন্ন হয়েছে।",
+                                                    en: "Payment completed.",
+                                                  })
+                                                : choose({
+                                                    bn: "পেমেন্ট এখনো সম্পন্ন হয়নি।",
+                                                    en: "Payment is not completed yet.",
+                                                  }),
+                                            );
+                                          })
+                                        }
+                                      >
+                                        {choose({ bn: "পেমেন্ট যাচাই করুন", en: "Check payment" })}
+                                      </button>
+                                    </>
+                                  ),
                               )}
                             </td>
                           </tr>
@@ -5216,6 +5458,9 @@ export function WorkspaceApp({
                         type="number"
                         defaultValue={5}
                         required
+                        min={-10000}
+                        max={10000}
+                        step={1}
                       />
                       <label htmlFor={`adjust-reason-${officeTenant.id}`}>
                         {t("Reason")}
@@ -5224,7 +5469,7 @@ export function WorkspaceApp({
                         id={`adjust-reason-${officeTenant.id}`}
                         name="reason"
                         required
-                        minLength={5}
+                        minLength={8}
                         defaultValue=""
                       />
                       <button>{t("Record adjustment")}</button>
@@ -5243,6 +5488,9 @@ export function WorkspaceApp({
                   <OwnerOnboarding onSaved={refresh} />
                   <OwnerInclusionRequests />
                   <OwnerRecharges />
+                  <OwnerOfficeDetail tenants={tenants} />
+                  <OwnerOfficeUsers tenants={tenants} />
+                  <OwnerBackup tenants={tenants} />
                 </section>
                 )}
                 {ownerSection === "demand" && (
@@ -5268,6 +5516,7 @@ export function WorkspaceApp({
                 <section className="owner-section" id="owner-pricing">
                   <h2>{choose({ bn: "মূল্য নির্ধারণ", en: "Pricing" })}</h2>
                   <OwnerPricing />
+                  <OwnerPointPrices />
                 </section>
                 )}
                 {ownerSection === "certificate-fees" && (
@@ -5308,6 +5557,9 @@ export function WorkspaceApp({
                   <OwnerBranding />
                   <OwnerSupportContact />
                   <OwnerWitnessTypes />
+                  <OwnerPublicDataPurge />
+                  <OwnerGatewayStatus />
+                  <AccountSessions />
                 </section>
                 )}
                 </div>
@@ -5357,6 +5609,33 @@ export function WorkspaceApp({
                 </p>
               )}
               <p>{choose(transitionConfirmText[confirmAction])}</p>
+              {/* R19 dead-end fix: revocation needs a reason (API min 3)
+                  collected here — previously the dialog had no field
+                  and only the side rail box could supply it. */}
+              {confirmAction === "revoke" && (
+                <>
+                  <label htmlFor="dialog-note">
+                    {choose({
+                      bn: "প্রত্যাহারের কারণ (আবশ্যক)",
+                      en: "Revocation reason (required)",
+                    })}
+                  </label>
+                  <textarea
+                    id="dialog-note"
+                    data-testid="dialog-note"
+                    value={dialogNote}
+                    maxLength={300}
+                    onChange={(e) => {
+                      setDialogNote(e.target.value);
+                      setDialogError(null);
+                    }}
+                    placeholder={choose({
+                      bn: "সনদটি কেন প্রত্যাহার করা হচ্ছে তা লিখুন",
+                      en: "Write why this certificate is being revoked",
+                    })}
+                  />
+                </>
+              )}
               {/* WS-D2 (item 16): reject / correction / summons collect
                   their reason here — a decision is never sent without
                   one. Approve keeps the plain confirmation above. */}
@@ -5413,6 +5692,63 @@ export function WorkspaceApp({
                     placeholder={choose({
                       bn: "নাগরিককে জানানো হবে এমন ভাষায় লিখুন",
                       en: "Write it as the citizen will read it",
+                    })}
+                  />
+                </>
+              )}
+              {confirmAction === "cancel" && (
+                <>
+                  <label htmlFor="dialog-reason">
+                    {choose({
+                      bn: "বাতিলের কারণ",
+                      en: "Cancellation reason",
+                    })}
+                  </label>
+                  <select
+                    id="dialog-reason"
+                    data-testid="dialog-reason"
+                    value={dialogReason}
+                    onChange={(e) => {
+                      setDialogReason(e.target.value);
+                      setDialogError(null);
+                    }}
+                  >
+                    <option value="">
+                      {choose({
+                        bn: "— কারণ বেছে নিন —",
+                        en: "— Choose a reason —",
+                      })}
+                    </option>
+                    {cancelReasons.map((r) => (
+                      <option key={r.value} value={r.value}>
+                        {choose(r)}
+                      </option>
+                    ))}
+                  </select>
+                  <label htmlFor="dialog-note">
+                    {choose({
+                      bn:
+                        dialogReason === "other"
+                          ? "কারণটি লিখুন (আবশ্যক)"
+                          : "বিস্তারিত (ঐচ্ছিক)",
+                      en:
+                        dialogReason === "other"
+                          ? "Write the reason (required)"
+                          : "Details (optional)",
+                    })}
+                  </label>
+                  <textarea
+                    id="dialog-note"
+                    data-testid="dialog-note"
+                    value={dialogNote}
+                    maxLength={300}
+                    onChange={(e) => {
+                      setDialogNote(e.target.value);
+                      setDialogError(null);
+                    }}
+                    placeholder={choose({
+                      bn: "বাতিলের কারণ লিখুন",
+                      en: "Write why you are cancelling",
                     })}
                   />
                 </>
@@ -5635,7 +5971,9 @@ export function WorkspaceApp({
                 <button
                   type="button"
                   className={
-                    confirmAction === "reject" || confirmAction === "revoke"
+                    confirmAction === "reject" ||
+                    confirmAction === "revoke" ||
+                    confirmAction === "cancel"
                       ? "danger"
                       : undefined
                   }
@@ -5647,21 +5985,24 @@ export function WorkspaceApp({
                     // application transition — it posts to the
                     // certificate endpoint for the captured cert.
                     if (action === "revoke") {
+                      if (!validateDialog(action)) return;
                       const target = revokeTarget;
+                      const revokeReason = dialogNote.trim();
                       setConfirmAction(null);
                       setRevokeTarget(null);
-                      if (target) void run(() => revokeCertificate(target));
+                      if (target)
+                        void run(() => revokeCertificate(target, revokeReason));
                       return;
                     }
                     if (
-                      ["reject", "request_correction", "summon"].includes(
+                      ["reject", "request_correction", "summon", "cancel"].includes(
                         action,
                       ) &&
                       !validateDialog(action)
                     )
                       return;
                     const composed =
-                      ["reject", "request_correction", "summon"].includes(
+                      ["reject", "request_correction", "summon", "cancel"].includes(
                         action,
                       )
                         ? composeDialogReason(action)

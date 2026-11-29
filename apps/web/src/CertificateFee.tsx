@@ -50,6 +50,7 @@ export function CertificateFeeDecision({
   useLanguage();
   const [quote, setQuote] = useState<Quote | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [languages, setLanguages] = useState<Languages>("bn");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -61,10 +62,15 @@ export function CertificateFeeDecision({
     try {
       const q = await api<Quote>(`/applications/${applicationId}/certificate-fee`);
       setQuote(q);
+      setLoadError("");
       setLanguages(q.fee && q.fee.status !== "CANCELLED" ? q.fee.languages : q.defaultLanguages);
       return q;
-    } catch {
+    } catch (e) {
+      // R19 dead-end fix: a failed quote fetch is NOT "not a
+      // per-certificate office" — collapsing it into the plain
+      // fallback approve sent the chairman into a bare 402.
       setQuote(null);
+      setLoadError((e as Error).message);
       return null;
     } finally {
       setLoaded(true);
@@ -79,7 +85,21 @@ export function CertificateFeeDecision({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applicationId, state]);
 
-  if (!loaded) return null;
+  if (!loaded)
+    return (
+      <p className="hint" role="status">
+        {label("ফি যাচাই করা হচ্ছে…", "Checking the fee…")}
+      </p>
+    );
+  if (loadError)
+    return (
+      <p role="alert" className="error">
+        {loadError}{" "}
+        <button type="button" className="secondary" onClick={() => void load()}>
+          {label("আবার চেষ্টা করুন", "Retry")}
+        </button>
+      </p>
+    );
   if (!quote || quote.billingMode !== "PER_CERTIFICATE") return <>{fallback}</>;
 
   const decision = DECISION_STATES.includes(state);
@@ -121,6 +141,39 @@ export function CertificateFeeDecision({
   const issuePaid = () =>
     run(async () => {
       await issue({ certificateLanguages: quote.fee!.languages });
+      await onDone();
+    });
+  // R19/B6: when the office is unverified or fees are unconfigured every
+  // pay button is disabled, but the API still records the Chairman's
+  // approval (recordApprovalOnGate) — offer that path explicitly instead
+  // of leaving the hint ("an approval now is recorded") unreachable.
+  const GATE_CODES = new Set([
+    "OFFICE_NOT_VERIFIED",
+    "CERTIFICATE_FEE_REQUIRED",
+    "CERTIFICATE_FEE_NOT_CONFIGURED",
+    "WALLET_INSUFFICIENT",
+    "ORDER_PAYMENT_REQUIRED",
+    "PROFILE_INCOMPLETE",
+    "RENEWAL_SOURCE_INVALID",
+    "SERVICE_DISABLED",
+    "SIGNATURE_MISSING",
+    "AMOUNTS_REQUIRED",
+    "LANGUAGE_VALUE_MISSING",
+  ]);
+  const approveOnly = () =>
+    run(async () => {
+      try {
+        await issue({ certificateLanguages: languages });
+      } catch (e) {
+        const code = (e as ApiError).details?.error?.code;
+        if (!code || !GATE_CODES.has(code)) throw e;
+      }
+      setNotice(
+        label(
+          "অনুমোদন সংরক্ষিত হয়েছে। অফিস যাচাই/ফি নির্ধারণের পর সনদ ইস্যু করা যাবে।",
+          "Approval recorded. The certificate can be issued once the office is verified and fees are set.",
+        ),
+      );
       await onDone();
     });
   const payOnline = (provider: "BKASH" | "SSLCOMMERZ") =>
@@ -204,6 +257,13 @@ export function CertificateFeeDecision({
         {" · "}
         {label("অফিসের ওয়ালেট", "Office wallet")}: {taka(quote.walletBalanceMinor)}
       </p>
+      {blocked && decision && !paid && (
+        <div className="detail-rail-actions">
+          <button className="secondary" disabled={busy || disabled} onClick={approveOnly}>
+            {label("শুধু অনুমোদন করুন (পরে ইস্যু)", "Approve only (issue later)")}
+          </button>
+        </div>
+      )}
       {paid ? (
         <div className="detail-rail-actions">
           <p className="notice" role="status">
@@ -221,7 +281,19 @@ export function CertificateFeeDecision({
           <button disabled={busy} onClick={() => void checkOnline(quote.fee!.orderId!)}>
             {label("পেমেন্ট যাচাই করুন", "Check the payment")}
           </button>
-          <button className="secondary" disabled={busy || walletShort || blocked} onClick={payFromWallet}>
+          <button
+            className="secondary"
+            disabled={busy || walletShort || blocked}
+            onClick={() =>
+              setConfirming({
+                text: label(
+                  `${languageName(quote.fee!.languages)} সনদের জন্য ওয়ালেট থেকে ${taka(quote.fee!.amountMinor)} কাটা হবে এবং সনদ ইস্যু হবে। এটি ফেরানো যাবে না।`,
+                  `${taka(quote.fee!.amountMinor)} will be taken from the wallet for the ${languageName(quote.fee!.languages)} certificate, and it will be issued. This cannot be undone.`,
+                ),
+                go: payFromWallet,
+              })
+            }
+          >
             {label("ওয়ালেট থেকে পরিশোধ করে ইস্যু করুন", "Pay from the wallet and issue instead")}
           </button>
         </div>

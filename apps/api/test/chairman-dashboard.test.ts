@@ -80,6 +80,19 @@ before(async () => {
   alphaCitizenId = (await req("GET", "/citizens", undefined, s.citizen)).body.items[0].id;
   alphaId = (await admin.query("SELECT id FROM tenants WHERE slug='alpha'")).rows[0]?.id;
   assert.ok(alphaId, "the alpha demo office exists");
+  // R19: this file approves applications; the seed ships no signature, so
+  // upload one here instead of depending on another suite file's upload.
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  ).toString("base64");
+  const uploaded = await req(
+    "PUT",
+    "/office/certificate-assets/signature",
+    { mimeType: "image/png", base64: png },
+    s.admin,
+  );
+  assert.ok([200, 201].includes(uploaded.status), JSON.stringify(uploaded.body));
 });
 after(async () => {
   // Shared demo office: always leave the profile gate off, as seeded.
@@ -275,7 +288,7 @@ test("WS-D1: the applications list sorts newest-first by default and re-queries 
   // Three submitted applications on three services with distinct
   // submission dates — and deliberately REVERSED updated_at stamps, so
   // the old updated_at ordering would rank them the other way round.
-  const newest = await createApplication(1);
+  const newest = await createApplication(2);
   await transition(newest, "submit", s.staff);
   const middle = await createApplication(12);
   await transition(middle, "submit", s.staff);

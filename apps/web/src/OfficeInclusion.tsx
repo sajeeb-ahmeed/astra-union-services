@@ -184,7 +184,11 @@ export function OwnerInclusionRequests() {
                 </button>
               )}
               <button onClick={() => void decide(r.id, "ACCEPTED")}>{label("গ্রহণ করুন", "Accept")}</button>
-              <button className="secondary" onClick={() => void decide(r.id, "DECLINED")}>
+              <button
+                className="secondary"
+                disabled={(notes[r.id]?.trim().length ?? 0) < 3}
+                onClick={() => void decide(r.id, "DECLINED")}
+              >
                 {label("নাকচ করুন", "Decline")}
               </button>
             </div>

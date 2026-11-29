@@ -376,15 +376,24 @@ test("W-002 api/demo: a valid synthetic-signature fixture lets issuance pass", a
   assert.ok(approved.body.certificate?.number.startsWith("DEMO-"));
 });
 
-test("W-002 api/demo: a one-sided language pair blocks issuance in demo mode too", async () => {
+test("W-002 api/demo: a one-sided language pair blocks at submit in demo mode too (R19: earlier than issuance)", async () => {
   delete process.env.ISSUANCE_MODE;
   await uploadSyntheticSignature(demoOffice);
-  const id = await submittedApplication(demoOffice, 10, getDemoPayload(10));
+  // R19: the pair check now runs at submit so the application can never
+  // reach APPROVED and trap there; the issuance gate itself is covered
+  // by the W-002 unit tests above.
+  const created = await api(
+    "POST",
+    "/applications",
+    { citizenId: demoOffice.citizenId, serviceNo: 10, payload: getDemoPayload(10) },
+    demoOffice.citizen,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.body));
   const blocked = await api(
     "POST",
-    `/applications/${id}/transition`,
-    { action: "approve" },
-    demoOffice.approver,
+    `/applications/${created.body.id}/transition`,
+    { action: "submit" },
+    demoOffice.citizen,
   );
   assert.equal(blocked.status, 422, JSON.stringify(blocked.body));
   assert.equal(blocked.body.error.code, "LANGUAGE_VALUE_MISSING");
@@ -394,15 +403,23 @@ test("W-002 api/demo: a one-sided language pair blocks issuance in demo mode too
   );
 });
 
-test("W-002 api/demo: a money service without fees or an order blocks in demo mode too", async () => {
+test("W-002 api/demo: a money service without fees or an order blocks at submit in demo mode too (R19: earlier than issuance)", async () => {
   delete process.env.ISSUANCE_MODE;
   await uploadSyntheticSignature(demoOffice);
-  const id = await submittedApplication(demoOffice, 42, getDemoPayload(42));
+  // R19: same submit-time guard as the pair check; the issuance gate
+  // itself is covered by the W-002 unit tests above.
+  const created = await api(
+    "POST",
+    "/applications",
+    { citizenId: demoOffice.citizenId, serviceNo: 42, payload: getDemoPayload(42) },
+    demoOffice.citizen,
+  );
+  assert.equal(created.status, 201, JSON.stringify(created.body));
   const blocked = await api(
     "POST",
-    `/applications/${id}/transition`,
-    { action: "approve" },
-    demoOffice.approver,
+    `/applications/${created.body.id}/transition`,
+    { action: "submit" },
+    demoOffice.citizen,
   );
   assert.equal(blocked.status, 422, JSON.stringify(blocked.body));
   assert.equal(blocked.body.error.code, "AMOUNTS_REQUIRED");

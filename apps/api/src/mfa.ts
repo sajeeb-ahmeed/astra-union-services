@@ -273,7 +273,9 @@ export async function passwordLogin(email: string, password: string) {
       fail(
         403,
         "APPROVER_MFA_REQUIRED",
-        "Approver sign-in requires two-step verification. Enroll an authenticator in Account security first — ask the office admin to pause the requirement while you enroll.",
+        // R19/B10: there is no admin "pause" capability; name the real
+        // recovery path instead of instructing an impossible action.
+        "Approver sign-in requires two-step verification. Enroll an authenticator in Account security first. If you cannot sign in to enroll, ask the platform operator to disable the requirement (APPROVER_MFA_REQUIRED) temporarily while you enroll.",
       );
     if (state?.enabled_at) {
       if (!mfaAvailable())

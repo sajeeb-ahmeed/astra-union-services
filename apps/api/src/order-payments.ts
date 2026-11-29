@@ -474,6 +474,32 @@ async function runOrderCheck(
 
 export const orderPaymentsRouter = express.Router();
 
+/** R19/F1+F2: whether online order payment can be offered right now
+ * (platform gateway configured by the owner). Read-only; the checkout
+ * UI stays inactive until this reports a provider available. */
+orderPaymentsRouter.get(
+  "/billing/gateway-availability",
+  wrap(async (req, res) => {
+    actor(req, ["admin", "finance", "approver"]);
+    res.json(await orderPaymentsAvailability());
+  }),
+);
+
+/** R19/F1: owner view of the platform gateway — configured or not, per
+ * provider, with no secret material. Activation stays an owner action:
+ * set PLATFORM_GATEWAY_TENANT_ID and complete that office's merchant
+ * setup (credentials + enabled). */
+orderPaymentsRouter.get(
+  "/owner/gateway-status",
+  wrap(async (req, res) => {
+    ownerActor(req);
+    res.json({
+      platformGatewayTenantConfigured: Boolean(platformGatewayTenantId()),
+      ...(await orderPaymentsAvailability()),
+    });
+  }),
+);
+
 orderPaymentsRouter.post(
   "/billing/orders/:orderId/gateway/checkout",
   wrap(async (req, res) => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { api } from "./api.js";
+import { api, ApiError } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { money } from "./ApplicationOrder.js";
 
@@ -21,16 +21,31 @@ export function ApplicationRefunds({ applicationId, canRequest }: { applicationI
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [loadError, setLoadError] = useState("");
   const load = () =>
     api(`/applications/${applicationId}/refunds`)
-      .then((r) => setItems(r.items))
-      .catch(() => setItems([]));
+      .then((r) => {
+        setItems(r.items);
+        setLoadError("");
+      })
+      // R19 dead-end fix: a failed list load must not look like "no
+      // refunds" — that re-offered the request form and invited a
+      // duplicate request. Show the error and hide the form instead.
+      .catch((err) => setLoadError((err as Error).message));
   useEffect(() => {
     void load();
   }, [applicationId]);
   const live = items.find((r) => !["REJECTED", "FAILED"].includes(r.status));
   return (
     <div className="application-refunds">
+      {loadError && (
+        <p role="alert" className="error">
+          {loadError}{" "}
+          <button type="button" className="secondary" onClick={() => void load()}>
+            {label("আবার চেষ্টা করুন", "Retry")}
+          </button>
+        </p>
+      )}
       {items.map((r) => (
         <p key={r.id} className="refund-row">
           {label("ফেরত", "Refund")}: <strong>{refundStatusLabel(r.status)}</strong> · {money(r.amountMinor)} ৳
@@ -40,7 +55,7 @@ export function ApplicationRefunds({ applicationId, canRequest }: { applicationI
           {r.decisionNote ? ` · ${r.decisionNote}` : ""}
         </p>
       ))}
-      {canRequest && !live && (
+      {canRequest && !live && !loadError && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -86,7 +101,12 @@ export function OfficeRefunds() {
   const load = () =>
     api("/refunds")
       .then((r) => setItems(r.items))
-      .catch(() => setAllowed(false));
+      // R19 dead-end fix: only a 403 means "not for you" — any other
+      // failure keeps the panel with the error instead of vanishing.
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 403) setAllowed(false);
+        else setMessage((err as Error).message);
+      });
   useEffect(() => {
     void load();
   }, []);
@@ -135,7 +155,7 @@ export function OfficeRefunds() {
                   </button>
                   <button
                     className="secondary"
-                    disabled={busy}
+                    disabled={busy || (notes[r.id]?.trim().length ?? 0) < 3}
                     onClick={() =>
                       act(
                         `/refunds/${r.id}/decision`,
