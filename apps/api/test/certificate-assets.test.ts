@@ -210,7 +210,7 @@ test("certassets: the seeded Belabo seal resolves as alpha's profile SEAL v1; be
   assert.equal(seal.history[0].action, "UPLOADED");
 });
 
-test("certassets: upload, reason-gated replace, version history, change rows and audit events", async () => {
+test("certassets: upload, replace with optional reason, version history, change rows and audit events", async () => {
   const v1 = await req(
     "PUT",
     "/office/certificate-assets/logo",
@@ -219,19 +219,12 @@ test("certassets: upload, reason-gated replace, version history, change rows and
   );
   assert.equal(v1.status, 201, JSON.stringify(v1.body));
   assert.equal(v1.body.version, 1);
-  // A replace without a reason is refused and stores nothing.
-  const noReason = await req(
-    "PUT",
-    "/office/certificate-assets/logo",
-    { mimeType: "image/png", base64: b64(logoPngV2) },
-    "alphaAdmin",
-  );
-  assert.equal(noReason.status, 422);
-  assert.equal(noReason.body.error.code, "REASON_REQUIRED");
+  // A replace without a reason succeeds (owner order, 29 Nov 2026) and
+  // records a null reason in the history.
   const v2 = await req(
     "PUT",
     "/office/certificate-assets/logo",
-    { mimeType: "image/png", base64: b64(logoPngV2), reason: "Office adopted the new logo design" },
+    { mimeType: "image/png", base64: b64(logoPngV2) },
     "alphaAdmin",
   );
   assert.equal(v2.status, 200, JSON.stringify(v2.body));
@@ -256,7 +249,9 @@ test("certassets: upload, reason-gated replace, version history, change rows and
   const logo = overview.body.items.find((i: any) => i.kind === "LOGO");
   assert.equal(logo.current.version, 2);
   assert.deepEqual(logo.history.map((h: any) => h.action), ["REPLACED", "UPLOADED"]);
-  assert.equal(logo.history[0].reason, "Office adopted the new logo design");
+  assert.equal(logo.history[0].reason, null, "a reason-less replace records a null reason");
+  const seal = overview.body.items.find((i: any) => i.kind === "SEAL");
+  assert.equal(seal.history[0].reason, "Re-uploaded the office seal through the profile", "a provided reason is still recorded");
 
   // The served image is byte-identical to the current version's upload.
   const served = await reqBytes("GET", "/office/certificate-assets/logo/image", "alphaAdmin");
@@ -601,7 +596,7 @@ test("certassets: remove role gates — citizens, staff and anonymous callers ca
   );
 });
 
-test("certassets: remove with no asset is 404; a short or missing reason is 422 and stores nothing", async () => {
+test("certassets: remove with no asset is 404; a missing or short reason still removes (reason optional)", async () => {
   // Beta never uploaded anything: there is nothing to remove.
   assert.equal(
     (await req("DELETE", "/office/certificate-assets/logo", { reason: REMOVE_REASON }, "betaAdmin")).status,
@@ -609,23 +604,43 @@ test("certassets: remove with no asset is 404; a short or missing reason is 422 
   );
   const before = await overviewItem("alphaAdmin", "LOGO");
   assert.ok(before.current, "alpha holds a logo to attempt the removal against");
-  const resolvedBefore = await transaction(alphaId, async (db) => resolveCertificateAssets(db, alphaId));
-  // A present-but-short reason fails input validation (same as PUT).
-  const short = await req("DELETE", "/office/certificate-assets/logo", { reason: "short" }, "alphaAdmin");
-  assert.equal(short.status, 422);
-  assert.equal(short.body.error.code, "INPUT_INVALID");
-  // A missing reason fails with REASON_REQUIRED — the same audit rule as a
-  // reason-less replace: the removal reason is the audit trail.
-  const noReasonBody = await req("DELETE", "/office/certificate-assets/logo", {}, "alphaAdmin");
-  assert.equal(noReasonBody.status, 422);
-  assert.equal(noReasonBody.body.error.code, "REASON_REQUIRED");
+  // A body-less DELETE (no reason at all) removes the asset (owner order,
+  // 29 Nov 2026) and records a null reason on the REMOVED change row.
   const noReasonAtAll = await req("DELETE", "/office/certificate-assets/logo", undefined, "alphaAdmin");
-  assert.equal(noReasonAtAll.status, 422);
-  assert.equal(noReasonAtAll.body.error.code, "REASON_REQUIRED");
-  const after = await overviewItem("alphaAdmin", "LOGO");
-  assert.equal(after.current.version, before.current.version, "rejected removals store nothing");
+  assert.equal(noReasonAtAll.status, 200, JSON.stringify(noReasonAtAll.body));
+  assert.equal(noReasonAtAll.body.version, before.current.version + 1);
+  const afterNoReason = await overviewItem("alphaAdmin", "LOGO");
+  assert.equal(afterNoReason.current, null, "the reason-less removal tombstones the kind");
+  assert.equal(afterNoReason.history[0].action, "REMOVED");
+  assert.equal(afterNoReason.history[0].reason, null, "a reason-less removal records a null reason");
+  // Restore a live logo (also without a reason) so later tests keep their
+  // starting state.
+  const restored = await req(
+    "PUT",
+    "/office/certificate-assets/logo",
+    { mimeType: "image/png", base64: b64(logoPng) },
+    "alphaAdmin",
+  );
+  assert.equal(restored.status, 200, JSON.stringify(restored.body));
+  assert.equal(restored.body.version, noReasonAtAll.body.version + 1);
+  // A present-but-short reason is accepted too (the min-8 rule is gone) and
+  // recorded verbatim.
+  const short = await req("DELETE", "/office/certificate-assets/logo", { reason: "short" }, "alphaAdmin");
+  assert.equal(short.status, 200, JSON.stringify(short.body));
+  const afterShort = await overviewItem("alphaAdmin", "LOGO");
+  assert.equal(afterShort.current, null);
+  assert.equal(afterShort.history[0].action, "REMOVED");
+  assert.equal(afterShort.history[0].reason, "short", "a short provided reason is recorded verbatim");
+  // Restore the live logo again for the tombstone proof below.
+  const restoredAgain = await req(
+    "PUT",
+    "/office/certificate-assets/logo",
+    { mimeType: "image/png", base64: b64(logoPng) },
+    "alphaAdmin",
+  );
+  assert.equal(restoredAgain.status, 200, JSON.stringify(restoredAgain.body));
   const resolvedAfter = await transaction(alphaId, async (db) => resolveCertificateAssets(db, alphaId));
-  assert.equal(resolvedAfter.logo, resolvedBefore.logo, "the logo still resolves after rejected removals");
+  assert.equal(resolvedAfter.logo, dataUrlOf(logoPng), "the restored logo resolves again");
 });
 
 test("certassets: remove tombstones the kind — resolve, overview and image all read null; history keeps REMOVED", async () => {
@@ -696,18 +711,21 @@ test("certassets: remove twice is 404 the second time", async () => {
   );
 });
 
-test("certassets: remove then re-upload works and still needs a reason", async () => {
+test("certassets: remove then re-upload works with or without a reason", async () => {
   const tombstone = await overviewItem("alphaAdmin", "LOGO");
   assert.equal(tombstone.current, null, "the logo is still removed here");
   const tombstoneVersion = tombstone.history[0].version;
+  // Re-uploading over a tombstone no longer needs a reason (owner order,
+  // 29 Nov 2026).
   const noReason = await req(
     "PUT",
     "/office/certificate-assets/logo",
     { mimeType: "image/png", base64: b64(logoPngV2) },
     "alphaAdmin",
   );
-  assert.equal(noReason.status, 422);
-  assert.equal(noReason.body.error.code, "REASON_REQUIRED");
+  assert.equal(noReason.status, 200, JSON.stringify(noReason.body));
+  assert.equal(noReason.body.version, tombstoneVersion + 1);
+  // A provided reason is still recorded on the next replace.
   const reuploaded = await req(
     "PUT",
     "/office/certificate-assets/logo",
@@ -715,7 +733,10 @@ test("certassets: remove then re-upload works and still needs a reason", async (
     "alphaAdmin",
   );
   assert.equal(reuploaded.status, 200, JSON.stringify(reuploaded.body));
-  assert.equal(reuploaded.body.version, tombstoneVersion + 1);
+  assert.equal(reuploaded.body.version, tombstoneVersion + 2);
+  const overview = await overviewItem("alphaAdmin", "LOGO");
+  assert.equal(overview.history[0].reason, "Real office logo received after staging");
+  assert.equal(overview.history[1].reason, null, "the reason-less re-upload recorded a null reason");
   const resolved = await transaction(alphaId, async (db) => resolveCertificateAssets(db, alphaId));
   assert.equal(resolved.logo, dataUrlOf(logoPngV2));
   const served = await reqBytes("GET", "/office/certificate-assets/logo/image", "alphaAdmin");
