@@ -10,6 +10,15 @@ import {
 } from "../src/index.js";
 import { createSyntheticPayload } from "../src/expanded-schemas.js";
 
+import { createSyntheticPayloadForPinned } from "./pinned-fixtures.js";
+// REFMATCH (28 Nov 2026): these tests pin the behaviour of the versions
+// that were current before the reference-form release; the reference
+// versions have their own tests (refmatch.test.ts).
+const PINNED_VERSIONS: Record<number, number> = {"1": 4, "2": 6, "3": 5, "4": 6, "5": 5, "6": 4, "7": 5, "8": 4, "9": 4, "10": 5, "11": 5, "12": 4, "13": 4, "14": 5, "15": 4, "16": 5, "17": 4, "18": 6, "19": 5, "20": 5, "21": 5, "22": 4, "23": 5, "24": 5, "25": 5, "26": 5, "27": 5, "28": 4, "29": 6, "30": 5, "31": 6, "32": 5, "33": 4, "34": 5, "35": 4, "36": 6, "37": 6, "38": 6, "39": 5, "40": 6, "41": 6, "42": 7, "43": 6, "44": 5, "45": 4, "46": 5, "47": 4};
+const pinnedDemo = (no: number) => createSyntheticPayloadForPinned(getServiceSchema(no, PINNED_VERSIONS[no]), no);
+const validatePinned = (no: number, payload: unknown, version: number = PINNED_VERSIONS[no]) =>
+  validateServicePayload(no, payload, version);
+
 /**
  * Phase 4 regression suite for the live E2E defects of 17 Nov 2026:
  * citizens were blocked by "এই ঘরটি পূরণ করুন।" on conditional groups they
@@ -130,8 +139,8 @@ test("Phase 4: selecting a group makes its fields required (checkbox and radio p
     [42, { has_previous_license: true }, "previous_license_number"],
   ];
   for (const [no, extra, dependent] of cases) {
-    const result = validateServicePayload(no, {
-      ...getDemoPayload(no),
+    const result = validatePinned(no, {
+      ...pinnedDemo(no),
       ...extra,
     });
     assert.ok(
@@ -178,13 +187,13 @@ test("Phase 4: optradio groups are conditioned only in v3; v2 stays pinned", () 
 });
 
 test("QAFIX-02: service 4's date of death is always visible and required; the toggle keeps only the optional extras", () => {
-  assert.equal(getServiceSchema(4).version, 6);
-  const current = flattenFields(getServiceSchema(4));
+  assert.equal(getServiceSchema(4, 6).version, 6);
+  const current = flattenFields(getServiceSchema(4, 6));
   const dod = current.find((field) => field.id === "warish_info_dod");
   assert.equal(dod?.visibleWhen, undefined, "death date must not be hidden");
   assert.equal(dod?.constraints?.required, true);
   // Without the toggle and without the date, validation must demand it.
-  const missing = validateServicePayload(4, strip(getDemoPayload(4), "warish_info_dod", "optradio"));
+  const missing = validatePinned(4, strip(pinnedDemo(4), "warish_info_dod", "optradio"));
   assert.ok(
     missing.issues.some(
       (issue) => issue.path === "warish_info_dod" && issue.code === "required",
@@ -207,13 +216,13 @@ test("QAFIX-02: service 4's date of death is always visible and required; the to
 });
 
 test("QAFIX-03: service 7's date of death is always visible and required; the toggle keeps only the optional extras", () => {
-  assert.equal(getServiceSchema(7).version, 5);
-  const current = flattenFields(getServiceSchema(7));
+  assert.equal(getServiceSchema(7, 5).version, 5);
+  const current = flattenFields(getServiceSchema(7, 5));
   const dod = current.find((field) => field.id === "dead_info_dod");
   assert.equal(dod?.visibleWhen, undefined, "death date must not be hidden");
   assert.equal(dod?.constraints?.required, true);
   // Without the toggle and without the date, validation must demand it.
-  const missing = validateServicePayload(7, strip(getDemoPayload(7), "dead_info_dod", "optradio"));
+  const missing = validatePinned(7, strip(pinnedDemo(7), "dead_info_dod", "optradio"));
   assert.ok(
     missing.issues.some(
       (issue) => issue.path === "dead_info_dod" && issue.code === "required",
@@ -338,6 +347,6 @@ test("Phase 4: engine treats an absent plain checkbox as 'no', but a declaration
     "an untouched opt-in checkbox must not fail",
   );
   // The real declaration on service 45 behaves the same way.
-  const withoutConfirmation = strip(getDemoPayload(45), "confirmation");
-  assert.equal(validateServicePayload(45, withoutConfirmation).valid, false);
+  const withoutConfirmation = strip(pinnedDemo(45), "confirmation");
+  assert.equal(validatePinned(45, withoutConfirmation).valid, false);
 });

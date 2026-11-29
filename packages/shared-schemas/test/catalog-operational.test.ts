@@ -21,6 +21,15 @@ import {
 } from "../src/index.js";
 import { createSyntheticPayload } from "../src/expanded-schemas.js";
 
+import { createSyntheticPayloadForPinned } from "./pinned-fixtures.js";
+// REFMATCH (28 Nov 2026): these tests pin the behaviour of the versions
+// that were current before the reference-form release; the reference
+// versions have their own tests (refmatch.test.ts).
+const PINNED_VERSIONS: Record<number, number> = {"1": 4, "2": 6, "3": 5, "4": 6, "5": 5, "6": 4, "7": 5, "8": 4, "9": 4, "10": 5, "11": 5, "12": 4, "13": 4, "14": 5, "15": 4, "16": 5, "17": 4, "18": 6, "19": 5, "20": 5, "21": 5, "22": 4, "23": 5, "24": 5, "25": 5, "26": 5, "27": 5, "28": 4, "29": 6, "30": 5, "31": 6, "32": 5, "33": 4, "34": 5, "35": 4, "36": 6, "37": 6, "38": 6, "39": 5, "40": 6, "41": 6, "42": 7, "43": 6, "44": 5, "45": 4, "46": 5, "47": 4};
+const pinnedDemo = (no: number) => createSyntheticPayloadForPinned(getServiceSchema(no, PINNED_VERSIONS[no]), no);
+const validatePinned = (no: number, payload: unknown, version: number = PINNED_VERSIONS[no]) =>
+  validateServicePayload(no, payload, version);
+
 function descend(
   fields: readonly FieldDefinition[],
 ): readonly FieldDefinition[] {
@@ -105,9 +114,9 @@ test("all operational service numbers are unique and samples are isolated mutabl
     Array.from({ length: 47 }, (_, index) => index + 1),
   );
   assert.equal(Object.keys(demoPayloads).length, 47);
-  const first = getDemoPayload(3);
+  const first = pinnedDemo(3);
   (first.heirs as Record<string, unknown>[])[0].warish_heir_name = "Changed";
-  assert.notDeepEqual(first, getDemoPayload(3));
+  assert.notDeepEqual(first, pinnedDemo(3));
   assert.throws(() => getDemoPayload(48), RangeError);
 });
 
@@ -152,14 +161,16 @@ test("published historical versions remain pinned while new applications select 
   // + QAFIX-10 repairs (one new version per repaired service; services
   // 2, 42 and 45 publish a unicode-only version, service 33 publishes
   // none — see the QAFIX-10 tests at the end of this file).
-  assert.equal(allServiceSchemaVersions.length, 234);
+  // + REFMATCH (28 Nov 2026): one reference-form version for every one
+  // of the 47 services.
+  assert.equal(allServiceSchemaVersions.length, 281);
   assert.equal(
     new Set(
       allServiceSchemaVersions.map(
         (schema) => `${schema.serviceNo}:${schema.version}`,
       ),
     ).size,
-    234,
+    281,
   );
   for (const historical of legacyOperationalSchemas) {
     assert.equal(historical.version, 1);
@@ -212,15 +223,17 @@ test("published historical versions remain pinned while new applications select 
         (qaFix7.includes(historical.serviceNo) ? 1 : 0) +
         (qaFix8.includes(historical.serviceNo) ? 1 : 0) +
         (qaFix9.includes(historical.serviceNo) ? 1 : 0) +
-        (qaFix10.includes(historical.serviceNo) ? 1 : 0),
+        (qaFix10.includes(historical.serviceNo) ? 1 : 0) +
+        // REFMATCH: one more version for every service.
+        1,
     );
     assert.throws(() => getServiceSchema(historical.serviceNo, 99), RangeError);
   }
-  assert.equal(getServiceSchema(42).version, 7);
-  assert.equal(getServiceSchema(2).version, 6);
+  assert.equal(getServiceSchema(42, 7).version, 7);
+  assert.equal(getServiceSchema(2, 6).version, 6);
   // QAFIX-09 published v3 of the hand-authored service 45;
   // QAFIX-10 publishes its unicode-only v4.
-  assert.equal(getServiceSchema(45).version, 4);
+  assert.equal(getServiceSchema(45, 4).version, 4);
 });
 
 test("trade v2 maps all 37 captured fields, keeps v1 payloads valid and validates optional expanded facts", () => {
@@ -237,7 +250,7 @@ test("trade v2 maps all 37 captured fields, keeps v1 payloads valid and validate
   // QAFIX-08: the current fixture also carries the purpose-and-
   // language fields v6 added; v1/v2 payloads predate them, so the
   // pinned-version checks use the fixture without those keys.
-  const corePayload: Record<string, unknown> = { ...getDemoPayload(42) };
+  const corePayload: Record<string, unknown> = { ...pinnedDemo(42) };
   for (const key of [
     "address_source",
     "purpose",
@@ -245,8 +258,8 @@ test("trade v2 maps all 37 captured fields, keeps v1 payloads valid and validate
     "delivery_language",
   ])
     delete corePayload[key];
-  assert.equal(validateServicePayload(42, corePayload, 1).valid, true);
-  assert.equal(validateServicePayload(42, corePayload, 2).valid, true);
+  assert.equal(validatePinned(42, corePayload, 1).valid, true);
+  assert.equal(validatePinned(42, corePayload, 2).valid, true);
   const expanded = {
     ...corePayload,
     proprietor_mother_name_bn: "নমুনা মাতা",
@@ -274,12 +287,12 @@ test("trade v2 maps all 37 captured fields, keeps v1 payloads valid and validate
     union_id: "Demo union",
     trade_license_org_ward_no: 2,
   };
-  assert.deepEqual(validateServicePayload(42, expanded, 2), {
+  assert.deepEqual(validatePinned(42, expanded, 2), {
     valid: true,
     issues: [],
   });
   assert.ok(
-    validateServicePayload(42, expanded, 1).issues.some(
+    validatePinned(42, expanded, 1).issues.some(
       (issue) => issue.code === "unknown_field",
     ),
   );
@@ -332,7 +345,7 @@ test("family v2 maps all 20 captured fields inside one member array while preser
     new Set(memberFields[0].children!.map((field) => field.id)).size,
     memberFields[0].children!.length,
   );
-  const base = getDemoPayload(2);
+  const base = pinnedDemo(2);
   // QAFIX-02: the demo fixture now carries the v5 order fields
   // (address_source/purpose/purpose_language/delivery_language), which
   // v1/v2 rightly reject as unknown. The historical assertions below use
@@ -344,10 +357,10 @@ test("family v2 maps all 20 captured fields inside one member array while preser
     delivery_language: _deliveryLanguage,
     ...historicalBase
   } = base;
-  assert.equal(validateServicePayload(2, historicalBase, 1).valid, true);
-  assert.equal(validateServicePayload(2, historicalBase, 2).valid, true);
+  assert.equal(validatePinned(2, historicalBase, 1).valid, true);
+  assert.equal(validatePinned(2, historicalBase, 2).valid, true);
   // The full fixture validates against the current (QAFIX-02) version.
-  assert.equal(validateServicePayload(2, base).valid, true);
+  assert.equal(validatePinned(2, base).valid, true);
   const member = (base.members as Record<string, unknown>[])[0];
   const expanded = {
     ...historicalBase,
@@ -369,12 +382,12 @@ test("family v2 maps all 20 captured fields inside one member array while preser
       },
     ],
   };
-  assert.deepEqual(validateServicePayload(2, expanded, 2), {
+  assert.deepEqual(validatePinned(2, expanded, 2), {
     valid: true,
     issues: [],
   });
   assert.ok(
-    validateServicePayload(2, expanded, 1).issues.some(
+    validatePinned(2, expanded, 1).issues.some(
       (issue) => issue.code === "unknown_field",
     ),
   );
@@ -515,7 +528,7 @@ test("all 47 operational schemas map every observed service-specific field while
     46: ["proprietor_spouse_name_bn", "proprietor_spouse_name"],
   };
   for (const service of serviceCatalog) {
-    const fields = descend(flattenFields(getServiceSchema(service.service_no)));
+    const fields = descend(flattenFields(getServiceSchema(service.service_no, PINNED_VERSIONS[service.service_no])));
     const mapped = new Set(
       fields.flatMap((field) => field.evidence?.fieldNames ?? []),
     );
@@ -552,38 +565,38 @@ test("heirs enforce row limits, required identity facts, guardian conditions and
   // wrong template, heir list included, was removed (dedicated test
   // below). Services 3, 4, 9 keep the component.
   for (const no of [3, 4, 9]) {
-    const payload = getDemoPayload(no);
+    const payload = pinnedDemo(no);
     const row = (payload.heirs as Record<string, unknown>[])[0];
     assert.ok(
-      validateServicePayload(no, { ...payload, heirs: [] }).issues.some(
+      validatePinned(no, { ...payload, heirs: [] }).issues.some(
         (issue) => issue.code === "min_rows",
       ),
     );
     assert.ok(
-      validateServicePayload(no, {
+      validatePinned(no, {
         ...payload,
         heirs: Array(31).fill(row),
       }).issues.some((issue) => issue.code === "max_rows"),
     );
     assert.ok(
-      validateServicePayload(no, {
+      validatePinned(no, {
         ...payload,
         heirs: [{ ...row, warish_heir_name_bn: "" }],
       }).issues.some((issue) => issue.path === "heirs[0].warish_heir_name_bn"),
     );
     const minor = { ...row, warish_heir_age_flag: "minor" };
     assert.ok(
-      validateServicePayload(no, { ...payload, heirs: [minor] }).issues.some(
+      validatePinned(no, { ...payload, heirs: [minor] }).issues.some(
         (issue) => issue.path === "heirs[0].guardian_name",
       ),
     );
     const complete = { ...minor, guardian_name: "Demo Guardian" };
     assert.equal(
-      validateServicePayload(no, { ...payload, heirs: [complete] }).valid,
+      validatePinned(no, { ...payload, heirs: [complete] }).valid,
       true,
     );
     assert.ok(
-      validateServicePayload(no, {
+      validatePinned(no, {
         ...payload,
         heirs: [{ ...complete, warish_heir_nid: "DEMO-IDENTITY" }],
       }).issues.some((issue) => issue.code === "inactive_field"),
@@ -592,8 +605,8 @@ test("heirs enforce row limits, required identity facts, guardian conditions and
 });
 
 test("QAFIX-02: service 5 (power of attorney) carries no heir list and no deceased-person field", () => {
-  assert.equal(getServiceSchema(5).version, 5);
-  const fields = flattenFields(getServiceSchema(5));
+  assert.equal(getServiceSchema(5, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(5, 5));
   assert.ok(!fields.some((field) => field.id === "heirs"), "no heirs repeatable");
   assert.ok(
     !fields.some((field) => field.id === "dead_person_name"),
@@ -601,11 +614,11 @@ test("QAFIX-02: service 5 (power of attorney) carries no heir list and no deceas
   );
   // The demo payload validates as-is — no "প্রযোজ্য নয়" workaround exists
   // or is needed — and a payload that still carries heirs is rejected.
-  const payload = getDemoPayload(5);
+  const payload = pinnedDemo(5);
   assert.ok(!("heirs" in payload), "demo payload carries no heirs");
-  assert.equal(validateServicePayload(5, payload).valid, true);
+  assert.equal(validatePinned(5, payload).valid, true);
   assert.ok(
-    validateServicePayload(5, { ...payload, heirs: [] }).issues.some(
+    validatePinned(5, { ...payload, heirs: [] }).issues.some(
       (issue) => issue.code === "unknown_field",
     ),
     "a stale heirs key is an unknown field on the current version",
@@ -617,8 +630,8 @@ test("QAFIX-02: service 5 (power of attorney) carries no heir list and no deceas
 });
 
 test("QAFIX-03: service 8 (not-Rohingya attestation) carries no land, land-owner or deceased-person fields", () => {
-  assert.equal(getServiceSchema(8).version, 4);
-  const fields = flattenFields(getServiceSchema(8));
+  assert.equal(getServiceSchema(8, 4).version, 4);
+  const fields = flattenFields(getServiceSchema(8, 4));
   for (const gone of [
     "land_info_bn",
     "land_info_en",
@@ -634,12 +647,12 @@ test("QAFIX-03: service 8 (not-Rohingya attestation) carries no land, land-owner
   // The demo payload validates as-is — no "প্রযোজ্য নয়" workaround exists
   // or is needed — and a payload that still carries the old template's
   // fields is rejected.
-  const payload = getDemoPayload(8);
+  const payload = pinnedDemo(8);
   assert.ok(!("heirs" in payload), "demo payload carries no heirs");
   assert.ok(!("land_info_bn" in payload), "demo payload carries no land fields");
-  assert.equal(validateServicePayload(8, payload).valid, true);
+  assert.equal(validatePinned(8, payload).valid, true);
   assert.ok(
-    validateServicePayload(8, { ...payload, land_info_bn: "x" }).issues.some(
+    validatePinned(8, { ...payload, land_info_bn: "x" }).issues.some(
       (issue) => issue.code === "unknown_field",
     ),
     "a stale land field is an unknown field on the current version",
@@ -651,8 +664,8 @@ test("QAFIX-03: service 8 (not-Rohingya attestation) carries no land, land-owner
 });
 
 test("QAFIX-03: service 9 (voter verification) related-people rows carry no deceased-person field", () => {
-  assert.equal(getServiceSchema(9).version, 4);
-  const heirs = flattenFields(getServiceSchema(9)).find(
+  assert.equal(getServiceSchema(9, 4).version, 4);
+  const heirs = flattenFields(getServiceSchema(9, 4)).find(
     (field) => field.id === "heirs",
   );
   assert.ok(heirs, "the related-people list itself stays");
@@ -662,11 +675,11 @@ test("QAFIX-03: service 9 (voter verification) related-people rows carry no dece
   );
   // The demo payload validates as-is, and a row that still carries the
   // deceased field is rejected.
-  const payload = getDemoPayload(9);
-  assert.equal(validateServicePayload(9, payload).valid, true);
+  const payload = pinnedDemo(9);
+  assert.equal(validatePinned(9, payload).valid, true);
   const row = (payload.heirs as Record<string, unknown>[])[0];
   assert.ok(
-    validateServicePayload(9, {
+    validatePinned(9, {
       ...payload,
       heirs: [{ ...row, dead_person_name: "Stale Name" }],
     }).issues.some(
@@ -688,8 +701,8 @@ test("QAFIX-03: service 9 (voter verification) related-people rows carry no dece
 });
 
 test("QAFIX-03: service 10 (unemployment) asks for a previous occupation only from citizens who have worked", () => {
-  assert.equal(getServiceSchema(10).version, 5);
-  const fields = flattenFields(getServiceSchema(10));
+  assert.equal(getServiceSchema(10, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(10, 5));
   const history = fields.find((field) => field.id === "employment_history");
   assert.equal(history?.type, "select");
   assert.deepEqual(
@@ -703,14 +716,14 @@ test("QAFIX-03: service 10 (unemployment) asks for a previous occupation only fr
       `${gated} is shown only for previously-employed citizens`,
     );
   // Previously employed (the demo payload's path): everything validates.
-  const payload = getDemoPayload(10);
+  const payload = pinnedDemo(10);
   assert.equal(payload.employment_history, "previously_employed");
-  assert.equal(validateServicePayload(10, payload).valid, true);
+  assert.equal(validatePinned(10, payload).valid, true);
   // …and the previous occupation stays required on that path.
   const workedNoOccupation: Record<string, unknown> = { ...payload };
   delete workedNoOccupation.last_occupation;
   assert.ok(
-    validateServicePayload(10, workedNoOccupation).issues.some(
+    validatePinned(10, workedNoOccupation).issues.some(
       (issue) => issue.path === "last_occupation" && issue.code === "required",
     ),
   );
@@ -722,10 +735,10 @@ test("QAFIX-03: service 10 (unemployment) asks for a previous occupation only fr
   delete never.last_occupation;
   delete never.last_occupation_en;
   delete never.unemployed_since;
-  assert.equal(validateServicePayload(10, never).valid, true);
+  assert.equal(validatePinned(10, never).valid, true);
   // …and a stale occupation value on that path is inactive.
   assert.ok(
-    validateServicePayload(10, { ...never, last_occupation: "Tailor" }).issues.some(
+    validatePinned(10, { ...never, last_occupation: "Tailor" }).issues.some(
       (issue) => issue.path === "last_occupation" && issue.code === "inactive_field",
     ),
   );
@@ -739,8 +752,8 @@ test("QAFIX-03: service 10 (unemployment) asks for a previous occupation only fr
 });
 
 test("QAFIX-03: service 11 (nationality) takes the declared nationality and basis of claim from closed selects", () => {
-  assert.equal(getServiceSchema(11).version, 5);
-  const fields = flattenFields(getServiceSchema(11));
+  assert.equal(getServiceSchema(11, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(11, 5));
   const nationality = fields.find((field) => field.id === "claimed_nationality");
   assert.equal(nationality?.type, "select");
   assert.deepEqual(
@@ -768,22 +781,22 @@ test("QAFIX-03: service 11 (nationality) takes the declared nationality and basi
     ["birth", "parents", "certificate", "marriage", "other"],
   );
   // The demo payload validates; anything outside the lists is refused.
-  const payload = getDemoPayload(11);
-  assert.equal(validateServicePayload(11, payload).valid, true);
+  const payload = pinnedDemo(11);
+  assert.equal(validatePinned(11, payload).valid, true);
   assert.ok(
-    validateServicePayload(11, { ...payload, claimed_nationality: "martian" }).issues.some(
+    validatePinned(11, { ...payload, claimed_nationality: "martian" }).issues.some(
       (issue) => issue.path === "claimed_nationality" && issue.code === "option",
     ),
     "an undeclared nationality cannot be typed in",
   );
   assert.ok(
-    validateServicePayload(11, { ...payload, nationality_basis: "whatever I type" }).issues.some(
+    validatePinned(11, { ...payload, nationality_basis: "whatever I type" }).issues.some(
       (issue) => issue.path === "nationality_basis" && issue.code === "option",
     ),
     "a free-text basis cannot be typed in",
   );
   assert.ok(
-    validateServicePayload(11, { ...payload, claimed_nationality_en: "Indian" }).issues.some(
+    validatePinned(11, { ...payload, claimed_nationality_en: "Indian" }).issues.some(
       (issue) => issue.code === "unknown_field",
     ),
     "the removed English text field is an unknown field on the current version",
@@ -798,13 +811,13 @@ test("QAFIX-03: service 11 (nationality) takes the declared nationality and basi
 });
 
 test("QAFIX-03: service 12 (citizenship) takes the basis of claim from the shared closed select", () => {
-  assert.equal(getServiceSchema(12).version, 4);
-  const basis = flattenFields(getServiceSchema(12)).find(
+  assert.equal(getServiceSchema(12, 4).version, 4);
+  const basis = flattenFields(getServiceSchema(12, 4)).find(
     (field) => field.id === "citizenship_basis",
   );
   assert.equal(basis?.type, "select");
   // The very list service 11 built (§4 item 9) — one pattern, reused.
-  const svc11Basis = flattenFields(getServiceSchema(11)).find(
+  const svc11Basis = flattenFields(getServiceSchema(11, 5)).find(
     (field) => field.id === "nationality_basis",
   );
   assert.deepEqual(basis?.options, svc11Basis?.options);
@@ -815,15 +828,15 @@ test("QAFIX-03: service 12 (citizenship) takes the basis of claim from the share
   // The demo payload (basis "birth" — the value the certificate's
   // by-birth wording keys off) validates, as does any other listed code;
   // free text is refused.
-  const payload = getDemoPayload(12);
+  const payload = pinnedDemo(12);
   assert.equal(payload.citizenship_basis, "birth");
-  assert.equal(validateServicePayload(12, payload).valid, true);
+  assert.equal(validatePinned(12, payload).valid, true);
   assert.equal(
-    validateServicePayload(12, { ...payload, citizenship_basis: "marriage" }).valid,
+    validatePinned(12, { ...payload, citizenship_basis: "marriage" }).valid,
     true,
   );
   assert.ok(
-    validateServicePayload(12, { ...payload, citizenship_basis: "জন্মসূত্রে পেয়েছি" }).issues.some(
+    validatePinned(12, { ...payload, citizenship_basis: "জন্মসূত্রে পেয়েছি" }).issues.some(
       (issue) => issue.path === "citizenship_basis" && issue.code === "option",
     ),
     "a free-text basis cannot be typed in",
@@ -838,8 +851,8 @@ test("QAFIX-03: service 12 (citizenship) takes the basis of claim from the share
 });
 
 test("QAFIX-04: service 14 (landless) carries structured landlessness evidence, not one free-text box", () => {
-  assert.equal(getServiceSchema(14).version, 5);
-  const fields = flattenFields(getServiceSchema(14));
+  assert.equal(getServiceSchema(14, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(14, 5));
   // The single free-text declaration box is gone from the latest version.
   assert.ok(
     !fields.some((field) => field.id === "landless_declaration"),
@@ -862,18 +875,18 @@ test("QAFIX-04: service 14 (landless) carries structured landlessness evidence, 
   assert.equal(declaration?.constraints?.mustBeTrue, true);
   // The demo payload validates against the new version, and the
   // declaration cannot be skipped or negated.
-  const payload = getDemoPayload(14);
+  const payload = pinnedDemo(14);
   assert.equal(payload.land_ownership_declaration, true);
-  assert.equal(validateServicePayload(14, payload).valid, true);
+  assert.equal(validatePinned(14, payload).valid, true);
   assert.ok(
-    validateServicePayload(14, {
+    validatePinned(14, {
       ...payload,
       land_ownership_declaration: false,
     }).issues.some((issue) => issue.path === "land_ownership_declaration"),
     "an unticked land-ownership declaration blocks the application",
   );
   assert.ok(
-    validateServicePayload(14, { ...payload, residence_mouza: "" }).issues.some(
+    validatePinned(14, { ...payload, residence_mouza: "" }).issues.some(
       (issue) => issue.path === "residence_mouza" && issue.code === "required",
     ),
   );
@@ -887,8 +900,8 @@ test("QAFIX-04: service 14 (landless) carries structured landlessness evidence, 
 });
 
 test("QAFIX-04: service 16 (widow) aligns the spouse-name pair and requires the death-certificate upload", () => {
-  assert.equal(getServiceSchema(16).version, 5);
-  const fields = flattenFields(getServiceSchema(16));
+  assert.equal(getServiceSchema(16, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(16, 5));
   // (§4 item 11) Both halves of the spouse-name pair are required.
   const bn = fields.find((field) => field.id === "deceased_spouse_name");
   const en = fields.find((field) => field.id === "deceased_spouse_name_en");
@@ -902,16 +915,16 @@ test("QAFIX-04: service 16 (widow) aligns the spouse-name pair and requires the 
   // The demo payload (no documents — fixtures never fake upload
   // handles) still validates: an absent optional repeatable is the
   // engine's documented shape; an explicitly empty list is rejected.
-  const payload = getDemoPayload(16);
-  assert.equal(validateServicePayload(16, payload).valid, true);
+  const payload = pinnedDemo(16);
+  assert.equal(validatePinned(16, payload).valid, true);
   assert.ok(
-    validateServicePayload(16, { ...payload, supporting_documents: [] }).issues.some(
+    validatePinned(16, { ...payload, supporting_documents: [] }).issues.some(
       (issue) => issue.path === "supporting_documents" && issue.code === "min_rows",
     ),
     "an emptied documents list cannot be submitted",
   );
   assert.ok(
-    validateServicePayload(16, { ...payload, deceased_spouse_name_en: "" }).issues.some(
+    validatePinned(16, { ...payload, deceased_spouse_name_en: "" }).issues.some(
       (issue) => issue.path === "deceased_spouse_name_en" && issue.code === "required",
     ),
   );
@@ -929,8 +942,8 @@ test("QAFIX-04: service 16 (widow) aligns the spouse-name pair and requires the 
 });
 
 test("QAFIX-04: service 17 (profession) takes the profession from a closed select, not free text", () => {
-  assert.equal(getServiceSchema(17).version, 4);
-  const fields = flattenFields(getServiceSchema(17));
+  assert.equal(getServiceSchema(17, 4).version, 4);
+  const fields = flattenFields(getServiceSchema(17, 4));
   // The Bangla/English text pair collapses into one bilingual select.
   assert.ok(!fields.some((field) => field.id === "profession_bn"), "no Bangla text twin");
   assert.ok(!fields.some((field) => field.id === "profession_en"), "no English text twin");
@@ -955,15 +968,15 @@ test("QAFIX-04: service 17 (profession) takes the profession from a closed selec
   ]);
   // The demo payload (first option, "farmer") validates, as does any
   // other listed code; free text is refused.
-  const payload = getDemoPayload(17);
+  const payload = pinnedDemo(17);
   assert.equal(payload.profession, "farmer");
-  assert.equal(validateServicePayload(17, payload).valid, true);
+  assert.equal(validatePinned(17, payload).valid, true);
   assert.equal(
-    validateServicePayload(17, { ...payload, profession: "teacher" }).valid,
+    validatePinned(17, { ...payload, profession: "teacher" }).valid,
     true,
   );
   assert.ok(
-    validateServicePayload(17, { ...payload, profession: "দর্জি" }).issues.some(
+    validatePinned(17, { ...payload, profession: "দর্জি" }).issues.some(
       (issue) => issue.path === "profession" && issue.code === "option",
     ),
     "a free-text profession cannot be typed in",
@@ -981,8 +994,8 @@ test("QAFIX-04: service 17 (profession) takes the profession from a closed selec
 });
 
 test("QAFIX-04: service 18 (community) takes the community from a closed select, not free text", () => {
-  assert.equal(getServiceSchema(18).version, 6);
-  const fields = flattenFields(getServiceSchema(18));
+  assert.equal(getServiceSchema(18, 6).version, 6);
+  const fields = flattenFields(getServiceSchema(18, 6));
   // The Bangla/English text pair collapses into one bilingual select.
   // QAFIX-10 adds the English community-name field back (required only
   // when "other" is chosen — see the QAFIX-10 test below), so the
@@ -1008,21 +1021,21 @@ test("QAFIX-04: service 18 (community) takes the community from a closed select,
   ]);
   // The demo payload (first option, "chakma") validates, as does any
   // other listed code; free text is refused.
-  const payload = getDemoPayload(18);
+  const payload = pinnedDemo(18);
   assert.equal(payload.community_name, "chakma");
-  assert.equal(validateServicePayload(18, payload).valid, true);
+  assert.equal(validatePinned(18, payload).valid, true);
   assert.equal(
-    validateServicePayload(18, { ...payload, community_name: "santal" }).valid,
+    validatePinned(18, { ...payload, community_name: "santal" }).valid,
     true,
   );
   assert.ok(
-    validateServicePayload(18, { ...payload, community_name: "muslim" }).issues.some(
+    validatePinned(18, { ...payload, community_name: "muslim" }).issues.some(
       (issue) => issue.path === "community_name" && issue.code === "option",
     ),
     "a religion is not a community and cannot be selected",
   );
   assert.ok(
-    validateServicePayload(18, { ...payload, community_name: "অচেনা" }).issues.some(
+    validatePinned(18, { ...payload, community_name: "অচেনা" }).issues.some(
       (issue) => issue.path === "community_name" && issue.code === "option",
     ),
     "a free-text community cannot be typed in",
@@ -1050,8 +1063,8 @@ test("QAFIX-04: service 18 (community) takes the community from a closed select,
 });
 
 test("QAFIX-05: service 19 (guardian consent) asks the child's name once and takes the relationship from the guardian list", () => {
-  assert.equal(getServiceSchema(19).version, 5);
-  const fields = flattenFields(getServiceSchema(19));
+  assert.equal(getServiceSchema(19, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(19, 5));
   // (§3.19 BLOCKER, §4 item 7) The duplicate pair is gone: the
   // applicant-name fields mislabelled as the child's name are removed —
   // the certificate never printed them (consentBody reads the child's
@@ -1087,13 +1100,13 @@ test("QAFIX-05: service 19 (guardian consent) asks the child's name once and tak
     "চাচা/মামা",
   );
   // The demo payload validates and carries the child's name once.
-  const payload = getDemoPayload(19);
-  assert.equal(validateServicePayload(19, payload).valid, true);
+  const payload = pinnedDemo(19);
+  assert.equal(validatePinned(19, payload).valid, true);
   assert.ok(!("consent_applicant_name_bn" in payload));
   assert.ok(!("consent_applicant_name_en" in payload));
   assert.equal(payload.consent_child_relation, "parent");
   assert.ok(
-    validateServicePayload(19, { ...payload, consent_child_name_en: "" }).issues.some(
+    validatePinned(19, { ...payload, consent_child_name_en: "" }).issues.some(
       (issue) => issue.path === "consent_child_name_en" && issue.code === "required",
     ),
     "an empty English child name is rejected",
@@ -1115,8 +1128,8 @@ test("QAFIX-05: service 19 (guardian consent) asks the child's name once and tak
 });
 
 test("QAFIX-05: service 20 (freedom fighter) requires the gazette number and keeps the on-behalf checkbox as a real gate", () => {
-  assert.equal(getServiceSchema(20).version, 5);
-  const fields = flattenFields(getServiceSchema(20));
+  assert.equal(getServiceSchema(20, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(20, 5));
   // (§3.20, §4 item 6) The gazette number completes the verifiable
   // gazette identity: the ID number and the gazette type were already
   // required, the number was the missing piece.
@@ -1182,10 +1195,10 @@ test("QAFIX-05: service 20 (freedom fighter) requires the gazette number and kee
   );
   // The demo payload validates; an empty gazette number is rejected,
   // and a ticked checkbox without a named fighter is rejected.
-  const payload = getDemoPayload(20);
-  assert.equal(validateServicePayload(20, payload).valid, true);
+  const payload = pinnedDemo(20);
+  assert.equal(validatePinned(20, payload).valid, true);
   assert.ok(
-    validateServicePayload(20, {
+    validatePinned(20, {
       ...payload,
       freedom_fighter_gazette_number: "",
     }).issues.some(
@@ -1195,7 +1208,7 @@ test("QAFIX-05: service 20 (freedom fighter) requires the gazette number and kee
     ),
   );
   assert.ok(
-    validateServicePayload(20, {
+    validatePinned(20, {
       ...payload,
       other_freedom_fighter: true,
       other_freedom_fighter_name_bn: "",
@@ -1216,8 +1229,8 @@ test("QAFIX-05: service 20 (freedom fighter) requires the gazette number and kee
 });
 
 test("QAFIX-05: service 21 (agriculture) requires both halves of the activity pair and asks the farming facts as structured fields", () => {
-  assert.equal(getServiceSchema(21).version, 5);
-  const fields = flattenFields(getServiceSchema(21));
+  assert.equal(getServiceSchema(21, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(21, 5));
   // (§3.21, §4 item 11) The English description is required, matching
   // its Bangla half — the issuance gate already blocks a pair with one
   // side missing in official mode.
@@ -1276,17 +1289,17 @@ test("QAFIX-05: service 21 (agriculture) requires both halves of the activity pa
   // The demo payload validates and carries the structured facts; an
   // empty crop, an empty English description or a negative area is
   // rejected.
-  const payload = getDemoPayload(21);
-  assert.equal(validateServicePayload(21, payload).valid, true);
+  const payload = pinnedDemo(21);
+  assert.equal(validatePinned(21, payload).valid, true);
   assert.equal(payload.farm_land_unit, "decimal");
   assert.equal(payload.farm_land_area, 1);
   assert.ok(
-    validateServicePayload(21, { ...payload, farm_crop: "" }).issues.some(
+    validatePinned(21, { ...payload, farm_crop: "" }).issues.some(
       (issue) => issue.path === "farm_crop" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(21, {
+    validatePinned(21, {
       ...payload,
       farming_activity_en: "",
     }).issues.some(
@@ -1295,7 +1308,7 @@ test("QAFIX-05: service 21 (agriculture) requires both halves of the activity pa
     ),
   );
   assert.ok(
-    validateServicePayload(21, {
+    validatePinned(21, {
       ...payload,
       farm_land_area: -1,
     }).issues.some(
@@ -1319,8 +1332,8 @@ test("QAFIX-05: service 21 (agriculture) requires both halves of the activity pa
 test("QAFIX-05: service 22 (unmarried) folds the consent-letter upload into the guided documents step and requires it", () => {
   // Service 22's current version was v3 before this repair (it was
   // never refined), so the QAFIX-05 version is v4, not v5.
-  assert.equal(getServiceSchema(22).version, 4);
-  const fields = flattenFields(getServiceSchema(22));
+  assert.equal(getServiceSchema(22, 4).version, 4);
+  const fields = flattenFields(getServiceSchema(22, 4));
   // (§3.22) The dedicated upload is gone — its field name is recorded
   // in qaFix5RemovedObserved above.
   assert.ok(
@@ -1340,17 +1353,17 @@ test("QAFIX-05: service 22 (unmarried) folds the consent-letter upload into the 
   // The demo payload (no documents — fixtures never fake upload
   // handles) still validates: an absent optional repeatable is the
   // engine's documented shape; an explicitly empty list is rejected.
-  const payload = getDemoPayload(22);
-  assert.equal(validateServicePayload(22, payload).valid, true);
+  const payload = pinnedDemo(22);
+  assert.equal(validatePinned(22, payload).valid, true);
   assert.ok(
-    validateServicePayload(22, { ...payload, supporting_documents: [] }).issues.some(
+    validatePinned(22, { ...payload, supporting_documents: [] }).issues.some(
       (issue) => issue.path === "supporting_documents" && issue.code === "min_rows",
     ),
     "an emptied documents list cannot be submitted",
   );
   // A documents row carrying the consent letter validates.
   assert.equal(
-    validateServicePayload(22, {
+    validatePinned(22, {
       ...payload,
       supporting_documents: [
         {
@@ -1381,8 +1394,8 @@ test("QAFIX-05: service 22 (unmarried) folds the consent-letter upload into the 
 });
 
 test("QAFIX-05: service 23 (annual income) unhides its core evidence, requires its figures and takes the earner from a select", () => {
-  assert.equal(getServiceSchema(23).version, 5);
-  const fields = flattenFields(getServiceSchema(23));
+  assert.equal(getServiceSchema(23, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(23, 5));
   // (§3.23, §4 item 6) Both opt-in checkboxes are gone — their names
   // are recorded in qaFix5RemovedObserved (optradio) and in the new
   // select's evidence (other_person) above.
@@ -1444,17 +1457,17 @@ test("QAFIX-05: service 23 (annual income) unhides its core evidence, requires i
   // The demo payload (earner "self") validates; an empty figure, an
   // empty profession, or another-person income without a named earner
   // is rejected.
-  const payload = getDemoPayload(23);
+  const payload = pinnedDemo(23);
   assert.equal(payload.income_earner, "self");
-  assert.equal(validateServicePayload(23, payload).valid, true);
+  assert.equal(validatePinned(23, payload).valid, true);
   assert.ok(
-    validateServicePayload(23, { ...payload, income_info_amount: "" }).issues.some(
+    validatePinned(23, { ...payload, income_info_amount: "" }).issues.some(
       (issue) =>
         issue.path === "income_info_amount" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(23, {
+    validatePinned(23, {
       ...payload,
       income_info_amount_word: "",
     }).issues.some(
@@ -1464,12 +1477,12 @@ test("QAFIX-05: service 23 (annual income) unhides its core evidence, requires i
     ),
   );
   assert.ok(
-    validateServicePayload(23, { ...payload, profession_bn: "" }).issues.some(
+    validatePinned(23, { ...payload, profession_bn: "" }).issues.some(
       (issue) => issue.path === "profession_bn" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(23, {
+    validatePinned(23, {
       ...payload,
       income_earner: "other_person",
     }).issues.some(
@@ -1495,8 +1508,8 @@ test("QAFIX-05: service 23 (annual income) unhides its core evidence, requires i
 });
 
 test("QAFIX-05: service 24 (orphan) requires the deceased parent named, takes the guardian relation from the guardian list and seats the identity block first", () => {
-  assert.equal(getServiceSchema(24).version, 5);
-  const fields = flattenFields(getServiceSchema(24));
+  assert.equal(getServiceSchema(24, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(24, 5));
   const order = fields.map((field) => field.id);
   // (a) The deceased-parent select is required and offers father /
   // mother / both — there is no "neither" by design.
@@ -1585,11 +1598,11 @@ test("QAFIX-05: service 24 (orphan) requires the deceased parent named, takes th
   // validates; the father's facts are required, the mother's are
   // inactive; "both" demands the mother's facts too; "mother" with a
   // father's name is stale data.
-  const payload = getDemoPayload(24);
+  const payload = pinnedDemo(24);
   assert.equal(payload.orphan_deceased_parent, "father");
-  assert.equal(validateServicePayload(24, payload).valid, true);
+  assert.equal(validatePinned(24, payload).valid, true);
   assert.ok(
-    validateServicePayload(24, {
+    validatePinned(24, {
       ...payload,
       orphan_father_name_bn: "",
     }).issues.some(
@@ -1598,7 +1611,7 @@ test("QAFIX-05: service 24 (orphan) requires the deceased parent named, takes th
     ),
   );
   assert.ok(
-    validateServicePayload(24, {
+    validatePinned(24, {
       ...payload,
       orphan_deceased_parent: "both",
     }).issues.some(
@@ -1608,7 +1621,7 @@ test("QAFIX-05: service 24 (orphan) requires the deceased parent named, takes th
     "both parents demands the mother's name",
   );
   assert.ok(
-    validateServicePayload(24, {
+    validatePinned(24, {
       ...payload,
       orphan_deceased_parent: "mother",
       orphan_father_name_bn: "Stale father",
@@ -1655,16 +1668,16 @@ test("QAFIX-05: service 24 (orphan) requires the deceased parent named, takes th
 });
 
 test("correction rows require a genuine change and reject duplicate categories and authority claims", () => {
-  const payload = getDemoPayload(33);
+  const payload = pinnedDemo(33);
   const row = (payload.corrections as Record<string, unknown>[])[0];
   assert.ok(
-    validateServicePayload(33, {
+    validatePinned(33, {
       ...payload,
       corrections: [{ ...row, correct_info: row.incorrect_info }],
     }).issues.some((issue) => issue.code === "different_value"),
   );
   assert.ok(
-    validateServicePayload(33, {
+    validatePinned(33, {
       ...payload,
       corrections: [row, row],
     }).issues.some(
@@ -1674,7 +1687,7 @@ test("correction rows require a genuine change and reject duplicate categories a
     ),
   );
   assert.ok(
-    validateServicePayload(33, {
+    validatePinned(33, {
       ...payload,
       corrections: [{ ...row, approved: true }],
     }).issues.some(
@@ -1684,7 +1697,7 @@ test("correction rows require a genuine change and reject duplicate categories a
     ),
   );
   assert.equal(
-    validateServicePayload(33, {
+    validatePinned(33, {
       ...payload,
       corrections: [row, { ...row, correction_category_id: "address" }],
     }).valid,
@@ -1707,15 +1720,15 @@ test("income, death, related-person and marital-status conditions require newly 
     [39, "relation_person", true, "spi_relation_person_name"],
   ] as const;
   for (const [no, flag, flagValue, dependent] of cases) {
-    const payload = getDemoPayload(no);
+    const payload = pinnedDemo(no);
     assert.ok(
-      validateServicePayload(no, { ...payload, [flag]: flagValue }).issues.some(
+      validatePinned(no, { ...payload, [flag]: flagValue }).issues.some(
         (issue) => issue.path === dependent && issue.code === "required",
       ),
       `${no}/${dependent}`,
     );
     assert.ok(
-      validateServicePayload(no, {
+      validatePinned(no, {
         ...payload,
         [dependent]: "Hidden stale data",
       }).issues.some(
@@ -1747,11 +1760,11 @@ test("license address branches reject stale union values and require the selecte
     assert.equal(validateForm(v2, v2Changed).valid, true);
 
     // Current v3: municipality still needs its text reference; union lives inside org_location.
-    const payload = getDemoPayload(no);
+    const payload = pinnedDemo(no);
     assert.equal(payload[selector], "union");
     const changed = { ...payload, [selector]: "municipality" };
     assert.ok(
-      validateServicePayload(no, changed).issues.some(
+      validatePinned(no, changed).issues.some(
         (issue) =>
           issue.path === "municipality_id" && issue.code === "required",
       ),
@@ -1762,13 +1775,13 @@ test("license address branches reject stale union values and require the selecte
       string
     >;
     changed.org_location = upazilaOnly;
-    assert.equal(validateServicePayload(no, changed).valid, true);
+    assert.equal(validatePinned(no, changed).valid, true);
   }
 });
 
 test("PAR-05 geography selector versions replace free-text locations without changing v2", () => {
   for (const no of [36, 41, 42]) {
-    const current = getServiceSchema(no);
+    const current = getServiceSchema(no, PINNED_VERSIONS[no]);
     // CERT-REFINE-01 published v4 for these services on top of the
     // geography v3, and QAFIX-01 published v5; QAFIX-07 published v6
     // for service 36 (the NOC subject gating) and QAFIX-08 v6 for
@@ -1790,10 +1803,10 @@ test("PAR-05 geography selector versions replace free-text locations without cha
     assert.equal(location.type, "geography");
     assert.ok(location.evidence?.fieldNames?.includes("district_id"));
   }
-  const payload = getDemoPayload(36);
+  const payload = pinnedDemo(36);
   const location = payload.org_location as Record<string, string>;
   const issueFor = (value: unknown) =>
-    validateServicePayload(36, { ...payload, org_location: value }).issues.find(
+    validatePinned(36, { ...payload, org_location: value }).issues.find(
       (issue) => issue.path === "org_location",
     )?.code;
   assert.equal(issueFor(location), undefined);
@@ -1814,18 +1827,18 @@ test("PAR-05 geography selector versions replace free-text locations without cha
     municipality_id: "Demo Municipality",
   };
   assert.equal(
-    validateServicePayload(36, municipal).issues.find(
+    validatePinned(36, municipal).issues.find(
       (issue) => issue.path === "org_location",
     )?.code,
     "geography_union_inactive",
   );
   assert.equal(
-    validateServicePayload(36, { ...municipal, org_location: noUnion }).valid,
+    validatePinned(36, { ...municipal, org_location: noUnion }).valid,
     true,
   );
   // Trade licence keeps the optional policy of its v2 additions.
-  const trade = getDemoPayload(42);
-  assert.equal(validateServicePayload(42, trade).valid, true);
+  const trade = pinnedDemo(42);
+  assert.equal(validatePinned(42, trade).valid, true);
 });
 
 test("service-specific financial/vehicle numbers, holding year, dates and private attachment handles are validated", () => {
@@ -1838,14 +1851,14 @@ test("service-specific financial/vehicle numbers, holding year, dates and privat
     [46, "transport_license_weight"],
   ] as const) {
     assert.ok(
-      validateServicePayload(no, {
-        ...getDemoPayload(no),
+      validatePinned(no, {
+        ...pinnedDemo(no),
         [field]: -1,
       }).issues.some((issue) => issue.path === field && issue.code === "range"),
     );
     assert.ok(
-      validateServicePayload(no, {
-        ...getDemoPayload(no),
+      validatePinned(no, {
+        ...pinnedDemo(no),
         [field]: Infinity,
       }).issues.some(
         (issue) => issue.path === field && issue.code === "number",
@@ -1853,14 +1866,14 @@ test("service-specific financial/vehicle numbers, holding year, dates and privat
     );
   }
   assert.ok(
-    validateServicePayload(1, {
-      ...getDemoPayload(1),
+    validatePinned(1, {
+      ...pinnedDemo(1),
       tax_year: 2026.5,
     }).issues.some((issue) => issue.code === "integer"),
   );
   assert.ok(
-    validateServicePayload(7, {
-      ...getDemoPayload(7),
+    validatePinned(7, {
+      ...pinnedDemo(7),
       // Phase 4: the death-details group is opt-in from schema v3, so the
       // date probe must select the group before its format is validated.
       optradio: true,
@@ -1876,12 +1889,12 @@ test("service-specific financial/vehicle numbers, holding year, dates and privat
   // its guided documents step, so the attachment handle is exercised
   // through a documents row (the surviving upload path).
   const payload = {
-    ...getDemoPayload(22),
+    ...pinnedDemo(22),
     supporting_documents: [{ description: "Guardian consent letter", file }],
   };
-  assert.equal(validateServicePayload(22, payload).valid, true);
+  assert.equal(validatePinned(22, payload).valid, true);
   assert.ok(
-    validateServicePayload(22, {
+    validatePinned(22, {
       ...payload,
       supporting_documents: [
         {
@@ -1931,8 +1944,8 @@ test("B6: org_location is at least as strict as the strictest v2 location field 
 });
 
 test("QAFIX-06: service 25 (married) requires the spouse facts the certificate prints, drops the minor age class and names the Kabin Nama", () => {
-  assert.equal(getServiceSchema(25).version, 5);
-  const schema = getServiceSchema(25);
+  assert.equal(getServiceSchema(25, 5).version, 5);
+  const schema = getServiceSchema(25, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // (§3.25, §4 item 6) The spouse's name, both parents' names and the
@@ -1993,10 +2006,10 @@ test("QAFIX-06: service 25 (married) requires the spouse facts the certificate p
   assert.match(docs?.description?.en ?? "", /2 MiB/);
   // The demo payload validates; a missing spouse name or an emptied
   // documents list is rejected.
-  const payload = getDemoPayload(25);
-  assert.equal(validateServicePayload(25, payload).valid, true);
+  const payload = pinnedDemo(25);
+  assert.equal(validatePinned(25, payload).valid, true);
   assert.ok(
-    validateServicePayload(25, {
+    validatePinned(25, {
       ...payload,
       marriage_info_spouse_name_bn: "",
     }).issues.some(
@@ -2006,7 +2019,7 @@ test("QAFIX-06: service 25 (married) requires the spouse facts the certificate p
     ),
   );
   assert.ok(
-    validateServicePayload(25, {
+    validatePinned(25, {
       ...payload,
       marriage_info_spouse_father_name_en: "",
     }).issues.some(
@@ -2016,7 +2029,7 @@ test("QAFIX-06: service 25 (married) requires the spouse facts the certificate p
     ),
   );
   assert.ok(
-    validateServicePayload(25, { ...payload, supporting_documents: [] }).issues.some(
+    validatePinned(25, { ...payload, supporting_documents: [] }).issues.some(
       (issue) => issue.path === "supporting_documents" && issue.code === "min_rows",
     ),
     "an emptied documents list cannot be submitted",
@@ -2042,8 +2055,8 @@ test("QAFIX-06: service 25 (married) requires the spouse facts the certificate p
 });
 
 test("QAFIX-06: service 26 (dowry-free marriage) takes the marriage repair and adds the dowry declaration and witnesses", () => {
-  assert.equal(getServiceSchema(26).version, 5);
-  const schema = getServiceSchema(26);
+  assert.equal(getServiceSchema(26, 5).version, 5);
+  const schema = getServiceSchema(26, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The shared marriage repair applies in full.
@@ -2087,15 +2100,15 @@ test("QAFIX-06: service 26 (dowry-free marriage) takes the marriage repair and a
   ]);
   // The demo payload validates (two witness rows are synthesised);
   // an unconfirmed declaration or a single witness is rejected.
-  const payload = getDemoPayload(26);
-  assert.equal(validateServicePayload(26, payload).valid, true);
+  const payload = pinnedDemo(26);
+  assert.equal(validatePinned(26, payload).valid, true);
   assert.equal(
     (payload.dowry_witnesses as unknown[]).length,
     2,
     "the demo payload carries the two required witnesses",
   );
   assert.ok(
-    validateServicePayload(26, {
+    validatePinned(26, {
       ...payload,
       dowry_free_declaration: false,
     }).issues.some(
@@ -2104,7 +2117,7 @@ test("QAFIX-06: service 26 (dowry-free marriage) takes the marriage repair and a
     ),
   );
   assert.ok(
-    validateServicePayload(26, {
+    validatePinned(26, {
       ...payload,
       dowry_witnesses: (payload.dowry_witnesses as unknown[]).slice(0, 1),
     }).issues.some(
@@ -2119,8 +2132,8 @@ test("QAFIX-06: service 26 (dowry-free marriage) takes the marriage repair and a
 });
 
 test("QAFIX-06: service 27 (passport) takes its purpose from a fixed select the letter's label map carries", () => {
-  assert.equal(getServiceSchema(27).version, 5);
-  const fields = flattenFields(getServiceSchema(27));
+  assert.equal(getServiceSchema(27, 5).version, 5);
+  const fields = flattenFields(getServiceSchema(27, 5));
   const purpose = fields.find((field) => field.id === "passport_purpose");
   assert.equal(purpose?.type, "select");
   assert.equal(purpose?.constraints?.required, true);
@@ -2135,11 +2148,11 @@ test("QAFIX-06: service 27 (passport) takes its purpose from a fixed select the 
   }
   // The demo payload validates with the first select value; an
   // off-list purpose is rejected, and the field is no free text.
-  const payload = getDemoPayload(27);
+  const payload = pinnedDemo(27);
   assert.equal(payload.passport_purpose, "travel");
-  assert.equal(validateServicePayload(27, payload).valid, true);
+  assert.equal(validatePinned(27, payload).valid, true);
   assert.ok(
-    validateServicePayload(27, {
+    validatePinned(27, {
       ...payload,
       passport_purpose: "to see the world",
     }).issues.some(
@@ -2154,8 +2167,8 @@ test("QAFIX-06: service 27 (passport) takes its purpose from a fixed select the 
 });
 
 test("QAFIX-06: service 28 (living person) structures the witness and bars a future appearance date", () => {
-  assert.equal(getServiceSchema(28).version, 4);
-  const schema = getServiceSchema(28);
+  assert.equal(getServiceSchema(28, 4).version, 4);
+  const schema = getServiceSchema(28, 4);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // (§3.28) The free-text witness box is gone; the witness is a
@@ -2178,10 +2191,10 @@ test("QAFIX-06: service 28 (living person) structures the witness and bars a fut
   assert.match(appearance?.description?.bn ?? "", /সশরীরে/);
   // The demo payload validates; a far-future appearance date is
   // rejected by the engine's notFuture rule, and Dhaka-today passes.
-  const payload = getDemoPayload(28);
-  assert.equal(validateServicePayload(28, payload).valid, true);
+  const payload = pinnedDemo(28);
+  assert.equal(validatePinned(28, payload).valid, true);
   assert.ok(
-    validateServicePayload(28, { ...payload, appearance_date: "2999-01-01" }).issues.some(
+    validatePinned(28, { ...payload, appearance_date: "2999-01-01" }).issues.some(
       (issue) => issue.path === "appearance_date" && issue.code === "date",
     ),
     "an appearance cannot be recorded before it happens",
@@ -2193,7 +2206,7 @@ test("QAFIX-06: service 28 (living person) structures the witness and bars a fut
     day: "2-digit",
   }).format(new Date());
   assert.equal(
-    validateServicePayload(28, { ...payload, appearance_date: todayDhaka }).valid,
+    validatePinned(28, { ...payload, appearance_date: todayDhaka }).valid,
     true,
     "today's appearance date is accepted",
   );
@@ -2209,8 +2222,8 @@ test("QAFIX-06: service 28 (living person) structures the witness and bars a fut
 });
 
 test("QAFIX-06: service 29 (monthly income) unhides its core evidence, requires its amount and captures the other person's amount", () => {
-  assert.equal(getServiceSchema(29).version, 6);
-  const fields = flattenFields(getServiceSchema(29));
+  assert.equal(getServiceSchema(29, 6).version, 6);
+  const fields = flattenFields(getServiceSchema(29, 6));
   // (§3.29, §4 item 6) Both opt-in checkboxes are gone — optradio is
   // recorded in qaFix6RemovedObserved; other_person lives on in the
   // new select's evidence.
@@ -2281,22 +2294,22 @@ test("QAFIX-06: service 29 (monthly income) unhides its core evidence, requires 
   // The demo payload (earner "self") validates; an empty amount, an
   // empty profession, or another-person income without the earner's
   // name or amount is rejected.
-  const payload = getDemoPayload(29);
+  const payload = pinnedDemo(29);
   assert.equal(payload.income_earner, "self");
-  assert.equal(validateServicePayload(29, payload).valid, true);
+  assert.equal(validatePinned(29, payload).valid, true);
   assert.ok(
-    validateServicePayload(29, { ...payload, income_info_amount: "" }).issues.some(
+    validatePinned(29, { ...payload, income_info_amount: "" }).issues.some(
       (issue) =>
         issue.path === "income_info_amount" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(29, { ...payload, profession_bn: "" }).issues.some(
+    validatePinned(29, { ...payload, profession_bn: "" }).issues.some(
       (issue) => issue.path === "profession_bn" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(29, {
+    validatePinned(29, {
       ...payload,
       income_earner: "other_person",
     }).issues.some(
@@ -2306,7 +2319,7 @@ test("QAFIX-06: service 29 (monthly income) unhides its core evidence, requires 
     "another person's income demands a named earner",
   );
   assert.ok(
-    validateServicePayload(29, {
+    validatePinned(29, {
       ...payload,
       income_earner: "other_person",
       other_person_relation: "spouse",
@@ -2346,8 +2359,8 @@ test("QAFIX-06: service 29 (monthly income) unhides its core evidence, requires 
 });
 
 test("QAFIX-06: service 30 (financial solvency) breaks the totals down, captures income, aligns the basis pair and names its evidence", () => {
-  assert.equal(getServiceSchema(30).version, 5);
-  const schema = getServiceSchema(30);
+  assert.equal(getServiceSchema(30, 5).version, 5);
+  const schema = getServiceSchema(30, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // (a) The breakdown and the income are required numbers, seated
@@ -2393,10 +2406,10 @@ test("QAFIX-06: service 30 (financial solvency) breaks the totals down, captures
   // The demo payload validates; zero figures are honest values and
   // validate; a missing breakdown figure or an empty English basis
   // is rejected.
-  const payload = getDemoPayload(30);
-  assert.equal(validateServicePayload(30, payload).valid, true);
+  const payload = pinnedDemo(30);
+  assert.equal(validatePinned(30, payload).valid, true);
   assert.equal(
-    validateServicePayload(30, {
+    validatePinned(30, {
       ...payload,
       asset_land_building_bdt: 0,
       asset_bank_bdt: 0,
@@ -2408,18 +2421,18 @@ test("QAFIX-06: service 30 (financial solvency) breaks the totals down, captures
     "zero is an honest figure, not a missing one",
   );
   assert.ok(
-    validateServicePayload(30, { ...payload, asset_bank_bdt: "" }).issues.some(
+    validatePinned(30, { ...payload, asset_bank_bdt: "" }).issues.some(
       (issue) => issue.path === "asset_bank_bdt" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(30, { ...payload, financial_basis_en: "" }).issues.some(
+    validatePinned(30, { ...payload, financial_basis_en: "" }).issues.some(
       (issue) =>
         issue.path === "financial_basis_en" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(30, { ...payload, supporting_documents: [] }).issues.some(
+    validatePinned(30, { ...payload, supporting_documents: [] }).issues.some(
       (issue) => issue.path === "supporting_documents" && issue.code === "min_rows",
     ),
   );
@@ -2439,8 +2452,8 @@ test("QAFIX-06: service 30 (financial solvency) breaks the totals down, captures
 });
 
 test("QAFIX-07: service 31 (death while unmarried) unhides the death date, fixes the relationship list and names the deceased", () => {
-  assert.equal(getServiceSchema(31).version, 6);
-  const schema = getServiceSchema(31);
+  assert.equal(getServiceSchema(31, 6).version, 6);
+  const schema = getServiceSchema(31, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // (a) The date of death — the core datum — is always visible and
@@ -2448,10 +2461,10 @@ test("QAFIX-07: service 31 (death while unmarried) unhides the death date, fixes
   const dod = byId.get("dead_info_dod");
   assert.equal(dod?.visibleWhen, undefined, "death date must not be hidden");
   assert.equal(dod?.constraints?.required, true);
-  const payload = getDemoPayload(31);
-  assert.equal(validateServicePayload(31, payload).valid, true);
+  const payload = pinnedDemo(31);
+  assert.equal(validatePinned(31, payload).valid, true);
   const { dead_info_dod: _dod, optradio: _opt, ...withoutDate } = payload;
-  const missing = validateServicePayload(31, withoutDate);
+  const missing = validatePinned(31, withoutDate);
   assert.ok(
     missing.issues.some(
       (issue) => issue.path === "dead_info_dod" && issue.code === "required",
@@ -2516,8 +2529,8 @@ test("QAFIX-07: service 31 (death while unmarried) unhides the death date, fixes
 });
 
 test("QAFIX-07: service 32 (financial hardship) seats the household size beside the income, names the earner and names its evidence", () => {
-  assert.equal(getServiceSchema(32).version, 5);
-  const schema = getServiceSchema(32);
+  assert.equal(getServiceSchema(32, 5).version, 5);
+  const schema = getServiceSchema(32, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // (a) The household figures sit directly after the income; the
@@ -2556,22 +2569,22 @@ test("QAFIX-07: service 32 (financial hardship) seats the household size beside 
   assert.match(docs?.description?.bn ?? "", /বেতন রশিদ/);
   // The demo payload validates; a missing household size, an empty
   // earner name or an emptied documents list is rejected.
-  const payload = getDemoPayload(32);
-  assert.equal(validateServicePayload(32, payload).valid, true);
+  const payload = pinnedDemo(32);
+  assert.equal(validatePinned(32, payload).valid, true);
   const { household_member_count: _hmc, ...noSize } = payload;
   assert.ok(
-    validateServicePayload(32, noSize).issues.some(
+    validatePinned(32, noSize).issues.some(
       (issue) =>
         issue.path === "household_member_count" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(32, { ...payload, earner_name: "" }).issues.some(
+    validatePinned(32, { ...payload, earner_name: "" }).issues.some(
       (issue) => issue.path === "earner_name" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(32, { ...payload, supporting_documents: [] }).issues.some(
+    validatePinned(32, { ...payload, supporting_documents: [] }).issues.some(
       (issue) => issue.path === "supporting_documents" && issue.code === "min_rows",
     ),
   );
@@ -2588,8 +2601,8 @@ test("QAFIX-07: service 32 (financial hardship) seats the household size beside 
 });
 
 test("QAFIX-07: service 33 (NID correction) captures the NID number, widens the record types and names its evidence", () => {
-  assert.equal(getServiceSchema(33).version, 4);
-  const schema = getServiceSchema(33);
+  assert.equal(getServiceSchema(33, 4).version, 4);
+  const schema = getServiceSchema(33, 4);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // (a) The NID number heads the details; the corrections list and
@@ -2626,22 +2639,22 @@ test("QAFIX-07: service 33 (NID correction) captures the NID number, widens the 
   assert.match(docs?.description?.bn ?? "", /জন্ম নিবন্ধন/);
   // The demo payload validates; a missing or short NID number and
   // an emptied documents list are rejected.
-  const payload = getDemoPayload(33);
-  assert.equal(validateServicePayload(33, payload).valid, true);
+  const payload = pinnedDemo(33);
+  assert.equal(validatePinned(33, payload).valid, true);
   const { nid_number: _nid, ...noNid } = payload;
   assert.ok(
-    validateServicePayload(33, noNid).issues.some(
+    validatePinned(33, noNid).issues.some(
       (issue) => issue.path === "nid_number" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(33, { ...payload, nid_number: "12345" }).issues.some(
+    validatePinned(33, { ...payload, nid_number: "12345" }).issues.some(
       (issue) => issue.path === "nid_number",
     ),
     "a five-character NID number is rejected",
   );
   assert.ok(
-    validateServicePayload(33, { ...payload, supporting_documents: [] }).issues.some(
+    validatePinned(33, { ...payload, supporting_documents: [] }).issues.some(
       (issue) => issue.path === "supporting_documents" && issue.code === "min_rows",
     ),
   );
@@ -2661,8 +2674,8 @@ test("QAFIX-07: service 33 (NID correction) captures the NID number, widens the 
 });
 
 test("QAFIX-07: service 34 (childless) replaces the free-text paragraph with structured facts and a fixed declaration", () => {
-  assert.equal(getServiceSchema(34).version, 5);
-  const schema = getServiceSchema(34);
+  assert.equal(getServiceSchema(34, 5).version, 5);
+  const schema = getServiceSchema(34, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The structured block replaces the paragraph, ahead of the
@@ -2700,10 +2713,10 @@ test("QAFIX-07: service 34 (childless) replaces the free-text paragraph with str
   assert.match(docs?.description?.bn ?? "", /কাবিননামা/);
   // The demo payload validates; an unconfirmed declaration, a
   // future marriage date and an empty spouse name are rejected.
-  const payload = getDemoPayload(34);
-  assert.equal(validateServicePayload(34, payload).valid, true);
+  const payload = pinnedDemo(34);
+  assert.equal(validatePinned(34, payload).valid, true);
   assert.ok(
-    validateServicePayload(34, {
+    validatePinned(34, {
       ...payload,
       childless_declaration_confirmed: false,
     }).issues.some(
@@ -2712,7 +2725,7 @@ test("QAFIX-07: service 34 (childless) replaces the free-text paragraph with str
     "the fixed declaration must be confirmed",
   );
   assert.ok(
-    validateServicePayload(34, {
+    validatePinned(34, {
       ...payload,
       childless_marriage_date: "2999-01-01",
     }).issues.some(
@@ -2722,7 +2735,7 @@ test("QAFIX-07: service 34 (childless) replaces the free-text paragraph with str
     "a marriage cannot be dated in the future",
   );
   assert.ok(
-    validateServicePayload(34, { ...payload, childless_spouse_name: "" }).issues.some(
+    validatePinned(34, { ...payload, childless_spouse_name: "" }).issues.some(
       (issue) => issue.path === "childless_spouse_name" && issue.code === "required",
     ),
   );
@@ -2739,8 +2752,8 @@ test("QAFIX-07: service 34 (childless) replaces the free-text paragraph with str
 });
 
 test("QAFIX-07: service 35 (character) unhides the marital status and asks what a character judgement needs", () => {
-  assert.equal(getServiceSchema(35).version, 4);
-  const schema = getServiceSchema(35);
+  assert.equal(getServiceSchema(35, 4).version, 4);
+  const schema = getServiceSchema(35, 4);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The checkbox is gone; the status leads, always visible, with
@@ -2772,16 +2785,16 @@ test("QAFIX-07: service 35 (character) unhides the marital status and asks what 
   assert.equal(byId.get("residence_duration_years")?.constraints?.min, 0);
   // The demo payload validates with no toggle anywhere; a missing
   // status or occupation is rejected.
-  const payload = getDemoPayload(35);
-  assert.equal(validateServicePayload(35, payload).valid, true);
+  const payload = pinnedDemo(35);
+  assert.equal(validatePinned(35, payload).valid, true);
   const { marital_status: _ms, ...noStatus } = payload;
   assert.ok(
-    validateServicePayload(35, noStatus).issues.some(
+    validatePinned(35, noStatus).issues.some(
       (issue) => issue.path === "marital_status" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(35, { ...payload, character_occupation: "" }).issues.some(
+    validatePinned(35, { ...payload, character_occupation: "" }).issues.some(
       (issue) => issue.path === "character_occupation" && issue.code === "required",
     ),
   );
@@ -2797,8 +2810,8 @@ test("QAFIX-07: service 35 (character) unhides the marital status and asks what 
 });
 
 test("QAFIX-07: service 36 (NOC) keys the land and address blocks off a required NOC subject", () => {
-  assert.equal(getServiceSchema(36).version, 6);
-  const schema = getServiceSchema(36);
+  assert.equal(getServiceSchema(36, 6).version, 6);
+  const schema = getServiceSchema(36, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   const details = schema.sections.find(
@@ -2871,13 +2884,13 @@ test("QAFIX-07: service 36 (NOC) keys the land and address blocks off a required
     "স্বত্বাধিকারী/প্রোপ্রাইটর নাম (বাংলায়)",
   );
   // The demo payload (subject = land) validates in full.
-  const payload = getDemoPayload(36);
+  const payload = pinnedDemo(36);
   assert.equal(payload.noc_subject, "land");
-  assert.equal(validateServicePayload(36, payload).valid, true);
+  assert.equal(validatePinned(36, payload).valid, true);
   // A land NOC without its khatian number is rejected.
   const { noc_org_khatian_no: _k, ...landMissing } = payload;
   assert.ok(
-    validateServicePayload(36, landMissing).issues.some(
+    validatePinned(36, landMissing).issues.some(
       (issue) => issue.path === "noc_org_khatian_no" && issue.code === "required",
     ),
   );
@@ -2899,13 +2912,13 @@ test("QAFIX-07: service 36 (NOC) keys the land and address blocks off a required
   };
   for (const id of gated) delete passport[id];
   assert.equal(
-    validateServicePayload(36, passport).valid,
+    validatePinned(36, passport).valid,
     true,
     "a passport NOC carries no land, address or organisation data",
   );
   // Land data smuggled into a passport NOC is stale and rejected.
   assert.ok(
-    validateServicePayload(36, {
+    validatePinned(36, {
       ...passport,
       noc_org_khatian_no: "123",
     }).issues.some(
@@ -2930,8 +2943,8 @@ test("QAFIX-07: service 36 (NOC) keys the land and address blocks off a required
 });
 
 test("QAFIX-08: service 37 (voter area transfer) aligns the previous-area pair and keeps the corrected reason label", () => {
-  assert.equal(getServiceSchema(37).version, 6);
-  const schema = getServiceSchema(37);
+  assert.equal(getServiceSchema(37, 6).version, 6);
+  const schema = getServiceSchema(37, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The English companion mirrors the Bangla original exactly: a
@@ -2966,11 +2979,11 @@ test("QAFIX-08: service 37 (voter area transfer) aligns the previous-area pair a
   assert.ok(!reason?.label.bn.includes("কারন"));
   // The demo payload validates; dropping the English companion now
   // fails as required (the pair is demanded together).
-  const payload = getDemoPayload(37);
-  assert.equal(validateServicePayload(37, payload).valid, true);
+  const payload = pinnedDemo(37);
+  assert.equal(validatePinned(37, payload).valid, true);
   const { previous_voter_area_en: _en, ...withoutEn } = payload;
   assert.ok(
-    validateServicePayload(37, withoutEn).issues.some(
+    validatePinned(37, withoutEn).issues.some(
       (issue) =>
         issue.path === "previous_voter_area_en" && issue.code === "required",
     ),
@@ -3003,8 +3016,8 @@ test("QAFIX-08: service 37 (voter area transfer) aligns the previous-area pair a
 });
 
 test("QAFIX-08: service 38 (disability) states who the application is for, grades severity, captures the diagnosis and names its medical evidence", () => {
-  assert.equal(getServiceSchema(38).version, 6);
-  const schema = getServiceSchema(38);
+  assert.equal(getServiceSchema(38, 6).version, 6);
+  const schema = getServiceSchema(38, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   const details = schema.sections.find(
@@ -3063,15 +3076,15 @@ test("QAFIX-08: service 38 (disability) states who the application is for, grade
   // The synthetic payload (relation = self) validates; an
   // application for someone else without the subject's name fails,
   // and a self application carrying subject names is stale data.
-  const payload = getDemoPayload(38);
+  const payload = pinnedDemo(38);
   assert.equal(payload.disability_applicant_relation, "self");
-  assert.equal(validateServicePayload(38, payload).valid, true);
+  assert.equal(validatePinned(38, payload).valid, true);
   const forOther = {
     ...payload,
     disability_applicant_relation: "other",
   };
   assert.ok(
-    validateServicePayload(38, forOther).issues.some(
+    validatePinned(38, forOther).issues.some(
       (issue) =>
         issue.path === "disability_subject_name_bn" &&
         issue.code === "required",
@@ -3082,10 +3095,10 @@ test("QAFIX-08: service 38 (disability) states who the application is for, grade
     disability_subject_name_bn: "রহিমা খাতুন",
     disability_subject_name: "Rahima Khatun",
   };
-  assert.equal(validateServicePayload(38, completeOther).valid, true);
+  assert.equal(validatePinned(38, completeOther).valid, true);
   // Subject names smuggled into a self application are inactive.
   assert.ok(
-    validateServicePayload(38, {
+    validatePinned(38, {
       ...payload,
       disability_subject_name_bn: "রহিমা খাতুন",
     }).issues.some(
@@ -3112,8 +3125,8 @@ test("QAFIX-08: service 38 (disability) states who the application is for, grade
 });
 
 test("QAFIX-08: service 39 (same person) explains its name slots, reseats the second form and drops 'self' from the related-person list", () => {
-  assert.equal(getServiceSchema(39).version, 5);
-  const schema = getServiceSchema(39);
+  assert.equal(getServiceSchema(39, 5).version, 5);
+  const schema = getServiceSchema(39, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   const details = schema.sections.find(
@@ -3164,7 +3177,7 @@ test("QAFIX-08: service 39 (same person) explains its name slots, reseats the se
   assert.match(docs?.description?.en ?? "", /name forms appear/);
   // The synthetic payload validates; the pinned v4 keeps the old
   // labels, the parked second pair and "self".
-  assert.equal(validateServicePayload(39, getDemoPayload(39)).valid, true);
+  assert.equal(validatePinned(39, pinnedDemo(39)).valid, true);
   const pinned = getServiceSchema(39, 4);
   const pinnedById = new Map(
     flattenFields(pinned).map((field) => [field.id, field]),
@@ -3185,8 +3198,8 @@ test("QAFIX-08: service 39 (same person) explains its name slots, reseats the se
 });
 
 test("QAFIX-08: service 40 (tribal) takes its community from the recognised list and names its identity proof", () => {
-  assert.equal(getServiceSchema(40).version, 6);
-  const schema = getServiceSchema(40);
+  assert.equal(getServiceSchema(40, 6).version, 6);
+  const schema = getServiceSchema(40, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // One bilingual select carries both languages (the service-18
@@ -3198,7 +3211,7 @@ test("QAFIX-08: service 40 (tribal) takes its community from the recognised list
   assert.deepEqual(
     (community?.options ?? []).map((opt) => opt.value),
     (
-      flattenFields(getServiceSchema(18)).find(
+      flattenFields(getServiceSchema(18, 6)).find(
         (field) => field.id === "community_name",
       )?.options ?? []
     ).map((opt) => opt.value),
@@ -3225,8 +3238,8 @@ test("QAFIX-08: service 40 (tribal) takes its community from the recognised list
   assert.equal(docs?.constraints?.minRows, 1);
   assert.match(docs?.description?.en ?? "", /proof of ethnic-minority identity/);
   // The synthetic payload validates with a listed community.
-  const payload = getDemoPayload(40);
-  assert.equal(validateServicePayload(40, payload).valid, true);
+  const payload = pinnedDemo(40);
+  assert.equal(validatePinned(40, payload).valid, true);
   // The pinned v4 keeps both free-text fields and generic documents.
   const pinnedById = new Map(
     flattenFields(getServiceSchema(40, 4)).map((field) => [field.id, field]),
@@ -3253,8 +3266,8 @@ test("QAFIX-08: service 40 (tribal) takes its community from the recognised list
 });
 
 test("QAFIX-08: service 41 (premises licence) drops the citizen-typed fee fields and corrects its labels and help texts", () => {
-  assert.equal(getServiceSchema(41).version, 6);
-  const schema = getServiceSchema(41);
+  assert.equal(getServiceSchema(41, 6).version, 6);
+  const schema = getServiceSchema(41, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // (a) No citizen-entered fee or VAT field remains anywhere.
@@ -3305,7 +3318,7 @@ test("QAFIX-08: service 41 (premises licence) drops the citizen-typed fee fields
   );
   // The synthetic payload validates without any fee values; the
   // pinned v5 still carries the fee fields and the old labels.
-  assert.equal(validateServicePayload(41, getDemoPayload(41)).valid, true);
+  assert.equal(validatePinned(41, pinnedDemo(41)).valid, true);
   const pinnedById = new Map(
     flattenFields(getServiceSchema(41, 5)).map((field) => [field.id, field]),
   );
@@ -3318,8 +3331,8 @@ test("QAFIX-08: service 41 (premises licence) drops the citizen-typed fee fields
 });
 
 test("QAFIX-08: service 42 (trade licence) drops its fee and family extras, fixes its organisation type and gains the purpose section", () => {
-  assert.equal(getServiceSchema(42).version, 7);
-  const schema = getServiceSchema(42);
+  assert.equal(getServiceSchema(42, 7).version, 7);
+  const schema = getServiceSchema(42, 7);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // (a) All eight citizen-typed fee fields are gone.
@@ -3387,9 +3400,9 @@ test("QAFIX-08: service 42 (trade licence) drops its fee and family extras, fixe
   // The synthetic payload (fixture now carrying the context
   // fields) validates; the pinned v5 keeps the fees, the family
   // fields and no context section.
-  const payload = getDemoPayload(42);
+  const payload = pinnedDemo(42);
   assert.equal(payload.delivery_language, "bilingual");
-  assert.equal(validateServicePayload(42, payload).valid, true);
+  assert.equal(validatePinned(42, payload).valid, true);
   const pinned = getServiceSchema(42, 5);
   const pinnedById = new Map(
     flattenFields(pinned).map((field) => [field.id, field]),
@@ -3404,8 +3417,8 @@ test("QAFIX-08: service 42 (trade licence) drops its fee and family extras, fixe
 });
 
 test("QAFIX-09: service 43 (voter list inclusion) captures the dropped entry's identifiers and aligns the omission pair", () => {
-  assert.equal(getServiceSchema(43).version, 6);
-  const schema = getServiceSchema(43);
+  assert.equal(getServiceSchema(43, 6).version, 6);
+  const schema = getServiceSchema(43, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The reference field now says what to write: the previous voter
@@ -3467,23 +3480,23 @@ test("QAFIX-09: service 43 (voter list inclusion) captures the dropped entry's i
   );
   // The demo payload validates; dropping a required lookup key or
   // the English omission text fails; a future omission date fails.
-  const payload = getDemoPayload(43);
-  assert.equal(validateServicePayload(43, payload).valid, true);
+  const payload = pinnedDemo(43);
+  assert.equal(validatePinned(43, payload).valid, true);
   const { previous_voter_id: _id, ...withoutId } = payload;
   assert.ok(
-    validateServicePayload(43, withoutId).issues.some(
+    validatePinned(43, withoutId).issues.some(
       (issue) => issue.path === "previous_voter_id" && issue.code === "required",
     ),
   );
   const { omission_details_en: _en, ...withoutEn } = payload;
   assert.ok(
-    validateServicePayload(43, withoutEn).issues.some(
+    validatePinned(43, withoutEn).issues.some(
       (issue) =>
         issue.path === "omission_details_en" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(43, { ...payload, omission_date: "2999-01-01" })
+    validatePinned(43, { ...payload, omission_date: "2999-01-01" })
       .issues.some((issue) => issue.path === "omission_date"),
   );
   // The pinned v4 has none of the identifiers and keeps the
@@ -3504,8 +3517,8 @@ test("QAFIX-09: service 43 (voter list inclusion) captures the dropped entry's i
 });
 
 test("QAFIX-09: service 44 (non-remarriage) offers the divorce path, gates each date on its end type and fixes the declaration", () => {
-  assert.equal(getServiceSchema(44).version, 5);
-  const schema = getServiceSchema(44);
+  assert.equal(getServiceSchema(44, 5).version, 5);
+  const schema = getServiceSchema(44, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The end-of-marriage select offers exactly death / divorce.
@@ -3554,26 +3567,26 @@ test("QAFIX-09: service 44 (non-remarriage) offers the divorce path, gates each 
   // The demo payload (death path) validates; the divorce path
   // demands its own date and ignores the death date; a payload
   // with no end type cannot demand either date.
-  const payload = getDemoPayload(44);
+  const payload = pinnedDemo(44);
   assert.equal(payload.marriage_end_type, "spouse_death");
-  assert.equal(validateServicePayload(44, payload).valid, true);
+  assert.equal(validatePinned(44, payload).valid, true);
   const divorce: Record<string, unknown> = {
     ...payload,
     marriage_end_type: "divorce",
     divorce_date: "2021-05-10",
   };
   delete divorce.spouse_death_date;
-  assert.equal(validateServicePayload(44, divorce).valid, true);
+  assert.equal(validatePinned(44, divorce).valid, true);
   const divorceDateless: Record<string, unknown> = { ...divorce };
   delete divorceDateless.divorce_date;
   assert.ok(
-    validateServicePayload(44, divorceDateless).issues.some(
+    validatePinned(44, divorceDateless).issues.some(
       (issue) => issue.path === "divorce_date" && issue.code === "required",
     ),
   );
   const { marriage_end_type: _t, ...noType } = payload;
   assert.ok(
-    validateServicePayload(44, noType).issues.some(
+    validatePinned(44, noType).issues.some(
       (issue) => issue.path === "marriage_end_type" && issue.code === "required",
     ),
   );
@@ -3593,8 +3606,8 @@ test("QAFIX-09: service 44 (non-remarriage) offers the divorce path, gates each 
 });
 
 test("QAFIX-09: service 45 (permanent resident) gains the address select and the residence-proof documents step", () => {
-  assert.equal(getServiceSchema(45).version, 4);
-  const schema = getServiceSchema(45);
+  assert.equal(getServiceSchema(45, 4).version, 4);
+  const schema = getServiceSchema(45, 4);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The standard applicable-address select, identical to the
@@ -3640,7 +3653,7 @@ test("QAFIX-09: service 45 (permanent resident) gains the address select and the
   // pinned here so it cannot regress.
   assert.equal(byId.get("delivery_language")?.label.bn, "নথির ভাষা");
   // The demo payload validates against the new version.
-  assert.equal(validateServicePayload(45, getDemoPayload(45)).valid, true);
+  assert.equal(validatePinned(45, pinnedDemo(45)).valid, true);
   // The pinned v2 has neither addition.
   const pinnedById = new Map(
     flattenFields(getServiceSchema(45, 2)).map((field) => [field.id, field]),
@@ -3650,8 +3663,8 @@ test("QAFIX-09: service 45 (permanent resident) gains the address select and the
 });
 
 test("QAFIX-09: service 46 (vehicle licence) gates the licence number, restores the height label and drops the spouse pair", () => {
-  assert.equal(getServiceSchema(46).version, 5);
-  const schema = getServiceSchema(46);
+  assert.equal(getServiceSchema(46, 5).version, 5);
+  const schema = getServiceSchema(46, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The previous-licence gate (Form 42 pattern): a plain required
@@ -3703,17 +3716,17 @@ test("QAFIX-09: service 46 (vehicle licence) gates the licence number, restores 
   );
   // Payloads: the first-time path (gate unticked, no number)
   // validates; the renewal path demands the number.
-  const payload = getDemoPayload(46);
+  const payload = pinnedDemo(46);
   assert.equal(payload.has_existing_transport_license, false);
-  assert.equal(validateServicePayload(46, payload).valid, true);
+  assert.equal(validatePinned(46, payload).valid, true);
   const renewal = { ...payload, has_existing_transport_license: true };
   assert.ok(
-    validateServicePayload(46, renewal).issues.some(
+    validatePinned(46, renewal).issues.some(
       (issue) => issue.path === "transport_license_no" && issue.code === "required",
     ),
   );
   assert.equal(
-    validateServicePayload(46, {
+    validatePinned(46, {
       ...renewal,
       transport_license_no: "DHAKA-METRO-1234",
     }).valid,
@@ -3734,8 +3747,8 @@ test("QAFIX-09: service 46 (vehicle licence) gates the licence number, restores 
 });
 
 test("QAFIX-09: service 47 (miscellaneous) names the closing statement and explains it; pairs and spelling verified", () => {
-  assert.equal(getServiceSchema(47).version, 4);
-  const schema = getServiceSchema(47);
+  assert.equal(getServiceSchema(47, 4).version, 4);
+  const schema = getServiceSchema(47, 4);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The closing statement is named as such, with guidance, and
@@ -3777,7 +3790,7 @@ test("QAFIX-09: service 47 (miscellaneous) names the closing statement and expla
   assert.ok(!reasonLabel.includes("\u09DC") && !reasonLabel.includes("\u09DF"));
   // The demo payload validates; the pinned v3 keeps the bare
   // "পরিশেষ" labels and no guidance.
-  assert.equal(validateServicePayload(47, getDemoPayload(47)).valid, true);
+  assert.equal(validatePinned(47, pinnedDemo(47)).valid, true);
   const pinnedById = new Map(
     flattenFields(getServiceSchema(47, 3)).map((field) => [field.id, field]),
   );
@@ -3817,11 +3830,11 @@ test("QAFIX-10: every service's permanent-address option label is the precompose
 });
 
 test("QAFIX-10: service 2 (family) publishes a unicode-only version — no field added, removed or reordered", () => {
-  assert.equal(getServiceSchema(2).version, 6);
+  assert.equal(getServiceSchema(2, 6).version, 6);
   const ids = (version: number) =>
     flattenFields(getServiceSchema(2, version)).map((field) => field.id);
   assert.deepEqual(ids(6), ids(5));
-  const addressSource = flattenFields(getServiceSchema(2)).find(
+  const addressSource = flattenFields(getServiceSchema(2, 6)).find(
     (field) => field.id === "address_source",
   );
   assert.equal(
@@ -3829,12 +3842,12 @@ test("QAFIX-10: service 2 (family) publishes a unicode-only version — no field
       ?.label.bn,
     "স\u09CD\u09A5\u09BE\u09DF\u09C0 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE",
   );
-  assert.equal(validateServicePayload(2, getDemoPayload(2)).valid, true);
+  assert.equal(validatePinned(2, pinnedDemo(2)).valid, true);
 });
 
 test("QAFIX-10: service 14 (landless) captures the land amount with its unit and the khatian number", () => {
-  assert.equal(getServiceSchema(14).version, 5);
-  const schema = getServiceSchema(14);
+  assert.equal(getServiceSchema(14, 5).version, 5);
+  const schema = getServiceSchema(14, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The new fields sit after the years lived there, ahead of the
@@ -3874,29 +3887,29 @@ test("QAFIX-10: service 14 (landless) captures the land amount with its unit and
   // The demo payload validates; an unstated amount, a negative
   // amount, or an unstated unit is rejected — a zero amount is a
   // stated fact, not an omission.
-  const payload = getDemoPayload(14);
+  const payload = pinnedDemo(14);
   assert.equal(payload.land_amount, 1);
   assert.equal(payload.land_amount_unit, "decimal");
-  assert.equal(validateServicePayload(14, payload).valid, true);
+  assert.equal(validatePinned(14, payload).valid, true);
   const { land_amount: _amount, ...withoutAmount } = payload;
   assert.ok(
-    validateServicePayload(14, withoutAmount).issues.some(
+    validatePinned(14, withoutAmount).issues.some(
       (issue) => issue.path === "land_amount" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(14, { ...payload, land_amount: -1 }).issues.some(
+    validatePinned(14, { ...payload, land_amount: -1 }).issues.some(
       (issue) => issue.path === "land_amount" && issue.code === "range",
     ),
   );
   assert.equal(
-    validateServicePayload(14, { ...payload, land_amount: 0 }).valid,
+    validatePinned(14, { ...payload, land_amount: 0 }).valid,
     true,
     "an explicit zero amount is valid on a landless attestation",
   );
   const { land_amount_unit: _unit, ...withoutUnit } = payload;
   assert.ok(
-    validateServicePayload(14, withoutUnit).issues.some(
+    validatePinned(14, withoutUnit).issues.some(
       (issue) =>
         issue.path === "land_amount_unit" && issue.code === "required",
     ),
@@ -3911,8 +3924,8 @@ test("QAFIX-10: service 14 (landless) captures the land amount with its unit and
 });
 
 test("QAFIX-10: service 15 (new voter) captures the date of birth, age and NID number the eligibility judgement needs", () => {
-  assert.equal(getServiceSchema(15).version, 4);
-  const schema = getServiceSchema(15);
+  assert.equal(getServiceSchema(15, 4).version, 4);
+  const schema = getServiceSchema(15, 4);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The three facts head the form, ahead of the reason.
@@ -3945,16 +3958,16 @@ test("QAFIX-10: service 15 (new voter) captures the date of birth, age and NID n
   assert.equal(nid?.constraints?.maxLength, 17);
   // The demo payload validates; a missing date of birth, a future
   // one, a missing age or a short NID is rejected.
-  const payload = getDemoPayload(15);
-  assert.equal(validateServicePayload(15, payload).valid, true);
+  const payload = pinnedDemo(15);
+  assert.equal(validatePinned(15, payload).valid, true);
   const { date_of_birth: _dob, ...withoutDob } = payload;
   assert.ok(
-    validateServicePayload(15, withoutDob).issues.some(
+    validatePinned(15, withoutDob).issues.some(
       (issue) => issue.path === "date_of_birth" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(15, {
+    validatePinned(15, {
       ...payload,
       date_of_birth: "2999-01-01",
     }).issues.some((issue) => issue.path === "date_of_birth"),
@@ -3962,12 +3975,12 @@ test("QAFIX-10: service 15 (new voter) captures the date of birth, age and NID n
   );
   const { voter_age: _age, ...withoutAge } = payload;
   assert.ok(
-    validateServicePayload(15, withoutAge).issues.some(
+    validatePinned(15, withoutAge).issues.some(
       (issue) => issue.path === "voter_age" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(15, { ...payload, nid_number: "12345" }).issues.some(
+    validatePinned(15, { ...payload, nid_number: "12345" }).issues.some(
       (issue) => issue.path === "nid_number",
     ),
     "a five-character NID number is rejected",
@@ -3983,8 +3996,8 @@ test("QAFIX-10: service 15 (new voter) captures the date of birth, age and NID n
 
 test("QAFIX-10: services 18 + 40 add the English community-name field, required only when 'Other' is chosen", () => {
   for (const no of [18, 40]) {
-    assert.equal(getServiceSchema(no).version, 6);
-    const schema = getServiceSchema(no);
+    assert.equal(getServiceSchema(no, PINNED_VERSIONS[no]).version, 6);
+    const schema = getServiceSchema(no, PINNED_VERSIONS[no]);
     const fields = flattenFields(schema);
     const byId = new Map(fields.map((field) => [field.id, field]));
     // The field sits directly after the select.
@@ -4012,11 +4025,11 @@ test("QAFIX-10: services 18 + 40 add the English community-name field, required 
     // The demo payload (a listed community) validates without the
     // English field; choosing "other" without it fails, with it
     // passes.
-    const payload = getDemoPayload(no);
+    const payload = pinnedDemo(no);
     assert.equal(payload.community_name, "chakma");
-    assert.equal(validateServicePayload(no, payload).valid, true);
+    assert.equal(validatePinned(no, payload).valid, true);
     assert.ok(
-      validateServicePayload(no, {
+      validatePinned(no, {
         ...payload,
         community_name: "other",
       }).issues.some(
@@ -4026,7 +4039,7 @@ test("QAFIX-10: services 18 + 40 add the English community-name field, required 
       "choosing 'Other' demands the English community name",
     );
     assert.equal(
-      validateServicePayload(no, {
+      validatePinned(no, {
         ...payload,
         community_name: "other",
         community_name_en: "Bede community",
@@ -4038,7 +4051,7 @@ test("QAFIX-10: services 18 + 40 add the English community-name field, required 
   // 18's, value for value.
   const optionsOf = (no: number) =>
     (
-      flattenFields(getServiceSchema(no)).find(
+      flattenFields(getServiceSchema(no, PINNED_VERSIONS[no])).find(
         (field) => field.id === "community_name",
       )?.options ?? []
     ).map((option) => option.value);
@@ -4058,8 +4071,8 @@ test("QAFIX-10: services 18 + 40 add the English community-name field, required 
 });
 
 test("QAFIX-10: service 27 (passport) captures identity fields and asks the purpose once, from the fixed select", () => {
-  assert.equal(getServiceSchema(27).version, 5);
-  const schema = getServiceSchema(27);
+  assert.equal(getServiceSchema(27, 5).version, 5);
+  const schema = getServiceSchema(27, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The identity fields head the form, ahead of the fixed select.
@@ -4102,18 +4115,18 @@ test("QAFIX-10: service 27 (passport) captures identity fields and asks the purp
   );
   // The demo payload validates with no purpose keys at all; a
   // carried-over free-text purpose is now an unknown field.
-  const payload = getDemoPayload(27);
+  const payload = pinnedDemo(27);
   assert.equal("purpose" in payload, false);
   assert.equal("purpose_language" in payload, false);
-  assert.equal(validateServicePayload(27, payload).valid, true);
+  assert.equal(validatePinned(27, payload).valid, true);
   assert.ok(
-    validateServicePayload(27, { ...payload, purpose: "travel" }).issues.some(
+    validatePinned(27, { ...payload, purpose: "travel" }).issues.some(
       (issue) => issue.path === "purpose" && issue.code === "unknown_field",
     ),
   );
   const { nid_number: _nid, ...withoutNid } = payload;
   assert.ok(
-    validateServicePayload(27, withoutNid).issues.some(
+    validatePinned(27, withoutNid).issues.some(
       (issue) => issue.path === "nid_number" && issue.code === "required",
     ),
   );
@@ -4130,8 +4143,8 @@ test("QAFIX-10: service 27 (passport) captures identity fields and asks the purp
 });
 
 test("QAFIX-10: service 29 (monthly income) names the monthly income in both amount labels", () => {
-  assert.equal(getServiceSchema(29).version, 6);
-  const schema = getServiceSchema(29);
+  assert.equal(getServiceSchema(29, 6).version, 6);
+  const schema = getServiceSchema(29, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // "আয়" here is the file's established decomposed spelling
@@ -4153,12 +4166,12 @@ test("QAFIX-10: service 29 (monthly income) names the monthly income in both amo
     assert.equal(byId.get(id)?.label.en, pinned?.label.en);
     assert.deepEqual(byId.get(id)?.constraints, pinned?.constraints);
   }
-  assert.equal(validateServicePayload(29, getDemoPayload(29)).valid, true);
+  assert.equal(validatePinned(29, pinnedDemo(29)).valid, true);
 });
 
 test("QAFIX-10: service 31 (death while unmarried) captures the age at death beside the date of death", () => {
-  assert.equal(getServiceSchema(31).version, 6);
-  const schema = getServiceSchema(31);
+  assert.equal(getServiceSchema(31, 6).version, 6);
+  const schema = getServiceSchema(31, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   const ids = fields.map((field) => field.id);
@@ -4171,17 +4184,17 @@ test("QAFIX-10: service 31 (death while unmarried) captures the age at death bes
   assert.equal(age?.constraints?.required, true);
   assert.equal(age?.constraints?.min, 0);
   assert.equal(age?.constraints?.max, 120);
-  const payload = getDemoPayload(31);
-  assert.equal(validateServicePayload(31, payload).valid, true);
+  const payload = pinnedDemo(31);
+  assert.equal(validatePinned(31, payload).valid, true);
   const { dead_info_age_at_death: _age, ...withoutAge } = payload;
   assert.ok(
-    validateServicePayload(31, withoutAge).issues.some(
+    validatePinned(31, withoutAge).issues.some(
       (issue) =>
         issue.path === "dead_info_age_at_death" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(31, {
+    validatePinned(31, {
       ...payload,
       dead_info_age_at_death: 121,
     }).issues.some(
@@ -4203,17 +4216,17 @@ test("QAFIX-10: service 33 (NID correction) publishes no version — the NID pre
   // fill it today. This test pins the deliberate non-change: the
   // version stays v4, and the field already carries the canonical
   // `nid_number` id, so a future wiring needs no schema change.
-  assert.equal(getServiceSchema(33).version, 4);
+  assert.equal(getServiceSchema(33, 4).version, 4);
   const byId = new Map(
-    flattenFields(getServiceSchema(33)).map((field) => [field.id, field]),
+    flattenFields(getServiceSchema(33, 4)).map((field) => [field.id, field]),
   );
   assert.equal(byId.get("nid_number")?.constraints?.required, true);
-  assert.equal(validateServicePayload(33, getDemoPayload(33)).valid, true);
+  assert.equal(validatePinned(33, pinnedDemo(33)).valid, true);
 });
 
 test("QAFIX-10: service 34 (childless) captures the number of children as a structured required number", () => {
-  assert.equal(getServiceSchema(34).version, 5);
-  const schema = getServiceSchema(34);
+  assert.equal(getServiceSchema(34, 5).version, 5);
+  const schema = getServiceSchema(34, 5);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   const ids = fields.map((field) => field.id);
@@ -4226,18 +4239,18 @@ test("QAFIX-10: service 34 (childless) captures the number of children as a stru
   assert.equal(count?.constraints?.required, true);
   assert.equal(count?.constraints?.min, 0);
   assert.equal(count?.constraints?.max, 30);
-  const payload = getDemoPayload(34);
-  assert.equal(validateServicePayload(34, payload).valid, true);
+  const payload = pinnedDemo(34);
+  assert.equal(validatePinned(34, payload).valid, true);
   const { childless_children_count: _count, ...withoutCount } = payload;
   assert.ok(
-    validateServicePayload(34, withoutCount).issues.some(
+    validatePinned(34, withoutCount).issues.some(
       (issue) =>
         issue.path === "childless_children_count" &&
         issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(34, {
+    validatePinned(34, {
       ...payload,
       childless_children_count: 31,
     }).issues.some(
@@ -4252,8 +4265,8 @@ test("QAFIX-10: service 34 (childless) captures the number of children as a stru
 });
 
 test("QAFIX-10: service 37 (voter area transfer) captures the NID number and date of birth", () => {
-  assert.equal(getServiceSchema(37).version, 6);
-  const schema = getServiceSchema(37);
+  assert.equal(getServiceSchema(37, 6).version, 6);
+  const schema = getServiceSchema(37, 6);
   const fields = flattenFields(schema);
   const byId = new Map(fields.map((field) => [field.id, field]));
   // The identity fields head the form.
@@ -4273,16 +4286,16 @@ test("QAFIX-10: service 37 (voter area transfer) captures the NID number and dat
   assert.equal(dob?.type, "date");
   assert.equal(dob?.constraints?.required, true);
   assert.equal(dob?.constraints?.notFuture, true);
-  const payload = getDemoPayload(37);
-  assert.equal(validateServicePayload(37, payload).valid, true);
+  const payload = pinnedDemo(37);
+  assert.equal(validatePinned(37, payload).valid, true);
   const { nid_number: _nid, ...withoutNid } = payload;
   assert.ok(
-    validateServicePayload(37, withoutNid).issues.some(
+    validatePinned(37, withoutNid).issues.some(
       (issue) => issue.path === "nid_number" && issue.code === "required",
     ),
   );
   assert.ok(
-    validateServicePayload(37, {
+    validatePinned(37, {
       ...payload,
       date_of_birth: "2999-01-01",
     }).issues.some((issue) => issue.path === "date_of_birth"),
@@ -4302,8 +4315,8 @@ test("QAFIX-10: services 38 + 43 seat the English description beside its Bangla 
     [38, "support_needs", "support_needs_en", "disability_severity"],
     [43, "omission_details", "omission_details_en", "omission_ward_no"],
   ] as const) {
-    assert.equal(getServiceSchema(no).version, 6);
-    const schema = getServiceSchema(no);
+    assert.equal(getServiceSchema(no, PINNED_VERSIONS[no]).version, 6);
+    const schema = getServiceSchema(no, PINNED_VERSIONS[no]);
     const fields = flattenFields(schema);
     const byId = new Map(fields.map((field) => [field.id, field]));
     // Both halves are text fields now — textareas span the full grid
@@ -4336,7 +4349,7 @@ test("QAFIX-10: services 38 + 43 seat the English description beside its Bangla 
     assert.equal(ids.indexOf(enId), ids.indexOf(bnId) + 1);
     assert.equal(ids.indexOf(bnId) % 2, 0);
     assert.equal(ids.indexOf(movedId), ids.indexOf(enId) + 1);
-    assert.equal(validateServicePayload(no, getDemoPayload(no)).valid, true);
+    assert.equal(validatePinned(no, pinnedDemo(no)).valid, true);
     // The pinned v5 keeps both halves as textareas.
     assert.equal(pinnedById.get(bnId)?.type, "textarea");
     assert.equal(pinnedById.get(enId)?.type, "textarea");
@@ -4344,11 +4357,11 @@ test("QAFIX-10: services 38 + 43 seat the English description beside its Bangla 
 });
 
 test("QAFIX-10: service 42 (trade licence) publishes a unicode-only version — no field added, removed or reordered", () => {
-  assert.equal(getServiceSchema(42).version, 7);
+  assert.equal(getServiceSchema(42, 7).version, 7);
   const ids = (version: number) =>
     flattenFields(getServiceSchema(42, version)).map((field) => field.id);
   assert.deepEqual(ids(7), ids(6));
-  const addressSource = flattenFields(getServiceSchema(42)).find(
+  const addressSource = flattenFields(getServiceSchema(42, 7)).find(
     (field) => field.id === "address_source",
   );
   assert.equal(
@@ -4356,15 +4369,15 @@ test("QAFIX-10: service 42 (trade licence) publishes a unicode-only version — 
       ?.label.bn,
     "স\u09CD\u09A5\u09BE\u09DF\u09C0 \u09A0\u09BF\u0995\u09BE\u09A8\u09BE",
   );
-  assert.equal(validateServicePayload(42, getDemoPayload(42)).valid, true);
+  assert.equal(validatePinned(42, pinnedDemo(42)).valid, true);
 });
 
 test("QAFIX-10: service 45 (permanent resident) publishes a unicode-only version — no field added, removed or reordered", () => {
-  assert.equal(getServiceSchema(45).version, 4);
+  assert.equal(getServiceSchema(45, 4).version, 4);
   const ids = (version: number) =>
     flattenFields(getServiceSchema(45, version)).map((field) => field.id);
   assert.deepEqual(ids(4), ids(3));
-  const addressSource = flattenFields(getServiceSchema(45)).find(
+  const addressSource = flattenFields(getServiceSchema(45, 4)).find(
     (field) => field.id === "address_source",
   );
   assert.equal(
@@ -4377,7 +4390,7 @@ test("QAFIX-10: service 45 (permanent resident) publishes a unicode-only version
       ?.label.bn.includes("স\u09CD\u09A5\u09BE\u09DF\u09C0"),
     true,
   );
-  assert.equal(validateServicePayload(45, getDemoPayload(45)).valid, true);
+  assert.equal(validatePinned(45, pinnedDemo(45)).valid, true);
 });
 
 test("Phase 0: every service has a capture file headed with its number", async () => {

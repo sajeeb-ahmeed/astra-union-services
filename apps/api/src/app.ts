@@ -2419,7 +2419,16 @@ app.post(
           )
         ).rows[0].payload;
         const carried = { ...(d.payload ?? original) };
-        if (parent.service_no === 42) {
+        // REFMATCH (28 Nov 2026): the reference trade form has no
+        // previous-licence fields — the renewal lineage (renewal_links)
+        // carries the link and the certificate prints the renewed number
+        // from it. Versions that ask for them still get them filled.
+        const parentIds = new Set(
+          getServiceSchema(parent.service_no, parent.schema_version).sections.flatMap((section) =>
+            section.fields.map((field) => field.id),
+          ),
+        );
+        if (parent.service_no === 42 && parentIds.has("has_previous_license")) {
           carried.has_previous_license = true;
           carried.previous_license_number = cert.number;
         }
@@ -2474,6 +2483,19 @@ app.post(
                 delete migrated.purpose;
                 delete migrated.purpose_language;
               }
+              // REFMATCH (28 Nov 2026): the reference forms dropped fields
+              // (the free purpose among them). A carried payload keeps only
+              // what the latest form still asks, so a renewal is not pinned
+              // to its old version by a field nobody is asked any more; a
+              // newly required field still missing keeps the pinned
+              // fallback below — nothing is invented.
+              const latestIds = new Set(
+                getServiceSchema(parent.service_no).sections.flatMap((section) =>
+                  section.fields.map((field) => field.id),
+                ),
+              );
+              for (const key of Object.keys(migrated))
+                if (!latestIds.has(key)) delete migrated[key];
               await validatePayload(
                 db,
                 parent.service_no,

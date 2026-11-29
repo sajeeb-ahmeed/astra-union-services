@@ -29,57 +29,57 @@ For example, service #45's source contains a common checkout form with no servic
 <!-- SCHEMA-VERSIONS:BEGIN -->
 > Generated from the schema catalogue — do not hand-edit. Regenerate with `npx tsx scripts/generate-schema-version-table.ts`.
 
-The catalogue holds **47 operational schemas** (one latest version per service) and **234 retained versions** in total. An application is pinned to the version current at creation; older versions stay valid for pinned applications only.
+The catalogue holds **47 operational schemas** (one latest version per service) and **281 retained versions** in total. An application is pinned to the version current at creation; older versions stay valid for pinned applications only.
 
 | Service | Latest version | Versions retained |
 | --- | --- | --- |
-| 1 | v4 | 1, 2, 3, 4 |
-| 2 | v6 | 1, 2, 3, 4, 5, 6 |
-| 3 | v5 | 1, 2, 3, 4, 5 |
-| 4 | v6 | 1, 2, 3, 4, 5, 6 |
-| 5 | v5 | 1, 2, 3, 4, 5 |
-| 6 | v4 | 1, 2, 3, 4 |
-| 7 | v5 | 1, 2, 3, 4, 5 |
-| 8 | v4 | 1, 2, 3, 4 |
-| 9 | v4 | 1, 2, 3, 4 |
-| 10 | v5 | 1, 2, 3, 4, 5 |
-| 11 | v5 | 1, 2, 3, 4, 5 |
-| 12 | v4 | 1, 2, 3, 4 |
-| 13 | v4 | 1, 2, 3, 4 |
-| 14 | v5 | 1, 2, 3, 4, 5 |
-| 15 | v4 | 1, 2, 3, 4 |
-| 16 | v5 | 1, 2, 3, 4, 5 |
-| 17 | v4 | 1, 2, 3, 4 |
-| 18 | v6 | 1, 2, 3, 4, 5, 6 |
-| 19 | v5 | 1, 2, 3, 4, 5 |
-| 20 | v5 | 1, 2, 3, 4, 5 |
-| 21 | v5 | 1, 2, 3, 4, 5 |
-| 22 | v4 | 1, 2, 3, 4 |
-| 23 | v5 | 1, 2, 3, 4, 5 |
-| 24 | v5 | 1, 2, 3, 4, 5 |
-| 25 | v5 | 1, 2, 3, 4, 5 |
-| 26 | v5 | 1, 2, 3, 4, 5 |
-| 27 | v5 | 1, 2, 3, 4, 5 |
-| 28 | v4 | 1, 2, 3, 4 |
-| 29 | v6 | 1, 2, 3, 4, 5, 6 |
-| 30 | v5 | 1, 2, 3, 4, 5 |
-| 31 | v6 | 1, 2, 3, 4, 5, 6 |
-| 32 | v5 | 1, 2, 3, 4, 5 |
-| 33 | v4 | 1, 2, 3, 4 |
-| 34 | v5 | 1, 2, 3, 4, 5 |
-| 35 | v4 | 1, 2, 3, 4 |
-| 36 | v6 | 1, 2, 3, 4, 5, 6 |
-| 37 | v6 | 1, 2, 3, 4, 5, 6 |
-| 38 | v6 | 1, 2, 3, 4, 5, 6 |
-| 39 | v5 | 1, 2, 3, 4, 5 |
-| 40 | v6 | 1, 2, 3, 4, 5, 6 |
-| 41 | v6 | 1, 2, 3, 4, 5, 6 |
-| 42 | v7 | 1, 2, 3, 4, 5, 6, 7 |
-| 43 | v6 | 1, 2, 3, 4, 5, 6 |
-| 44 | v5 | 1, 2, 3, 4, 5 |
-| 45 | v4 | 1, 2, 3, 4 |
-| 46 | v5 | 1, 2, 3, 4, 5 |
-| 47 | v4 | 1, 2, 3, 4 |
+| 1 | v5 | 1, 2, 3, 4, 5 |
+| 2 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 3 | v6 | 1, 2, 3, 4, 5, 6 |
+| 4 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 5 | v6 | 1, 2, 3, 4, 5, 6 |
+| 6 | v5 | 1, 2, 3, 4, 5 |
+| 7 | v6 | 1, 2, 3, 4, 5, 6 |
+| 8 | v5 | 1, 2, 3, 4, 5 |
+| 9 | v5 | 1, 2, 3, 4, 5 |
+| 10 | v6 | 1, 2, 3, 4, 5, 6 |
+| 11 | v6 | 1, 2, 3, 4, 5, 6 |
+| 12 | v5 | 1, 2, 3, 4, 5 |
+| 13 | v5 | 1, 2, 3, 4, 5 |
+| 14 | v6 | 1, 2, 3, 4, 5, 6 |
+| 15 | v5 | 1, 2, 3, 4, 5 |
+| 16 | v6 | 1, 2, 3, 4, 5, 6 |
+| 17 | v5 | 1, 2, 3, 4, 5 |
+| 18 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 19 | v6 | 1, 2, 3, 4, 5, 6 |
+| 20 | v6 | 1, 2, 3, 4, 5, 6 |
+| 21 | v6 | 1, 2, 3, 4, 5, 6 |
+| 22 | v5 | 1, 2, 3, 4, 5 |
+| 23 | v6 | 1, 2, 3, 4, 5, 6 |
+| 24 | v6 | 1, 2, 3, 4, 5, 6 |
+| 25 | v6 | 1, 2, 3, 4, 5, 6 |
+| 26 | v6 | 1, 2, 3, 4, 5, 6 |
+| 27 | v6 | 1, 2, 3, 4, 5, 6 |
+| 28 | v5 | 1, 2, 3, 4, 5 |
+| 29 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 30 | v6 | 1, 2, 3, 4, 5, 6 |
+| 31 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 32 | v6 | 1, 2, 3, 4, 5, 6 |
+| 33 | v5 | 1, 2, 3, 4, 5 |
+| 34 | v6 | 1, 2, 3, 4, 5, 6 |
+| 35 | v5 | 1, 2, 3, 4, 5 |
+| 36 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 37 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 38 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 39 | v6 | 1, 2, 3, 4, 5, 6 |
+| 40 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 41 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 42 | v8 | 1, 2, 3, 4, 5, 6, 7, 8 |
+| 43 | v7 | 1, 2, 3, 4, 5, 6, 7 |
+| 44 | v6 | 1, 2, 3, 4, 5, 6 |
+| 45 | v5 | 1, 2, 3, 4, 5 |
+| 46 | v6 | 1, 2, 3, 4, 5, 6 |
+| 47 | v5 | 1, 2, 3, 4, 5 |
 <!-- SCHEMA-VERSIONS:END -->
 
 The database also stores 47 read-only reference previews. Preview version **0** cannot be submitted as an operational application. Published v1 contracts remain preserved, including the earlier expanded-service v1 snapshots in `expanded-v1-schemas.json`. `schema-release.json` records each canonical hash and the release sentinel.

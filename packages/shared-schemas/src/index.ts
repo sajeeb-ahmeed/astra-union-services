@@ -24,12 +24,14 @@ import {
   qaFix8SupersededSchemas,
   qaFix9SupersededSchemas,
   qaFix10SupersededSchemas,
+  refMatchSupersededSchemas,
 } from "./schemas.js";
 
 export * from "./types.js";
 export * from "./engine.js";
 export * from "./schemas.js";
 export * from "./completeness.js";
+export * from "./refmatch.js";
 
 /** Sanitized public metadata. No original tokens, captured values or record URLs are included. */
 export const serviceCatalog = deepFreeze(
@@ -68,6 +70,7 @@ export const allServiceSchemaVersions: readonly FormSchema[] = deepFreeze([
   ...qaFix8SupersededSchemas,
   ...qaFix9SupersededSchemas,
   ...qaFix10SupersededSchemas,
+  ...refMatchSupersededSchemas,
   ...operationalSchemas,
 ]);
 

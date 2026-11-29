@@ -350,8 +350,8 @@ test("FOR-02 / APP-01 / APP-04: valid versioned draft, correction, resubmission 
   assert.equal(correction.body.state, "CORRECTION_REQUIRED");
   const revised = {
     ...demoPayloads[45],
-    // QAFIX-01: the purpose is a single field now (was purpose_en).
-    purpose: "Revised synthetic demonstration purpose",
+    // REFMATCH: the reference form asks no purpose; the residence date changes.
+    residence_since: "2019-06-01",
   };
   const edited = await request(
     "PATCH",
@@ -952,7 +952,12 @@ test("FOR-02: repeatable family and conditional trade forms persist through the 
         sessions["alpha:staff"],
       )
     ).body;
-    assert.deepEqual(detail.payload, payload);
+    // REFMATCH: the family form (2) carries the applicant's NID, which
+    // staff always read masked (S-010); everything else round-trips.
+    const { nid_number: shownNid, ...shown } = detail.payload as Record<string, unknown>;
+    const { nid_number: storedNid, ...stored } = payload;
+    assert.deepEqual(shown, stored);
+    if (storedNid !== undefined) assert.notEqual(shownNid, storedNid, "staff read the NID masked");
     // Phase W: approval issued the certificate in the same action.
     assert.equal(detail.application.state, "ISSUED");
     assert.equal(detail.certificate.id, issued.certificate.id);
@@ -1162,7 +1167,7 @@ test("WAL-06 / SEC-02: ledger/payload/audit immutability, balanced sum and tenan
   );
 });
 
-test("CER-01: current resident PDFs contain approved purpose/residency and genuine bn/en/bilingual content", async () => {
+test("CER-01: current resident PDFs contain the residency and genuine bn/en/bilingual content", async () => {
   const tenantId = sessions["alpha:staff"].user.tenantId;
   const tenantOffice = (
     await admin.query("SELECT name_bn,name_en FROM tenants WHERE id=$1", [
@@ -1188,12 +1193,7 @@ test("CER-01: current resident PDFs contain approved purpose/residency and genui
     const payload: Record<string, unknown> = {
       ...demoPayloads[45],
       residence_since: expected.residenceSince,
-      // QAFIX-01: the purpose is entered once, in one language; the
-      // certificate prints that single text in every language section.
-      // Each journey here states it in the certificate's own language
-      // (bilingual keeps the Bangla statement).
-      purpose: language === "en" ? expected.purposeEn : expected.purposeBn,
-      purpose_language: language === "en" ? "en" : "bn",
+      // REFMATCH (28 Nov 2026): the reference form asks no purpose.
       delivery_language: language,
     };
     // Phase W: the Chairman's approve issued this certificate already; the
@@ -1252,34 +1252,18 @@ test("CER-01: current resident PDFs contain approved purpose/residency and genui
     assert.ok(html.includes(`data-delivery-language="${language}"`));
     if (language !== "en") {
       assert.ok(body.includes(citizen.nameBn));
-      assert.ok(body.includes(payload.permanent_address_bn as string));
       assert.ok(body.includes(expected.residenceSinceBn));
-      assert.ok(body.includes(expected.purposeBn));
       assert.ok(body.includes('data-language="bn"'));
     } else {
       assert.ok(!body.includes(citizen.nameBn));
-      assert.ok(!body.includes(expected.purposeBn));
       assert.ok(!body.includes('data-language="bn"'));
     }
     if (language !== "bn") {
       assert.ok(body.includes(citizen.nameEn));
-      assert.ok(body.includes(payload.permanent_address_en as string));
       assert.ok(body.includes(expected.residenceSince));
-      assert.ok(
-        body.includes(
-          // QAFIX-01: an English certificate carries the English purpose;
-          // a bilingual one repeats the citizen's single (Bangla) purpose
-          // in both sections — there is no second-language purpose text.
-          language === "en"
-            ? "Synthetic scholarship &amp; study application"
-            : expected.purposeBn,
-        ),
-        "Approved text is escaped for HTML but retains its value in the PDF",
-      );
       assert.ok(body.includes('data-language="en"'));
     } else {
       assert.ok(!body.includes(citizen.nameEn));
-      assert.ok(!body.includes("Synthetic scholarship"));
       assert.ok(!body.includes('data-language="en"'));
     }
     const artifact = `execution/resident-${language}-demo.pdf`;

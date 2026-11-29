@@ -265,11 +265,13 @@ test("vault: the Phase 3c identity-document endpoint keeps the vault in sync (re
 
 test("S-010: plain staff read an application's nid_number masked; the reviewer reads it in full", async () => {
   const nid = "1990123456789";
-  await db.query("INSERT INTO tenant_service_configuration(tenant_id,service_no) VALUES($1,15) ON CONFLICT DO NOTHING", [tenantId]);
+  // REFMATCH (28 Nov 2026): the family certificate's applicant block (service 2)
+  // carries the NID on the reference form.
+  await db.query("INSERT INTO tenant_service_configuration(tenant_id,service_no) VALUES($1,2) ON CONFLICT DO NOTHING", [tenantId]);
   const created = await req(
     "POST",
     "/applications",
-    { citizenId, serviceNo: 15, payload: { ...demoPayloads[15], nid_number: nid } },
+    { citizenId, serviceNo: 2, payload: { ...demoPayloads[2], nid_number: nid } },
     s.staff,
   );
   assert.equal(created.status, 201, JSON.stringify(created.body));

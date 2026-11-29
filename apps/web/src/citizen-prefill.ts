@@ -62,6 +62,9 @@ export const CITIZEN_FIELD_SOURCES: Record<string, string> = {
   // certificate-template-v7 service 13 before mapping.
   application_husband_name_bn: "spouseNameBn",
   application_husband_name: "spouseNameEn",
+  // REFMATCH (28 Nov 2026): the reference licence tabs ask the
+  // proprietor's (the applicant's) mobile on services 36/41/42.
+  business_mobile: "contactMobile",
 };
 
 /**
@@ -81,6 +84,25 @@ export const CITIZEN_FIELD_SOURCES_BY_SERVICE: Record<
     warish_info_mother_name: "motherNameEn",
     warish_info_spouse_name_bn: "spouseNameBn",
     warish_info_spouse_name: "spouseNameEn",
+    // REFMATCH (28 Nov 2026): the reference's applicant block, prefilled
+    // from the profile and still editable (owner decision 3).
+    household_father_name_bn: "fatherNameBn",
+    household_father_name_en: "fatherNameEn",
+    household_mother_name_bn: "motherNameBn",
+    household_mother_name_en: "motherNameEn",
+    household_husband_name_bn: "spouseNameBn",
+    household_husband_name_en: "spouseNameEn",
+  },
+  // REFMATCH: the reference shows the husband's name prefilled on the
+  // married (25) and dowry-free marriage (26) attestations — the
+  // applicant's own spouse.
+  25: {
+    marriage_info_spouse_name_bn: "spouseNameBn",
+    marriage_info_spouse_name: "spouseNameEn",
+  },
+  26: {
+    marriage_info_spouse_name_bn: "spouseNameBn",
+    marriage_info_spouse_name: "spouseNameEn",
   },
 };
 

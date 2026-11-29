@@ -21,6 +21,15 @@ import {
   type FormSchema,
 } from "../src/index.js";
 
+import { createSyntheticPayloadForPinned } from "./pinned-fixtures.js";
+// REFMATCH (28 Nov 2026): these tests pin the behaviour of the versions
+// that were current before the reference-form release; the reference
+// versions have their own tests (refmatch.test.ts).
+const PINNED_VERSIONS: Record<number, number> = {"1": 4, "2": 6, "3": 5, "4": 6, "5": 5, "6": 4, "7": 5, "8": 4, "9": 4, "10": 5, "11": 5, "12": 4, "13": 4, "14": 5, "15": 4, "16": 5, "17": 4, "18": 6, "19": 5, "20": 5, "21": 5, "22": 4, "23": 5, "24": 5, "25": 5, "26": 5, "27": 5, "28": 4, "29": 6, "30": 5, "31": 6, "32": 5, "33": 4, "34": 5, "35": 4, "36": 6, "37": 6, "38": 6, "39": 5, "40": 6, "41": 6, "42": 7, "43": 6, "44": 5, "45": 4, "46": 5, "47": 4};
+const pinnedDemo = (no: number) => createSyntheticPayloadForPinned(getServiceSchema(no, PINNED_VERSIONS[no]), no);
+const validatePinned = (no: number, payload: unknown, version: number = PINNED_VERSIONS[no]) =>
+  validateServicePayload(no, payload, version);
+
 const clone = <T>(value: T): T => structuredClone(value);
 
 test("47 service / 48 form / 26 common / 21 specialist / 39 groups / 217 data-name metadata boundary reconciles", () => {
@@ -126,14 +135,14 @@ test("all 47 proposed schemas enabled; versions remain pinned and cannot silentl
   );
   assert.throws(() => getServiceSchema(48), RangeError);
   // QAFIX-01 published v2 of service 45 and QAFIX-09 v3 and
-  // QAFIX-10 v4 (unicode-only); v5 does not exist.
-  assert.throws(() => getServiceSchema(45, 5), RangeError);
+  // QAFIX-10 v4 (unicode-only) and REFMATCH v5; v6 does not exist.
+  assert.throws(() => getServiceSchema(45, 6), RangeError);
   assert.throws(() => getReferencePreview(48), RangeError);
-  assert.equal(validateServicePayload(1, {}).valid, false);
+  assert.equal(validatePinned(1, {}).valid, false);
 });
 
 test("published schema and catalog metadata are recursively immutable", () => {
-  const schema = getServiceSchema(45);
+  const schema = getServiceSchema(45, 4);
   assert.ok(Object.isFrozen(schema));
   assert.ok(Object.isFrozen(schema.sections[0].fields[0].constraints));
   assert.throws(() => {
@@ -150,11 +159,11 @@ test("published schema and catalog metadata are recursively immutable", () => {
   const isolated = clone(schema);
   (isolated as unknown as { version: number }).version = 99;
   assert.equal(hash(), before);
-  assert.equal(getServiceSchema(45).version, 4);
+  assert.equal(getServiceSchema(45, 4).version, 4);
 });
 
 test("canonical schema serialization ignores object key insertion order", () => {
-  const schema = getServiceSchema(45);
+  const schema = getServiceSchema(45, 4);
   const reordered = Object.fromEntries(
     Object.entries(schema).reverse(),
   ) as unknown as FormSchema;
@@ -189,7 +198,7 @@ test("required fields, unknown fields and boolean confirmations fail accessibly"
     confirmation: false,
     tenant_id: "tenant-b",
   };
-  const result = validateServicePayload(45, invalid);
+  const result = validatePinned(45, invalid);
   assert.equal(result.valid, false);
   assert.ok(
     result.issues.some(
@@ -213,29 +222,29 @@ test("required fields, unknown fields and boolean confirmations fail accessibly"
 
 test("date, Unicode length, select membership and payload root type are validated", () => {
   assert.ok(
-    validateServicePayload(45, {
+    validatePinned(45, {
       ...demoPayloads[45],
       residence_since: "2025-02-30",
     }).issues.some((issue) => issue.code === "date"),
   );
   assert.ok(
-    validateServicePayload(45, {
+    validatePinned(45, {
       ...demoPayloads[45],
       delivery_language: "invalid",
     }).issues.some((issue) => issue.code === "option"),
   );
   assert.ok(
-    validateServicePayload(45, {
+    validatePinned(45, {
       ...demoPayloads[45],
       purpose: "x".repeat(501),
     }).issues.some((issue) => issue.code === "max_length"),
   );
-  assert.equal(validateServicePayload(45, []).valid, false);
-  assert.equal(validateServicePayload(45, null).valid, false);
+  assert.equal(validatePinned(45, []).valid, false);
+  assert.equal(validatePinned(45, null).valid, false);
 });
 
 test("conditional fields use local row context and reject stale inactive data", () => {
-  const schema = getServiceSchema(2);
+  const schema = getServiceSchema(2, 6);
   const members = [
     {
       name_bn: "নমুনা শিশু",
@@ -245,7 +254,7 @@ test("conditional fields use local row context and reject stale inactive data", 
       is_minor: true,
     },
   ];
-  let result = validateForm(schema, { ...demoPayloads[2], members });
+  let result = validateForm(schema, { ...pinnedDemo(2), members });
   assert.ok(
     result.issues.some(
       (issue) =>
@@ -254,12 +263,12 @@ test("conditional fields use local row context and reject stale inactive data", 
     ),
   );
   result = validateForm(schema, {
-    ...demoPayloads[2],
+    ...pinnedDemo(2),
     members: [{ ...members[0], guardian_name_bn: "নমুনা অভিভাবক" }],
   });
   assert.equal(result.valid, true);
   result = validateForm(schema, {
-    ...demoPayloads[2],
+    ...pinnedDemo(2),
     members: [
       { ...members[0], is_minor: false, guardian_name_bn: "নমুনা অভিভাবক" },
     ],
@@ -273,22 +282,22 @@ test("conditional fields use local row context and reject stale inactive data", 
 });
 
 test("repeatable rows validate order, limits, nested private attachments and unknown properties", () => {
-  const schema = getServiceSchema(2);
+  const schema = getServiceSchema(2, 6);
   assert.ok(
-    validateForm(schema, { ...demoPayloads[2], members: [] }).issues.some(
+    validateForm(schema, { ...pinnedDemo(2), members: [] }).issues.some(
       (issue) => issue.code === "min_rows",
     ),
   );
   assert.ok(
     validateForm(schema, {
-      ...demoPayloads[2],
-      members: Array(31).fill((demoPayloads[2].members as unknown[])[0]),
+      ...pinnedDemo(2),
+      members: Array(31).fill((pinnedDemo(2).members as unknown[])[0]),
     }).issues.some((issue) => issue.code === "max_rows"),
   );
-  const base = clone((demoPayloads[2].members as Record<string, unknown>[])[0]);
+  const base = clone((pinnedDemo(2).members as Record<string, unknown>[])[0]);
   assert.ok(
     validateForm(schema, {
-      ...demoPayloads[2],
+      ...pinnedDemo(2),
       members: [{ ...base, secret: "bad" }],
     }).issues.some((issue) => issue.path === "members[0].secret"),
   );
@@ -302,14 +311,14 @@ test("repeatable rows validate order, limits, nested private attachments and unk
   };
   assert.equal(
     validateForm(schema, {
-      ...demoPayloads[2],
+      ...pinnedDemo(2),
       members: [{ ...base, attachments: [attachment] }],
     }).valid,
     true,
   );
   assert.ok(
     validateForm(schema, {
-      ...demoPayloads[2],
+      ...pinnedDemo(2),
       members: [
         {
           ...base,
@@ -341,11 +350,11 @@ test("attachment handles reject URLs, oversized/malformed metadata and extra cla
     },
   ];
   assert.equal(
-    validateServicePayload(42, { ...demoPayloads[42], attachments }).valid,
+    validatePinned(42, { ...pinnedDemo(42), attachments }).valid,
     true,
   );
-  const result = validateServicePayload(42, {
-    ...demoPayloads[42],
+  const result = validatePinned(42, {
+    ...pinnedDemo(42),
     attachments: [
       {
         ...attachments[0],
@@ -363,8 +372,8 @@ test("attachment handles reject URLs, oversized/malformed metadata and extra cla
     new Set(["attachment_reference", "attachment_type", "attachment_size"]),
   );
   assert.equal(
-    validateServicePayload(42, {
-      ...demoPayloads[42],
+    validatePinned(42, {
+      ...pinnedDemo(42),
       attachments: [
         {
           ...attachments[0],
@@ -375,8 +384,8 @@ test("attachment handles reject URLs, oversized/malformed metadata and extra cla
     true,
   );
   assert.ok(
-    validateServicePayload(42, {
-      ...demoPayloads[42],
+    validatePinned(42, {
+      ...pinnedDemo(42),
       attachments: [
         {
           ...attachments[0],
@@ -390,8 +399,8 @@ test("attachment handles reject URLs, oversized/malformed metadata and extra cla
 test("trade v1 keeps independent sections and conditional previous license linkage", () => {
   const schema = getServiceSchema(42, 1);
   assert.equal(schema.sections.length, 4);
-  const result = validateServicePayload(42, {
-    ...demoPayloads[42],
+  const result = validatePinned(42, {
+    ...pinnedDemo(42),
     has_previous_license: true,
   });
   assert.ok(
@@ -401,16 +410,16 @@ test("trade v1 keeps independent sections and conditional previous license linka
     ),
   );
   assert.equal(
-    validateServicePayload(42, {
-      ...demoPayloads[42],
+    validatePinned(42, {
+      ...pinnedDemo(42),
       has_previous_license: true,
       previous_license_number: "DEMO-2025-0001",
     }).valid,
     true,
   );
   assert.ok(
-    validateServicePayload(42, {
-      ...demoPayloads[42],
+    validatePinned(42, {
+      ...pinnedDemo(42),
       mobile: "+8801000000000",
     }).issues.some((issue) => issue.code === "format"),
   );

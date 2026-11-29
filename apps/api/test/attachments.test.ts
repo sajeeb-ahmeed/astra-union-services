@@ -165,24 +165,13 @@ async function newApplication(file: any) {
     "/applications",
     {
       citizenId,
-      serviceNo: 1,
+      // REFMATCH (28 Nov 2026): the reference forms carry no free document
+      // uploads; service 22's required guardian consent letter is the
+      // attachment field these tests exercise.
+      serviceNo: 22,
       payload: {
-        ...demoPayloads[1],
-        // W-002: the attached order's language must match the payload's.
-        delivery_language: "en",
-        supporting_documents: [
-          { description: "Synthetic document", file: handle(file) },
-        ],
-      },
-      // W-002: the AMOUNTS gate needs an order snapshot for service 1.
-      order: {
-        policyVersion: service1PolicyVersion,
-        preferences: {
-          addressBasis: "registered_profile",
-          certificateLanguage: "en",
-          deliveryMode: "office_collection",
-          urgency: "normal",
-        },
+        ...demoPayloads[22],
+        guardian_consent_letter: handle(file),
       },
     },
     sessions.staff,
@@ -256,7 +245,8 @@ before(async () => {
     );
     await db.query("INSERT INTO tenant_wallets(tenant_id) VALUES($1)", [id]);
     await db.query(
-      "INSERT INTO tenant_service_configuration(tenant_id,service_no) VALUES($1,1)",
+      // REFMATCH: service 22 carries the attachment field under test.
+      "INSERT INTO tenant_service_configuration(tenant_id,service_no) VALUES($1,1),($1,22)",
       [id],
     );
   }
@@ -315,7 +305,7 @@ before(async () => {
     else otherCitizen = id;
   }
   await db.query(
-    "INSERT INTO approval_authorizations(tenant_id,user_id,service_no,authority_note) VALUES($1,$2,1,'Synthetic security test authorization')",
+    "INSERT INTO approval_authorizations(tenant_id,user_id,service_no,authority_note) VALUES($1,$2,1,'Synthetic security test authorization'),($1,$2,22,'Synthetic security test authorization')",
     [tenantId, sessions.approver!.id],
   );
   await db.query(
@@ -756,7 +746,7 @@ test("ATT-05: pending handles save as drafts but block submit/resubmit/approval/
   const draft = await newApplication(file);
   await assertBlocked(
     await transition(draft.id, "submit"),
-    "supporting_documents[0].file",
+    "guardian_consent_letter",
   );
   const before = (
     await db.query(
@@ -776,7 +766,7 @@ test("ATT-05: pending handles save as drafts but block submit/resubmit/approval/
     ]);
     await assertBlocked(
       await transition(draft.id, action!, role!),
-      "supporting_documents[0].file",
+      "guardian_consent_letter",
     );
     assert.equal(
       (await db.query("SELECT state FROM applications WHERE id=$1", [draft.id]))
@@ -795,7 +785,7 @@ test("ATT-05: pending handles save as drafts but block submit/resubmit/approval/
       {},
       sessions.approver,
     ),
-    "supporting_documents[0].file",
+    "guardian_consent_letter",
   );
   assert.equal(
     (
@@ -816,20 +806,15 @@ test("ATT-05: pending handles save as drafts but block submit/resubmit/approval/
     before.events,
   );
   const changed = {
-    ...demoPayloads[1],
-    supporting_documents: [
-      {
-        description: "Synthetic document",
-        file: { ...handle(file), attachmentId: randomUUID() },
-      },
-    ],
+    ...demoPayloads[22],
+    guardian_consent_letter: { ...handle(file), attachmentId: randomUUID() },
   };
   assert.equal(
     (
       await request(
         "POST",
         "/applications",
-        { citizenId, serviceNo: 1, payload: changed },
+        { citizenId, serviceNo: 22, payload: changed },
         sessions.staff,
       )
     ).body.error.code,
@@ -954,7 +939,7 @@ test("ATT-06: final issuance transaction rechecks clean status after PDF generat
       "scan_state='QUARANTINED',scan_reason='PENDING_SCAN',scanned_at=NULL,scanned_sha256=NULL",
     );
     await blocker.query("COMMIT");
-    await assertBlocked(await pending, "supporting_documents[0].file");
+    await assertBlocked(await pending, "guardian_consent_letter");
     assert.equal(
       (
         await db.query(
