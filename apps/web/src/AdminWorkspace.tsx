@@ -886,7 +886,7 @@ export function OwnerOnboarding({ onSaved }: { onSaved: () => Promise<void> }) {
       .catch(() => setPlans([]));
   }, []);
   return (
-    <section className="panel">
+    <section className="panel owner-onboarding">
       <h3>{t("নতুন অফিস যুক্ত করুন / Onboard an office")}</h3>
       <p>
         {t(

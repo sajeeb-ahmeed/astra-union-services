@@ -5286,23 +5286,194 @@ export function WorkspaceApp({
                   {/* W-010: notification provider health — a log provider
                       sends nothing, so the card says so plainly. */}
                   <NotificationHealthCard />
-                  <OwnerOperations
-                    onOpen={(section, selector) => {
+                  {(() => {
+                    const openOwnerPanel = (section: string, selector: string) => {
                       // PORTAL-D: open the section that handles the queue,
                       // then bring its (lazily loaded) panel into view.
                       setOwnerSection(section);
                       let tries = 0;
+                      const align = (panel: HTMLElement, focusHeading: boolean) => {
+                        panel.scrollIntoView({ block: "start" });
+                        if (focusHeading) {
+                          panel.querySelector<HTMLElement>("h2, h3")?.setAttribute("tabindex", "-1");
+                          panel.querySelector<HTMLElement>("h2, h3")?.focus({ preventScroll: true });
+                        }
+                      };
                       const bring = () => {
                         const panel = document.querySelector<HTMLElement>(selector);
                         if (panel) {
-                          panel.scrollIntoView({ block: "start" });
-                          panel.querySelector<HTMLElement>("h2, h3")?.setAttribute("tabindex", "-1");
-                          panel.querySelector<HTMLElement>("h2, h3")?.focus({ preventScroll: true });
+                          align(panel, true);
+                          // Sibling lazy panels above the target may mount or expand right after
+                          // initial scrollIntoView; re-align until layout settles.
+                          let checks = 0;
+                          let lastTop = panel.getBoundingClientRect().top;
+                          const settle = () => {
+                            const current = document.querySelector<HTMLElement>(selector);
+                            if (!current || !current.isConnected) return;
+                            const box = current.getBoundingClientRect();
+                            if (
+                              Math.abs(box.top - lastTop) > 2 ||
+                              box.top > window.innerHeight - 40 ||
+                              box.bottom < 0
+                            ) {
+                              align(current, false);
+                              lastTop = current.getBoundingClientRect().top;
+                            }
+                            if (++checks < 10) window.setTimeout(settle, 80);
+                          };
+                          window.setTimeout(settle, 80);
                         } else if (++tries < 40) window.setTimeout(bring, 50);
                       };
                       window.setTimeout(bring, 0);
-                    }}
-                  />
+                    };
+                    const quickActions: {
+                      id: string;
+                      section: string;
+                      selector: string;
+                      area: { bn: string; en: string };
+                      title: { bn: string; en: string };
+                      hint: { bn: string; en: string };
+                    }[] = [
+                      {
+                        id: "onboard",
+                        section: "offices",
+                        selector: ".owner-onboarding",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "নতুন অফিস যুক্ত করুন", en: "Onboard an office" },
+                        hint: { bn: "নতুন ইউনিয়ন অফিস ও প্রশাসক তৈরি", en: "Create a new office and admin" },
+                      },
+                      {
+                        id: "inclusion",
+                        section: "offices",
+                        selector: ".owner-inclusion",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "অফিস অন্তর্ভুক্তির অনুরোধ", en: "Inclusion requests" },
+                        hint: { bn: "নতুন ইউনিয়নের অনুরোধ পর্যালোচনা", en: "Review new union requests" },
+                      },
+                      {
+                        id: "recharges",
+                        section: "offices",
+                        selector: ".owner-recharges",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "রিচার্জের অনুরোধ", en: "Recharge requests" },
+                        hint: { bn: "অফিসের রিচার্জ যাচাই ও অনুমোদন", en: "Verify and approve office recharges" },
+                      },
+                      {
+                        id: "office-detail",
+                        section: "offices",
+                        selector: ".owner-office-detail",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "অফিস বিস্তারিত", en: "Office detail" },
+                        hint: { bn: "নির্বাচিত অফিসের তথ্য ও অবস্থা", en: "Inspect a single office record" },
+                      },
+                      {
+                        id: "office-users",
+                        section: "offices",
+                        selector: ".owner-office-users",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "অফিস ব্যবহারকারী", en: "Office users" },
+                        hint: { bn: "স্টাফ, রিভিউয়ার ও অনুমোদনকারী ব্যবস্থাপনা", en: "Manage staff, reviewers and approvers" },
+                      },
+                      {
+                        id: "backup",
+                        section: "offices",
+                        selector: ".owner-backup",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "ইউনিয়নভিত্তিক ব্যাকআপ", en: "Union-wise backup" },
+                        hint: { bn: "একটি অফিসের তথ্য রপ্তানি বা আমদানি", en: "Export or import one office's records" },
+                      },
+                      {
+                        id: "point-prices",
+                        section: "pricing",
+                        selector: ".owner-point-prices",
+                        area: { bn: "মূল্য নির্ধারণ", en: "Pricing" },
+                        title: { bn: "সেবাভিত্তিক পয়েন্ট মূল্য", en: "Service point prices" },
+                        hint: { bn: "৪৭টি সেবার ক্রেডিট মূল্য প্রকাশ", en: "Publish per-service credit prices" },
+                      },
+                      {
+                        id: "branding",
+                        section: "settings",
+                        selector: ".owner-branding",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "প্ল্যাটফর্ম ব্র্যান্ডিং", en: "Platform branding" },
+                        hint: { bn: "হোমপেজের লোগো ও ব্যানার ছবি", en: "Portal logo and banner images" },
+                      },
+                      {
+                        id: "support-contact",
+                        section: "settings",
+                        selector: ".owner-support-contact",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "সহায়তা যোগাযোগ", en: "Support contact" },
+                        hint: { bn: "সর্বজনীন হেল্পলাইন ও ইমেইল", en: "Public helpline and support email" },
+                      },
+                      {
+                        id: "witness-types",
+                        section: "settings",
+                        selector: ".owner-witness-types",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "সাক্ষীর প্রত্যয়নের ধরন", en: "Witness certificate types" },
+                        hint: { bn: "ধর্ম ও প্রত্যয়নের ধরন পরিচালনা", en: "Manage witness statement options" },
+                      },
+                      {
+                        id: "gateway-status",
+                        section: "settings",
+                        selector: ".owner-gateway-status",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "পেমেন্ট গেটওয়ে অবস্থা", en: "Payment gateway status" },
+                        hint: { bn: "গেটওয়ে সংযোগ ও সক্রিয়তা দেখুন", en: "Inspect payment gateway availability" },
+                      },
+                      {
+                        id: "public-purge",
+                        section: "settings",
+                        selector: ".owner-public-data-purge",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "পাবলিক ডাটা পরিষ্কার", en: "Public data purge" },
+                        hint: { bn: "পুরনো অনুরোধ ও প্রতিক্রিয়া মুছুন", en: "Clean up old public submissions" },
+                      },
+                    ];
+                    return (
+                      <>
+                        <OwnerOperations onOpen={openOwnerPanel} />
+                        <section
+                          className="panel owner-quick-actions"
+                          aria-labelledby="owner-quick-actions-title"
+                        >
+                          <div className="owner-quick-head">
+                            <h3 id="owner-quick-actions-title">
+                              {choose({
+                                bn: "দ্রুত নিয়ন্ত্রণ ও পরিচালনা",
+                                en: "Quick actions & controls",
+                              })}
+                            </h3>
+                            <p className="hint">
+                              {choose({
+                                bn: "অফিস, মূল্য নির্ধারণ ও সেটিংসের ভেতরের প্যানেলগুলো এখান থেকে সরাসরি খুলুন।",
+                                en: "Jump directly to controls inside Offices, Pricing and Settings.",
+                              })}
+                            </p>
+                          </div>
+                          <div className="owner-quick-grid">
+                            {quickActions.map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                className="owner-quick-card"
+                                data-testid={`owner-quick-${item.id}`}
+                                onClick={() => openOwnerPanel(item.section, item.selector)}
+                              >
+                                <span className="owner-quick-area">{choose(item.area)}</span>
+                                <strong className="owner-quick-title">{choose(item.title)}</strong>
+                                <span className="owner-quick-hint">{choose(item.hint)}</span>
+                                <span className="owner-quick-cta">
+                                  {choose({ bn: "খুলুন →", en: "Open →" })}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </section>
+                      </>
+                    );
+                  })()}
                   {/* W-012: global citizens / applications / certificates
                       totals, by state and by office. */}
                   <OwnerStatistics tenants={tenants} />

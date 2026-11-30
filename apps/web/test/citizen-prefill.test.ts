@@ -220,3 +220,38 @@ test("citizenFormDefaults: licence geography prefill carries the ward code", () 
     wardCode: "uni-3283-w01",
   });
 });
+
+test("citizenFormDefaults: G-P2 village, post office and post code prefill services 36, 41 and 42", () => {
+  const citizen = {
+    nameBn: "মোঃ সাজিব",
+    nameEn: "Mohamed Sajib",
+    villageBn: "বেলাব পূর্বপাড়া",
+    villageEn: "Belabo Purbapara",
+    postOffice: "বেলাব",
+    postCode: "1640",
+  };
+  const s36 = citizenFormDefaults(getServiceSchema(36), citizen);
+  assert.equal(s36.business_village, "বেলাব পূর্বপাড়া");
+  assert.equal(s36.post_office_id, "বেলাব");
+  assert.equal(s36.business_post_code, "1640");
+
+  const s41 = citizenFormDefaults(getServiceSchema(41), citizen);
+  assert.equal(s41.business_village, "বেলাব পূর্বপাড়া");
+  assert.equal(s41.post_office_id, "বেলাব");
+  assert.equal(s41.business_post_code, "1640");
+
+  const s42 = citizenFormDefaults(getServiceSchema(42), citizen);
+  assert.equal(s42.business_village_bn, "বেলাব পূর্বপাড়া");
+  assert.equal(s42.business_village_en, "Belabo Purbapara");
+  assert.equal(s42.post_office_id, "বেলাব");
+
+  // Falls back to villageEn when only English village is recorded.
+  const enOnly = citizenFormDefaults(getServiceSchema(36), { villageEn: "Belabo" });
+  assert.equal(enOnly.business_village, "Belabo");
+
+  // Empty profile leaves G-P2 fields unset.
+  const empty = citizenFormDefaults(getServiceSchema(42), { nameBn: "মোঃ সাজিব" });
+  assert.ok(!("business_village_bn" in empty));
+  assert.ok(!("business_village_en" in empty));
+  assert.ok(!("post_office_id" in empty));
+});

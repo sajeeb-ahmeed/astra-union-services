@@ -57,6 +57,13 @@ export const CITIZEN_FIELD_SOURCES: Record<string, string> = {
   // REFMATCH (28 Nov 2026): the reference licence tabs ask the
   // proprietor's (the applicant's) mobile on services 36/41/42.
   business_mobile: "contactMobile",
+  // G-P2: optional village, post office and post code from My Profile Section 3
+  // prefill the licence address fields on services 36, 41 and 42 (editable).
+  business_village: "villageBn",
+  business_village_bn: "villageBn",
+  business_village_en: "villageEn",
+  post_office_id: "postOffice",
+  business_post_code: "postCode",
 };
 
 /**
@@ -267,7 +274,10 @@ export function citizenFormDefaults(
       }
       const source = sources[field.id];
       if (!source || !["text", "textarea", "date"].includes(field.type)) continue;
-      const value = citizen[source];
+      const value =
+        field.id === "business_village"
+          ? citizen.villageBn?.trim() || citizen.villageEn?.trim()
+          : citizen[source];
       if (typeof value === "string" && value.trim()) defaults[field.id] = value.trim();
     }
   return defaults;

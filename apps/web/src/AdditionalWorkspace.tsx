@@ -105,6 +105,10 @@ export function AdditionalWorkspace({
     dateOfBirth: "",
     permanentAddressBn: "",
     permanentAddressEn: "",
+    villageBn: "",
+    villageEn: "",
+    postOffice: "",
+    postCode: "",
   });
   // Citizen dashboard + profile (2026-11-26): the citizen profile page is
   // ONE form over two existing endpoints. `details` is the typed draft for
@@ -401,6 +405,10 @@ export function AdditionalWorkspace({
                                     profile.permanentAddressEn.trim(),
                                 }
                               : {}),
+                            villageBn: profile.villageBn?.trim() || null,
+                            villageEn: profile.villageEn?.trim() || null,
+                            postOffice: profile.postOffice?.trim() || null,
+                            postCode: profile.postCode?.trim() || null,
                             ...(profile.geography?.divisionCode
                               ? {
                                   geography: geographyPayload(
@@ -714,6 +722,38 @@ export function AdditionalWorkspace({
                         onChange={(v) => setProfile({ ...profile, address: v })}
                         maxLength={1000}
                         error={profileErrors.address}
+                      />
+                      <Field
+                        label={t("গ্রাম (বাংলা) / Village (Bangla)")}
+                        name="profile-village-bn"
+                        value={profile.villageBn ?? ""}
+                        onChange={(v) => setProfile({ ...profile, villageBn: v })}
+                        maxLength={150}
+                        error={profileErrors.villageBn}
+                      />
+                      <Field
+                        label={t("গ্রাম (ইংরেজি) / Village (English)")}
+                        name="profile-village-en"
+                        value={profile.villageEn ?? ""}
+                        onChange={(v) => setProfile({ ...profile, villageEn: v })}
+                        maxLength={150}
+                        error={profileErrors.villageEn}
+                      />
+                      <Field
+                        label={t("ডাকঘর / Post office")}
+                        name="profile-post-office"
+                        value={profile.postOffice ?? ""}
+                        onChange={(v) => setProfile({ ...profile, postOffice: v })}
+                        maxLength={80}
+                        error={profileErrors.postOffice}
+                      />
+                      <Field
+                        label={t("পোস্ট কোড / Post code")}
+                        name="profile-post-code"
+                        value={profile.postCode ?? ""}
+                        onChange={(v) => setProfile({ ...profile, postCode: v })}
+                        maxLength={20}
+                        error={profileErrors.postCode}
                       />
                     </div>
                     <fieldset className="profile-geography">

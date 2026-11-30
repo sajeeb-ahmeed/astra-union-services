@@ -107,13 +107,17 @@ export const protectedToolsRouter = express.Router();
 // profile page can actually complete them. Before this, the page edited only
 // platform_users while completeness read citizens, so saving there never
 // moved the meter and the apply pre-step asked for the same data again.
-const citizenProfileColumns="full_name_bn,full_name_en,date_of_birth,address_bn,address_en";
+const citizenProfileColumns="full_name_bn,full_name_en,date_of_birth,address_bn,address_en,village_bn,village_en,post_office,post_code";
 const citizenCoreFields=(citizen:any)=>citizen?{
   citizenNameBn:citizen.full_name_bn??null,
   citizenNameEn:citizen.full_name_en??null,
   dateOfBirth:typeof citizen.date_of_birth==="string"?citizen.date_of_birth:citizen.date_of_birth?.toISOString().slice(0,10)??null,
   permanentAddressBn:citizen.address_bn??null,
   permanentAddressEn:citizen.address_en??null,
+  villageBn:citizen.village_bn??null,
+  villageEn:citizen.village_en??null,
+  postOffice:citizen.post_office??null,
+  postCode:citizen.post_code??null,
 }:{};
 // R10LIVE-WSB (profile two-stores): the citizens table carries no UNIQUE on
 // user_id, so one account can hold two rows (live: an empty short-signup row
@@ -145,12 +149,12 @@ protectedToolsRouter.get("/profile",wrap(async(req,res)=>{
 const profileDateOfBirth=z.string().regex(/^\d{4}-\d{2}-\d{2}$/,"জন্ম তারিখ দিন। / Enter a date of birth.").refine((v)=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v&&v<=new Date().toISOString().slice(0,10)&&v>="1900-01-01","জন্ম তারিখ আজকের বা তার আগের হতে হবে। / Date of birth must be today or earlier.");
 protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
   const a=identity(req);
-  const d=z.object({displayName:text(120,2),nameBn:text(120,0).optional(),phone:z.string().regex(/^(?:01\d{9})?$/).optional(),address:text(1000,0).optional(),geography:geographyInput.optional(),presentAddress:presentAddressInput.optional(),citizenNameEn:z.string().trim().min(2).max(120).optional(),dateOfBirth:profileDateOfBirth.optional(),permanentAddressBn:z.string().trim().min(4).max(500).optional(),permanentAddressEn:z.string().trim().min(4).max(500).optional()}).strict().parse(req.body);
+  const d=z.object({displayName:text(120,2),nameBn:text(120,0).optional(),phone:z.string().regex(/^(?:01\d{9})?$/).optional(),address:text(1000,0).optional(),geography:geographyInput.optional(),presentAddress:presentAddressInput.optional(),citizenNameEn:z.string().trim().min(2).max(120).optional(),dateOfBirth:profileDateOfBirth.optional(),permanentAddressBn:z.string().trim().min(4).max(500).optional(),permanentAddressEn:z.string().trim().min(4).max(500).optional(),villageBn:z.string().trim().max(150).nullable().optional(),villageEn:z.string().trim().max(150).nullable().optional(),postOffice:z.string().trim().max(80).nullable().optional(),postCode:z.string().trim().max(20).nullable().optional()}).strict().parse(req.body);
   if((d.geography||d.presentAddress) && (!a.tenantId || a.role!=="citizen")) fail(403,"GEOGRAPHY_PROFILE_UNAVAILABLE","Only citizen profiles can update an address hierarchy.");
   // QAFIX-01: the citizen-only core fields belong to the citizen record.
   // (nameBn is shared: every role keeps it on the account row; for a
   // citizen it is additionally synced to the citizen record below.)
-  const touchesCitizenOnly = d.citizenNameEn!==undefined || d.dateOfBirth!==undefined || d.permanentAddressBn!==undefined || d.permanentAddressEn!==undefined;
+  const touchesCitizenOnly = d.citizenNameEn!==undefined || d.dateOfBirth!==undefined || d.permanentAddressBn!==undefined || d.permanentAddressEn!==undefined || d.villageBn!==undefined || d.villageEn!==undefined || d.postOffice!==undefined || d.postCode!==undefined;
   if(touchesCitizenOnly && (!a.tenantId || a.role!=="citizen")) fail(403,"CITIZEN_PROFILE_UNAVAILABLE","Only citizen profiles carry citizen record fields.");
   const touchesCitizenCore = a.role==="citizen" && (touchesCitizenOnly || d.nameBn!==undefined);
   const save=async(db:Pick<typeof pool,'query'>)=>{
@@ -171,6 +175,7 @@ protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
       // see exactly what the profile page shows.
       const sets:string[]=[]; const values:unknown[]=[];
       const put=(column:string,value:unknown)=>{ if(value===undefined)return; values.push(value); sets.push(`${column}=$${values.length+2}`); };
+      const nullable=(value:string|null|undefined)=>value===undefined?undefined:(value?.trim()||null);
       // An empty account nameBn means "not provided" here, never "erase the
       // citizen record's Bangla name" — the account row keeps its own
       // empty-string semantics, the citizen record only takes real values.
@@ -179,6 +184,10 @@ protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
       put("date_of_birth",d.dateOfBirth);
       put("address_bn",d.permanentAddressBn);
       put("address_en",d.permanentAddressEn);
+      put("village_bn",nullable(d.villageBn));
+      put("village_en",nullable(d.villageEn));
+      put("post_office",nullable(d.postOffice));
+      put("post_code",nullable(d.postCode));
       if(sets.length) {
         const updated=await db.query(`UPDATE citizens SET ${sets.join(",")} WHERE tenant_id=$1 AND user_id=$2`,[a.tenantId,a.userId,...values]);
         if(!updated.rowCount)fail(404,"PROFILE_NOT_FOUND","Citizen profile not found.");

@@ -113,6 +113,37 @@ test("PORTAL-D consoles: admin tabs in setup order; owner menu complete and queu
       true,
       "focus moves to the opened panel",
     );
+
+    // Quick-action cards on Overview stay visible and deep-link to buried Offices/Settings panels.
+    await owner.locator('a[href="#owner-overview"]').first().click();
+    const quickBackup = owner.getByTestId("owner-quick-backup");
+    await quickBackup.waitFor();
+    await quickBackup.click();
+    await owner.locator(".owner-backup").waitFor();
+    await owner.waitForFunction(() => {
+      const el = document.querySelector(".owner-backup");
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      return r.top < innerHeight && r.bottom > 0;
+    });
+    assert.equal(
+      await owner.evaluate(() => !!document.activeElement?.closest(".owner-backup")),
+      true,
+      "focus moves to the buried Union-wise backup panel",
+    );
+
+    await owner.locator('a[href="#owner-overview"]').first().click();
+    const quickGateway = owner.getByTestId("owner-quick-gateway-status");
+    await quickGateway.waitFor();
+    await quickGateway.click();
+    await owner.locator(".owner-gateway-status").waitFor();
+    await owner.waitForFunction(() => !!document.activeElement?.closest(".owner-gateway-status"));
+    assert.equal(
+      await owner.evaluate(() => !!document.activeElement?.closest(".owner-gateway-status")),
+      true,
+      "focus moves to the buried Gateway status panel inside Settings",
+    );
+
     await owner.close();
     assert.deepEqual(errors, []);
   } finally {
