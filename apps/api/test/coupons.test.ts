@@ -59,7 +59,7 @@ async function apply(couponCode?: string) {
     {
       citizenId,
       serviceNo: 45,
-      payload: { ...getDemoPayload(45), delivery_language: "bn" },
+      payload: { ...getDemoPayload(45), language_bn: true, language_en: false },
       order: { policyVersion: 1, preferences, ...(couponCode ? { couponCode } : {}) },
     },
     s.admin,

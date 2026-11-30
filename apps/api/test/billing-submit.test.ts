@@ -179,7 +179,7 @@ async function draftApplication(office: Office, serviceNo = SERVICE) {
     {
       citizenId: office.citizenId,
       serviceNo,
-      payload: { ...getDemoPayload(serviceNo), delivery_language: "bn" },
+      payload: { ...getDemoPayload(serviceNo), language_bn: true, language_en: false },
     },
     office.staff,
   );
@@ -347,7 +347,7 @@ test("Phase 3B: a correction and resubmit of the same application never re-charg
   const edited = await req(
     "PATCH",
     `/applications/${id}`,
-    { payload: { ...getDemoPayload(SERVICE), delivery_language: "bn", residence_since: "2019-06-01" } },
+    { payload: { ...getDemoPayload(SERVICE), language_bn: true, language_en: false } },
     officeP.citizen,
   );
   assert.equal(edited.status, 200, JSON.stringify(edited.body));
@@ -383,7 +383,7 @@ test("Phase 3B: a subscribed office pays 0 and consumes one allowance per applic
   const edited = await req(
     "PATCH",
     `/applications/${first}`,
-    { payload: { ...getDemoPayload(SERVICE), delivery_language: "bn", residence_since: "2019-06-01" } },
+    { payload: { ...getDemoPayload(SERVICE), language_bn: true, language_en: false } },
     officeS.citizen,
   );
   assert.equal(edited.status, 200, JSON.stringify(edited.body));

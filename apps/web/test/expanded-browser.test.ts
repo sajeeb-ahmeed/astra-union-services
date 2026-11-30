@@ -559,45 +559,11 @@ test(
       await context.addInitScript(() => { if (!localStorage.getItem("astra.language")) localStorage.setItem("astra.language", "en"); });
       await context.addInitScript(() => { if (!localStorage.getItem("astra.language")) localStorage.setItem("astra.language", "en"); });
     try {
-      // Phase 3E (§3.6): registration only offers offices that serve the selected
-      // union — onboard a mapped office for this test's union first.
-      const union = JSON.parse(fs.readFileSync("data/geo/unions.json", "utf8")).find((row: any) => row.upazilaCode === "upa-001");
-      const officeName = `Signup Union Office ${unique}`;
-      {
-        const setup = await browser.newContext();
-        const login = await setup.request.post(`${origin}/api/v1/auth/login`, {
-          data: { email: "owner@astra.demo.test", password: "Demo-Phase1!" },
-        });
-        const created = await setup.request.post(`${origin}/api/v1/owner/tenants`, {
-          headers: { "X-CSRF-Token": (await login.json()).csrfToken },
-          data: {
-            slug: `signup-union-${unique}`,
-            nameBn: "নিবন্ধন ইউনিয়ন অফিস",
-            nameEn: officeName,
-            officeType: "UNION",
-            geography: { divisionCode: "div-01", districtCode: "dis-01", upazilaCode: "upa-001", unionCode: union.code },
-            adminEmail: `admin@signup-union-${unique}.test`,
-            adminName: "Signup Union Admin",
-            adminPassword: "Signup-Union-Ad1!",
-          },
-        });
-        assert.equal(created.status(), 201, await created.text());
-        await setup.close();
-      }
-      // REG-UX Phase 1: one-screen signup. With no configured default office and
-      // several listed, the "Change" picker opens by itself; choosing the office
-      // closes it and the three-field form remains.
+      // Home-office model (30 Nov 2026): registration asks for no office —
+      // the citizen is hosted at the configured default office (alpha, a
+      // legacy office with no declared geography) and applies there.
       await page.goto(`${origin}/register`);
-      for (const [level, code] of [["division", "div-01"], ["district", "dis-01"], ["upazila", "upa-001"], ["union", union.code]]) {
-        await page.locator(`#signup-geo-${level} option[value="${code}"]`).waitFor({ state: "attached" });
-        await page.locator(`#signup-geo-${level}`).selectOption(code);
-      }
-      const officeOption = page.locator("#signup-office option").filter({ hasText: officeName });
-      await officeOption.waitFor({ state: "attached" });
-      const officeId = await officeOption.getAttribute("value");
-      assert.ok(officeId);
-      await page.locator("#signup-office").selectOption(officeId);
-      await page.locator(".du-signup-office-name").getByText(officeName).waitFor();
+      assert.equal(await page.locator("#signup-office").count(), 0, "no office picker at registration");
       await page.locator("#signup-name").fill("Browser Citizen");
       await page.locator("#signup-mobile").fill(`015${String(unique).slice(-8)}`);
       await page.locator("#signup-password").fill(password);
@@ -610,15 +576,14 @@ test(
         .locator("button.svc-card", { hasText: "Holding tax" })
         .click();
       // The first application asks, inline, for only what signup deferred:
-      // the Bangla name, date of birth, permanent address and the ward.
+      // the Bangla name, date of birth and permanent address. (The legacy
+      // host office declares no geography, so no ward is asked here.)
       await page.locator(".du-profile-completion").waitFor();
       assert.equal(await page.locator("#pc-nameEn").count(), 0, "the English name from signup is not asked again");
       await page.locator("#pc-nameBn").fill("নমুনা নাগরিক");
       await page.locator("#pc-dateOfBirth").fill("1990-01-01");
       await page.locator("#pc-addressBn").fill("নমুনা গ্রাম");
       await page.locator("#pc-addressEn").fill("Synthetic Village");
-      await page.locator(`#pc-geo-ward option[value="${union.code}-w01"]`).waitFor({ state: "attached" });
-      await page.locator("#pc-geo-ward").selectOption(`${union.code}-w01`);
       await page.screenshot({ path: "execution/screenshots/reg-ux-profile-completion-mobile.png", fullPage: true });
       await page.getByRole("button", { name: "Save and continue to the form", exact: true }).click();
       await page.locator(".du-profile-completion").waitFor({ state: "detached" });
@@ -676,7 +641,7 @@ test(
 );
 
 test(
-  "expanded browser: trade renewal links a real issued source without charging, and public application tracking remains minimal",
+  "expanded browser: licence renewal links a real issued source without charging, and public application tracking remains minimal",
   { timeout: 90000 },
   async () => {
     const browser = await browserInstance(),
@@ -699,17 +664,19 @@ test(
       const citizens = Array.isArray(citizenList.data)
         ? citizenList.data
         : citizenList.data.items;
-      // W-002: service 42 is a money service — issuance needs an order
-      // snapshot, which needs a published fee policy, and the seed
-      // configures none. This test runs on beta (no other browser test
-      // uses it) so its synthetic zero-fee policy cannot disturb alpha:
-      // the order-browser suite asserts alpha/42 has NO policy, and
-      // policies are append-only with no delete. Publish the explicitly
+      // W-002: service 36's issuance can carry an order snapshot, which
+      // needs a published fee policy, and the seed configures none. This
+      // test runs on beta (no other browser test uses it) so its
+      // synthetic zero-fee policy cannot disturb alpha: the
+      // order-browser suite asserts alpha/42 has NO policy, and policies
+      // are append-only with no delete. Publish the explicitly
       // identified synthetic policy when none is configured, then read
       // the current policy — exactly as the API suite's FOR-02 does — and
       // supply matching order preferences when one exists, instead of
       // assuming none does (that assumption 409s with ORDER_REQUIRED).
-      let options = await request(staff, "/services/42/order-options");
+      // SAME-TO-SAME (30 Nov 2026): this ran on service 42, which cannot
+      // be created while its PENDING-OPTIONS select awaits options.
+      let options = await request(staff, "/services/36/order-options");
       if (!options.data.configured) {
         const adminApi = await browser.newContext();
         try {
@@ -727,19 +694,19 @@ test(
             adminApi.request,
             origin,
             (await adminLogin.json()).csrfToken,
-            42,
+            36,
           );
         } finally {
           await adminApi.close();
         }
-        options = await request(staff, "/services/42/order-options");
+        options = await request(staff, "/services/36/order-options");
       }
       assert.equal(options.status, 200, JSON.stringify(options.data));
-      let payload: Record<string, unknown> = demoPayloads[42];
+      let payload: Record<string, unknown> = demoPayloads[36];
       let order: Record<string, unknown> | undefined;
       if (options.data.configured) {
         const policy = options.data.policy;
-        payload = { ...payload, delivery_language: "en" };
+        payload = { ...payload, language_bn: false, language_en: true };
         order = {
           policyVersion: policy.version,
           preferences: {
@@ -754,7 +721,7 @@ test(
       }
       const created = await request(staff, "/applications", "POST", {
         citizenId: citizens[0].id,
-        serviceNo: 42,
+        serviceNo: 36,
         payload,
         ...(order ? { order } : {}),
       });
@@ -817,7 +784,7 @@ test(
         .getByRole("button", { name: "Find record", exact: true })
         .click();
       const renewalButton = staff.getByRole("button", {
-        name: "Start trade license renewal",
+        name: "Start renewal application",
         exact: true,
       });
       await renewalButton.waitFor();
@@ -852,7 +819,7 @@ test(
       );
       await staff
         .getByRole("button", {
-          name: "Start trade license renewal",
+          name: "Start renewal application",
           exact: true,
         })
         .click();
@@ -917,7 +884,7 @@ test(
         fullPage: true,
       });
       await staff.screenshot({
-        path: "execution/screenshots/expanded-trade-renewal.png",
+        path: "execution/screenshots/expanded-licence-renewal.png",
         fullPage: true,
       });
     } finally {

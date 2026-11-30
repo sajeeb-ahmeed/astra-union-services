@@ -22,7 +22,7 @@ async function browserInstance(): Promise<Browser> {
 }
 
 test(
-  "geography form browser: NOC v3 cascades to union only for a union address and clears a stale union",
+  "geography form browser: NOC cascades to ward for a union address and clears a stale union",
   { timeout: 90000 },
   async () => {
     const browser = await browserInstance();
@@ -58,12 +58,15 @@ test(
         .click();
       const form = page.getByTestId("service-application-form");
       await form.waitFor();
-      // REFMATCH (28 Nov 2026): the reference NOC form's business-address
-      // tab always cascades division → district → upazila → union (no
-      // address-type switch); a changed upazila clears the stale union.
+      // SAME-TO-SAME (30 Nov 2026): the NOC form is stepped — the
+      // business-address tab is the third tab.
+      await form.locator(".step-tabs button").nth(2).click();
+      // SAME-TO-SAME (30 Nov 2026): the reference NOC form's business-address
+      // tab cascades division → district → upazila → union → ward (Prottoyon
+      // shows ওয়ার্ড নং); a changed upazila clears the stale union and ward.
       const selects = form.locator(".geography-picker select");
       await selects.first().waitFor();
-      assert.equal(await selects.count(), 4);
+      assert.equal(await selects.count(), 5);
       const pick = async (index: number, label: RegExp) => {
         const option = selects.nth(index).locator("option", { hasText: label }).first();
         await option.waitFor({ state: "attached" });
@@ -74,6 +77,8 @@ test(
       await pick(2, /Debidwar/);
       await pick(3, /Subil/);
       assert.equal(await selects.nth(3).inputValue(), "uni-0001");
+      await pick(4, /1/);
+      assert.equal(await selects.nth(4).inputValue(), "uni-0001-w01");
       // Another upazila: the union chosen under the old one is dropped.
       const otherUpazila = await selects
         .nth(2)
@@ -82,6 +87,7 @@ test(
         .getAttribute("value");
       await selects.nth(2).selectOption(otherUpazila!);
       assert.equal(await selects.nth(3).inputValue(), "");
+      assert.equal(await selects.nth(4).inputValue(), "");
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

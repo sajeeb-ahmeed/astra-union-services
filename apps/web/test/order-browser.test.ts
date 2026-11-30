@@ -130,11 +130,12 @@ test("order browser: explicit office fees, citizen-first quote acceptance, bilin
     // FULL-UIUX-01 (UX M14): a signed-in citizen applying for themselves
     // skips the citizen step — the flow opens on the application form.
     await fillApplicationForm(citizen, demoPayloads[45]);
-    // REFMATCH: the reference form's own field (no purpose is asked).
-    await citizen.locator('[data-field-path="residence_since"]').fill("2019-06-01");
+    // SAME-TO-SAME (30 Nov 2026): the reference form asks no residence
+    // date; the language boxes are its own fields.
+    await citizen.locator('[data-field-path="language_en"]').uncheck();
     // Form values survive an interface-language switch before the fees step is reached.
     await language(citizen, "বাংলা");
-    assert.equal(await citizen.locator('[data-field-path="residence_since"]').inputValue(), "2019-06-01");
+    assert.equal(await citizen.locator('[data-field-path="language_en"]').isChecked(), false);
     await language(citizen, "English");
     await citizen.getByRole("button", { name: "Next: fees and delivery", exact: true }).click();
     await citizen.locator("#order-language").waitFor();

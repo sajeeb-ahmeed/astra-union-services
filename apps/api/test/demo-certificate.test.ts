@@ -52,7 +52,7 @@ const residentInput: PdfInput = {
     address_en: "Address",
   },
   payload: {
-    delivery_language: "en",
+    language_bn: false, language_en: true,
     residence_since: "2020-01-01",
     purpose_en: "Test",
     purpose_bn: "টেস্ট",

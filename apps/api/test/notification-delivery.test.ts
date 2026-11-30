@@ -98,7 +98,7 @@ async function submitAndReject(citizenKey: string) {
     {
       citizenId: citizens[citizenKey],
       serviceNo: SERVICE,
-      payload: { ...getDemoPayload(SERVICE), delivery_language: "bn" },
+      payload: { ...getDemoPayload(SERVICE), language_bn: true, language_en: false },
     },
     sessions.staff,
   );

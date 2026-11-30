@@ -25,6 +25,16 @@ type Props = {
   citizenId?: string;
   contextKey?: string;
 };
+/**
+ * SAME-TO-SAME (30 Nov 2026): branch-driven labels — the first variant
+ * whose predicate matches the current scope wins (e.g. the verification
+ * number is জাতীয় পরিচয়পত্র নং under the NID branch).
+ */
+const resolveLabel = (field: FieldDefinition, scope: Record<string, any>) => {
+  for (const variant of field.labelVariants ?? [])
+    if (evaluatePredicate(variant.when, scope)) return variant.label;
+  return field.label;
+};
 const tokens = (path: string) => path.match(/[^.[\]]+/g) ?? [];
 const atPath = (value: any, path: readonly string[]) =>
   path.reduce((current, key) => current?.[key], value);
@@ -55,10 +65,14 @@ export function DynamicForm({
   const context = `${contextKey}:${schema.serviceNo}:${schema.version}:${citizenId ?? ""}`;
   const currentContext = useRef(context);
   const lifetime = useRef(0);
+  // SAME-TO-SAME: stepped forms (services 36/42/46) show one tab at a
+  // time with পরবর্তী/আগের navigation, like the reference.
+  const [stepIndex, setStepIndex] = useState(0);
   useEffect(() => {
     lifetime.current += 1;
     setUploadErrors({});
     setUploads({});
+    setStepIndex(0);
     return () => {
       lifetime.current += 1;
     };
@@ -157,7 +171,19 @@ export function DynamicForm({
             field.constraints?.required ||
             (field.requiredWhen && evaluatePredicate(field.requiredWhen, scope))
           ) &&
-          (field.type !== "checkbox" || !!field.constraints?.mustBeTrue);
+          (field.type !== "checkbox" ||
+            !!field.constraints?.mustBeTrue ||
+            !!field.constraints?.anyOfTrue?.length);
+        // SAME-TO-SAME: a read-only field (prefilled from the citizen
+        // record on the reference) locks once it holds a value; an empty
+        // one stays editable so nobody is trapped by a missing profile
+        // datum.
+        const fieldDisabled =
+          disabled ||
+          (!!field.readOnly &&
+            scope[field.id] !== undefined &&
+            scope[field.id] !== null &&
+            scope[field.id] !== "");
         // FORM-UX: pattern-constrained text fields get the keyboard and the
         // example their format needs (mobile keypad for 01… numbers, email
         // keyboard for addresses) instead of a plain text box.
@@ -201,7 +227,7 @@ export function DynamicForm({
         const shared = {
           id,
           "data-field-path": key,
-          disabled,
+          disabled: fieldDisabled,
           "aria-required": required || undefined,
           "aria-invalid": !!error,
           "aria-describedby": error ? `${id}-error` : undefined,
@@ -293,8 +319,7 @@ export function DynamicForm({
                   ])
                 }
               >
-                {t("+ Add ")}
-                {choose(field.label)}
+                {t("আরও যোগ করুন / Add more")}
               </button>
               {tx(
                 error && (
@@ -327,7 +352,7 @@ export function DynamicForm({
             >
               <GeographyFields
                 prefix={id}
-                legend={`${choose(field.label)}${required ? " *" : ""}`}
+                legend={`${choose(resolveLabel(field, scope))}${required ? " *" : ""}`}
                 through={through}
                 required={required}
                 disabled={disabled}
@@ -365,7 +390,7 @@ export function DynamicForm({
           return (
             <div className="field" data-field-type="attachment" key={key}>
               <label htmlFor={id}>
-                {choose(field.label)}
+                {choose(resolveLabel(field, scope))}
                 {required ? " *" : ""}
               </label>
               <input
@@ -599,12 +624,41 @@ export function DynamicForm({
                     checked={scope[field.id] === true}
                     onChange={(event) => update(event.target.checked)}
                   />
-                  <span>{choose(field.label)}</span>
+                  <span>{choose(resolveLabel(field, scope))}</span>
                 </label>
+              ) : field.type === "radio" ? (
+                <>
+                  <span id={`${id}-label`} className="field-label">
+                    {choose(resolveLabel(field, scope))}
+                    {required ? " *" : ""}
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby={`${id}-label`}
+                    className="radio-group"
+                  >
+                    {tx(
+                      field.options?.map((option) => (
+                        <label key={option.value} className="radio-option">
+                          <input
+                            type="radio"
+                            name={id}
+                            data-field-path={key}
+                            value={option.value}
+                            checked={scope[field.id] === option.value}
+                            disabled={fieldDisabled || !!option.disabled}
+                            onChange={() => update(option.value)}
+                          />
+                          <span>{choose(option.label)}</span>
+                        </label>
+                      )),
+                    )}
+                  </div>
+                </>
               ) : (
                 <>
                   <label htmlFor={id}>
-                    {choose(field.label)}
+                    {choose(resolveLabel(field, scope))}
                     {required ? " *" : ""}
                   </label>
                   {tx(
@@ -615,11 +669,17 @@ export function DynamicForm({
                         onChange={(event) => update(event.target.value)}
                       >
                         <option value="">
-                          {t("নির্বাচন করুন / Select an option")}
+                          {field.placeholder
+                            ? choose(field.placeholder)
+                            : t("নির্বাচন করুন / Select an option")}
                         </option>
                         {tx(
                           field.options?.map((option) => (
-                            <option key={option.value} value={option.value}>
+                            <option
+                              key={option.value}
+                              value={option.value}
+                              disabled={!!option.disabled}
+                            >
                               {choose(option.label)}
                             </option>
                           )),
@@ -704,6 +764,12 @@ export function DynamicForm({
       (field) => field.constraints?.required || field.requiredWhen,
     ),
   );
+  const sectionFieldset = (section: (typeof schema.sections)[number]) => (
+    <fieldset key={section.id}>
+      <legend>{choose(section.title)}</legend>
+      <div className="form-grid">{tx(fields(section.fields, value))}</div>
+    </fieldset>
+  );
   return (
     <div className="dynamic-form" aria-busy={uploading}>
       {hasRequired && (
@@ -715,12 +781,51 @@ export function DynamicForm({
         </p>
       )}
       {tx(
-        schema.sections.map((section) => (
-          <fieldset key={section.id}>
-            <legend>{choose(section.title)}</legend>
-            <div className="form-grid">{tx(fields(section.fields, value))}</div>
-          </fieldset>
-        )),
+        schema.stepped ? (
+          <>
+            <div className="step-tabs" role="tablist">
+              {tx(
+                schema.sections.map((section, index) => (
+                  <button
+                    key={section.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={index === stepIndex}
+                    className={index === stepIndex ? "step-tab active" : "step-tab"}
+                    onClick={() => setStepIndex(index)}
+                  >
+                    {choose(section.title)}
+                  </button>
+                )),
+              )}
+            </div>
+            {tx(sectionFieldset(schema.sections[Math.min(stepIndex, schema.sections.length - 1)]!))}
+            <div className="step-nav">
+              <button
+                type="button"
+                className="secondary"
+                disabled={stepIndex === 0}
+                onClick={() => setStepIndex((current) => Math.max(0, current - 1))}
+              >
+                {t("আগের / Previous")}
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={stepIndex >= schema.sections.length - 1}
+                onClick={() =>
+                  setStepIndex((current) =>
+                    Math.min(schema.sections.length - 1, current + 1),
+                  )
+                }
+              >
+                {t("পরবর্তী / Next")}
+              </button>
+            </div>
+          </>
+        ) : (
+          schema.sections.map(sectionFieldset)
+        ),
       )}
     </div>
   );

@@ -6,7 +6,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { demoPayloads, getServiceSchema } from "@astra/shared-schemas";
+import { createSyntheticPayload, demoPayloads, getServiceSchema } from "@astra/shared-schemas";
 import type { PdfInput } from "../src/certificate-template.js";
 import { generatePdf, pdfEngine, closePdfBrowser } from "../src/pdf.js";
 import {
@@ -80,7 +80,7 @@ function fixture(serviceNo: number, over: Partial<PdfInput> = {}): PdfInput {
     ...belabo,
     number: "2026-ENGTEST-AB12",
     service: svc,
-    payload: { ...demoPayloads[serviceNo] },
+    payload: { ...(demoPayloads[serviceNo] ?? createSyntheticPayload(getServiceSchema(serviceNo))) },
     schema: getServiceSchema(serviceNo),
     ...over,
   } as PdfInput;
@@ -162,7 +162,7 @@ test("react-pdf layout: the plain number and the issue date can never collide (C
       fixture(45, {
         number: "25111234567890",
         citizenPhoto: photo,
-        payload: { delivery_language: "bn" },
+        payload: { language_bn: true, language_en: false },
       } as Partial<PdfInput>),
     ),
   );
@@ -210,7 +210,7 @@ test("react-pdf layout: service 46 renders as a standard A4 family certificate (
   const text = await pdfText(pdf);
   // The licence number prints EXACTLY as stored in the demo payload
   // (R2-16: no digit conversion inside identifier strings).
-  const demo46 = demoPayloads[46] as Record<string, unknown>;
+  const demo46 = (demoPayloads[46] ?? createSyntheticPayload(getServiceSchema(46))) as Record<string, unknown>;
   const licenceNo = String(demo46.transport_license_no ?? "");
   if (licenceNo) assert.ok(text.includes(licenceNo), `licence no ${licenceNo} prints as stored`);
   // The family shell is present: the chairman signature block prints.
@@ -247,7 +247,7 @@ test("react-pdf engine renders a Bangla certificate: number, attestation, bundle
 
 test("react-pdf engine renders an English certificate with real Latin glyphs", async () => {
   const input = fixture(12, {
-    payload: { ...demoPayloads[12], delivery_language: "en" },
+    payload: { ...demoPayloads[12], language_bn: false, language_en: true },
   });
   const pdf = await withEngine("react-pdf", () => generatePdf(input));
   const text = await pdfText(pdf);

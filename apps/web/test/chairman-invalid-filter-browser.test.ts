@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium, type Browser } from "playwright";
+import { demoPayloads } from "@astra/shared-schemas";
 const origin = "http://127.0.0.1:5173";
 async function browserInstance(): Promise<Browser> {
   const local = path.join(process.env.LOCALAPPDATA || "", "ms-playwright");
@@ -108,6 +109,28 @@ test(
     page.on("pageerror", (error) => errors.push(error.message));
     const listPattern = /\/api\/v1\/applications\?/;
     try {
+      // SAME-TO-SAME (30 Nov 2026): seed a DRAFT application so the
+      // DRAFT-filtered list has a row to recover to (the suite's other
+      // journeys no longer leave one behind reliably).
+      const seedContext = await browser.newContext();
+      try {
+        const login = await seedContext.request.post(`${origin}/api/v1/auth/login`, {
+          data: { email: "staff@alpha.local.test", password: "Demo-Phase1!" },
+        });
+        assert.equal(login.status(), 200);
+        const { csrfToken } = await login.json();
+        const headers = { "Content-Type": "application/json", "X-CSRF-Token": csrfToken };
+        const citizens = await (
+          await seedContext.request.get(`${origin}/api/v1/citizens`, { headers })
+        ).json();
+        const created = await seedContext.request.post(`${origin}/api/v1/applications`, {
+          headers,
+          data: { citizenId: citizens.items[0].id, serviceNo: 45, payload: demoPayloads[45] },
+        });
+        assert.equal(created.status(), 201, await created.text());
+      } finally {
+        await seedContext.close();
+      }
       await signInAsApprover(page);
       await page.evaluate(() => { location.hash = "#/applications"; });
       await page.locator(".table-wrap tbody tr").first().waitFor({ timeout: 15000 });

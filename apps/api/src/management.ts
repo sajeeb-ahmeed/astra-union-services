@@ -3,6 +3,7 @@ import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { createRateLimiter } from "./http-hardening.js";
 import { pool, transaction, audit, setActingUser, declareNewUser } from "./db.js";
+import { resolveOfficeForGeography } from "./office-resolution.js";
 import {
   hashPassword,
   checkPassword,
@@ -144,7 +145,11 @@ const officeInput = z.object({
 const BENGALI_SCRIPT = /[ঀ-৿]/;
 const shortSignupInput = z
   .object({
-    tenantId: uuid,
+    // Home-office model (owner decision, 30 Nov 2026): registration never
+    // asks for an office. tenantId is accepted only from legacy API callers;
+    // when absent the host office resolves server-side (geography, then the
+    // configured default office).
+    tenantId: uuid.optional(),
     name: z
       .string()
       .trim()
@@ -183,7 +188,7 @@ type SignupRecord = {
   email?: string;
   password: string;
   displayName: string;
-  tenantId: string;
+  tenantId?: string;
   nameBn: string | null;
   nameEn: string | null;
   dateOfBirth: string | null;
@@ -782,7 +787,7 @@ publicManagementRouter.post(
         email,
         password,
         displayName: z.string().min(2).max(120),
-        tenantId: uuid,
+        tenantId: uuid.optional(),
         nameBn: z.string().min(2).max(120),
         nameEn: z.string().min(2).max(120),
         dateOfBirth: z
@@ -867,13 +872,42 @@ publicManagementRouter.post(
     const verification: { current: { token: string; email: string } | null } = { current: null };
     // S-001: whether the mobile bound by this registration was OTP-verified.
     const mobileVerification: { current: boolean } = { current: false };
+    // Home-office model (owner decision, 30 Nov 2026): registration never
+    // asks for an office. The account's host office resolves server-side:
+    // an explicit legacy tenantId, else the office serving the claimed
+    // permanent-address union, else the configured default office. An
+    // uncovered union no longer refuses registration — the account is
+    // hosted at the default office, the profile stays functional, and the
+    // coverage gate at application time decides service access. The
+    // attempt is still captured for the owner's demand list.
+    const explicitTenantId = d.tenantId;
+    const uncoveredSignup: { current: boolean } = { current: false };
+    if (!d.tenantId && d.geography?.unionCode) {
+      const resolved = await resolveOfficeForGeography(pool, d.geography);
+      if (resolved) d.tenantId = resolved.id;
+      else uncoveredSignup.current = true;
+    }
+    if (!d.tenantId) {
+      const slug = process.env.DEFAULT_SIGNUP_OFFICE_SLUG?.trim();
+      const fallback = slug
+        ? (
+            await pool.query(
+              "SELECT id FROM tenants WHERE slug=$1 AND status='ACTIVE' AND verification_status='VERIFIED'",
+              [slug],
+            )
+          ).rows[0]
+        : undefined;
+      if (fallback) d.tenantId = fallback.id;
+    }
+    if (!d.tenantId) fail(404, "NOT_FOUND", "Active office not found.");
+    const tenantId = d.tenantId;
     try {
-      await transaction(d.tenantId, async (db) => {
+      await transaction(tenantId, async (db) => {
       const office = (
         await db.query(
           // CERT-FEE: citizens sign up only at an owner-verified office.
           "SELECT * FROM tenants WHERE id=$1 AND status='ACTIVE' AND verification_status='VERIFIED' FOR SHARE",
-          [d.tenantId],
+          [tenantId],
         )
       ).rows[0];
       if (!office) fail(404, "NOT_FOUND", "Active office not found.");
@@ -900,32 +934,19 @@ publicManagementRouter.post(
         );
       if (d.geography && !short) {
         await validateGeography(db, d.geography, "citizen");
-        validateOfficeJurisdiction(office, d.geography);
-        // Phase 3E (§3.6): the citizen's union must be listed on the platform — an
-        // ACTIVE office serves it (a union office for that union, or an upazila-wide
-        // office with no union of its own) — otherwise registration cannot proceed.
-        // Signups without geography (legacy callers) make no union claim and are
-        // unchanged; the office-jurisdiction check above still binds mapped offices.
-        if (d.geography.unionCode) {
-          const listed = (
-            await db.query(
-              `SELECT 1 FROM tenants WHERE status='ACTIVE' AND verification_status='VERIFIED' AND division_code=$1 AND district_code=$2 AND upazila_code=$3
-               AND (union_code=$4 OR union_code IS NULL) LIMIT 1`,
-              [
-                d.geography.divisionCode,
-                d.geography.districtCode,
-                d.geography.upazilaCode,
-                d.geography.unionCode,
-              ],
-            )
-          ).rowCount;
-          if (!listed)
-            fail(
-              422,
-              "UNION_NOT_LISTED",
-              "এই ইউনিয়ন এখনো DigitalUnion-এ যুক্ত হয়নি। / This union has not joined DigitalUnion yet, so registration is not available for it.",
-            );
-        }
+        // Home-office model: jurisdiction binds only an explicit legacy
+        // tenantId. A resolved host serves the claimed union by
+        // construction; a default host may hold a citizen whose union is
+        // not covered yet — service access is decided by the coverage
+        // gate at application time, not by refusing registration.
+        if (explicitTenantId) validateOfficeJurisdiction(office, d.geography);
+        // Demand list: an uncovered claimed union is captured for the
+        // owner after the (successful) registration.
+        if (
+          d.geography.unionCode &&
+          !(await resolveOfficeForGeography(db, d.geography))
+        )
+          uncoveredSignup.current = true;
       }
       // REG-UX §4.1: a taken email is named, with the remedy, at the email field
       // (the generic DUPLICATE message named neither the field nor a way out).
@@ -951,7 +972,7 @@ publicManagementRouter.post(
       ).rows[0];
       await db.query(
         "INSERT INTO staff_memberships(user_id,tenant_id,role) VALUES($1,$2,'citizen')",
-        [user.id, d.tenantId],
+        [user.id, tenantId],
       );
       // CERTNO-01: self-registration mints the new 16-digit public reference when the
       // caller did not supply one (Asia/Dhaka registration date + 8 random digits,
@@ -960,12 +981,12 @@ publicManagementRouter.post(
       const citizenId = randomUUID();
       const syntheticReference =
         d.syntheticReference ??
-        (await mintReference(citizenReferenceExists(db, d.tenantId)));
+        (await mintReference(citizenReferenceExists(db, tenantId)));
       await db.query(
         "INSERT INTO citizens(id,tenant_id,user_id,full_name_bn,full_name_en,date_of_birth,address_bn,address_en,synthetic_reference,division_code,district_code,upazila_code,union_code,ward_code,present_same_as_permanent,present_address_bn,present_address_en,present_division_code,present_district_code,present_upazila_code,present_union_code,present_ward_code) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)",
         [
           citizenId,
-          d.tenantId,
+          tenantId,
           user.id,
           d.nameBn,
           d.nameEn,
@@ -988,7 +1009,7 @@ publicManagementRouter.post(
         // A provider outage can therefore never mark a mobile verified.
         await db.query(
           "UPDATE citizens SET contact_mobile=$3, photo=$4, photo_mime=$5, photo_updated_at=CASE WHEN $4::bytea IS NULL THEN NULL ELSE now() END WHERE tenant_id=$1 AND id=$2",
-          [d.tenantId, citizenId, mobile, photoBytes, photoBytes ? d.photo!.mimeType : null],
+          [tenantId, citizenId, mobile, photoBytes, photoBytes ? d.photo!.mimeType : null],
         );
         if (shortMobileDigest) {
           if (d.otpToken) {
@@ -1017,33 +1038,29 @@ publicManagementRouter.post(
         mobileVerification.current = true;
       }
       if (emailAvailable() && d.email) {
-        const issued = await issueEmailVerificationToken(db, d.tenantId, user.id, d.email);
+        const issued = await issueEmailVerificationToken(db, tenantId, user.id, d.email);
         verification.current = { token: issued.token, email: d.email };
       }
-      await audit(db, d.tenantId, user.id, "DEMO_SELF_REGISTRATION", user.id);
+      await audit(db, tenantId, user.id, "DEMO_SELF_REGISTRATION", user.id);
       });
     } catch (error: any) {
       // Backstop for a concurrent signup with the same email (the pre-check runs
       // first; this keeps the race from surfacing as the generic DUPLICATE).
       if (error?.code === "23505" && error?.constraint === "platform_users_email_key")
         emailTaken();
-      // Demand list (§3.6, owner-approved 18 Nov 08:01): a signup refused only because
-      // its union is not listed is captured for the owner — after the transaction has
-      // rolled back, in the failure-isolated write of demand.ts, so the response the
-      // gate produced is exactly the one returned, capture or no capture.
-      if (
-        error instanceof ApiError &&
-        error.code === "UNION_NOT_LISTED" &&
-        d.geography?.unionCode
-      )
-        await recordRegistrationDemand({
-          nameBn: d.nameBn ?? d.displayName,
-          nameEn: d.nameEn ?? d.displayName,
-          phone: mobile,
-          geography: d.geography,
-        });
       throw error;
     }
+    // Demand list (§3.6, owner-approved 18 Nov 08:01): a signup whose union
+    // is not covered yet is captured for the owner — the account was still
+    // created (home-office model), so the capture now follows success, in
+    // the failure-isolated write of demand.ts.
+    if (uncoveredSignup.current && d.geography?.unionCode)
+      await recordRegistrationDemand({
+        nameBn: d.nameBn ?? d.displayName,
+        nameEn: d.nameEn ?? d.displayName,
+        phone: mobile,
+        geography: d.geography,
+      });
     // Verification never gates the account: it is reported honestly as sent, failed or
     // unavailable (no mail provider configured), and sign-in works in every case.
     let emailVerification: "sent" | "failed" | "unavailable" = "unavailable";

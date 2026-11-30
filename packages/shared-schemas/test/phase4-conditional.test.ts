@@ -99,7 +99,8 @@ test("Phase 4: an untouched opt-in toggle never blocks its own service", () => {
     // checkbox was removed, so there is no toggle left to leave
     // untouched.
     [39, ["spi_is_dead", "relation_person"]],
-    [42, ["has_previous_license"]],
+    // Service 42 left this list in SAME-TO-SAME (30 Nov 2026): the
+    // citizen-route form has no has_previous_license toggle.
   ];
   for (const [no, controllers] of cases) {
     const payload = strip(getDemoPayload(no), ...controllers);
@@ -287,14 +288,16 @@ test("QAFIX-06: service 29's income amount is required from v5; Finding B's opti
         issue.path === "income_info_amount" && issue.code === "required",
     ),
   );
-  // A supplied amount is still range-validated on the current version.
+  // A supplied amount is still type-validated on the current version.
+  // SAME-TO-SAME (30 Nov 2026): the reference collects the amount in a
+  // text box, so a numeric value is a type error now, not a range one.
   const supplied = validateServicePayload(no, {
     ...getDemoPayload(no),
     income_info_amount: -5,
   });
   assert.ok(
     supplied.issues.some(
-      (issue) => issue.path === "income_info_amount" && issue.code === "range",
+      (issue) => issue.path === "income_info_amount" && issue.code === "string",
     ),
   );
 });

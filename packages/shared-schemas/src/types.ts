@@ -33,6 +33,13 @@ export interface FieldConstraints {
   readonly geographyDepth?: GeographyDepth;
   /** Geography fields: additionally require a union when this predicate holds. */
   readonly geographyUnionWhen?: Predicate;
+  /**
+   * SAME-TO-SAME (30 Nov 2026): checkbox groups where at least one box must
+   * be ticked (the reference certificate-language pair বাংলা/ইংরেজী: both
+   * unticked cannot proceed). Names sibling field ids in the same object;
+   * this field or any named sibling must be `true`.
+   */
+  readonly anyOfTrue?: readonly string[];
 }
 export type GeographyDepth = "upazila" | "union" | "ward";
 /** Codes only. Names are resolved from the stored geography dataset, never trusted from the client. */
@@ -51,16 +58,37 @@ export interface FieldDefinition {
     | "number"
     | "date"
     | "select"
+    | "radio"
     | "checkbox"
     | "attachment"
     | "geography"
     | "repeatable";
   readonly label: LocalizedText;
+  /**
+   * SAME-TO-SAME (30 Nov 2026): branch-driven labels — the reference swaps
+   * a field's label with a sibling toggle (e.g. জাতীয় পরিচয়পত্র নং ↔
+   * জন্ম নিবন্ধন নং with যাচাইয়ের মাধ্যম; জীবিত ↔ মৃত on service 5). The
+   * first variant whose predicate holds wins; otherwise `label` applies.
+   */
+  readonly labelVariants?: readonly Readonly<{
+    when: Predicate;
+    label: LocalizedText;
+  }>[];
+  /** SAME-TO-SAME: placeholder option text for selects (default নির্বাচন করুন). */
+  readonly placeholder?: LocalizedText;
+  /**
+   * SAME-TO-SAME: profile-prefilled fields the reference shows read-only.
+   * Renderers disable the input when a prefilled value is present; an
+   * empty read-only field stays editable so citizens are never trapped.
+   */
+  readonly readOnly?: boolean;
   readonly description?: LocalizedText;
   readonly constraints?: FieldConstraints;
   readonly options?: readonly Readonly<{
     value: string;
     label: LocalizedText;
+    /** Visible but not selectable (reference disables জন্ম নিবন্ধন নং on heir rows). */
+    readonly disabled?: boolean;
   }>[];
   readonly visibleWhen?: Predicate;
   readonly requiredWhen?: Predicate;
@@ -81,6 +109,12 @@ export interface FormSchema {
   readonly version: number;
   readonly title: LocalizedText;
   readonly stage: "operational_demo" | "catalog_preview";
+  /**
+   * SAME-TO-SAME (30 Nov 2026): render sections as stepped tabs with
+   * পরবর্তী navigation (the reference licence forms 36/42/46) instead of
+   * one long page. Validation still covers the whole payload.
+   */
+  readonly stepped?: boolean;
   readonly sections: readonly FormSection[];
   readonly evidence: Readonly<{
     status: "proposed";

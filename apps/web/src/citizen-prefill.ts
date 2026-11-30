@@ -32,12 +32,9 @@ export const CITIZEN_FIELD_SOURCES: Record<string, string> = {
   household_name_en: "nameEn",
   proprietor_name_bn: "nameBn",
   proprietor_name_en: "nameEn",
-  proprietor_father_name_bn: "fatherNameBn",
-  proprietor_father_name: "fatherNameEn",
-  proprietor_mother_name_bn: "motherNameBn",
-  proprietor_mother_name: "motherNameEn",
-  proprietor_spouse_name_bn: "spouseNameBn",
-  proprietor_spouse_name: "spouseNameEn",
+  // SAME-TO-SAME (30 Nov 2026): the proprietor parents/spouse fields no
+  // longer exist on any licence form (the reference does not ask them),
+  // so their prefill entries were removed with the fields.
   // QAFIX-07 (service 34): the childless attestation concerns the
   // applicant couple, so its spouse pair is the applicant's own.
   childless_spouse_name_bn: "spouseNameBn",
@@ -53,15 +50,10 @@ export const CITIZEN_FIELD_SOURCES: Record<string, string> = {
   mobile: "contactMobile",
   spi_name_bn: "nameBn",
   spi_name_en: "nameEn",
-  // WS-C (service 13, remarriage certificate): the schema label is
-  // "স্বামী / স্ত্রীর নাম" (Husband/Wife name) and the certificate template
-  // renders it as the person the applicant has remarried to
-  // ("তিনি X এর সহিত … পুনরায় বিবাহ বন্ধনে আবদ্ধ হয়েছেন") — i.e. the
-  // applicant's CURRENT spouse, which is exactly what the profile's one
-  // spouse pair holds. Verified against the schema label and
-  // certificate-template-v7 service 13 before mapping.
-  application_husband_name_bn: "spouseNameBn",
-  application_husband_name: "spouseNameEn",
+  // SAME-TO-SAME (30 Nov 2026): service 13's spouse pair is NOT
+  // prefilled — the live capture shows the fields empty, and the
+  // remarriage certificate names the person remarried to, which is not
+  // necessarily the profile's spouse pair. The WS-C mapping was removed.
   // REFMATCH (28 Nov 2026): the reference licence tabs ask the
   // proprietor's (the applicant's) mobile on services 36/41/42.
   business_mobile: "contactMobile",
@@ -104,6 +96,23 @@ export const CITIZEN_FIELD_SOURCES_BY_SERVICE: Record<
     marriage_info_spouse_name_bn: "spouseNameBn",
     marriage_info_spouse_name: "spouseNameEn",
   },
+  // VERSION B (30 Nov 2026, owner's screenshots): the trade-licence
+  // proprietor block opens filled from the profile — parents and spouse
+  // included — and the স্বত্বাধিকারীর তথ্য summary block mirrors the
+  // profile (name + permanent address here; present address is computed
+  // in citizenFormDefaults, the NID arrives via the audited reveal).
+  42: {
+    proprietor_mother_name_bn: "motherNameBn",
+    proprietor_mother_name: "motherNameEn",
+    proprietor_father_name_bn: "fatherNameBn",
+    proprietor_father_name: "fatherNameEn",
+    proprietor_spouse_name_bn: "spouseNameBn",
+    proprietor_spouse_name: "spouseNameEn",
+    summary_name_bn: "nameBn",
+    summary_name_en: "nameEn",
+    summary_permanent_address_bn: "addressBn",
+    summary_permanent_address_en: "addressEn",
+  },
 };
 
 /**
@@ -132,12 +141,21 @@ export const CITIZEN_COMPUTED_SOURCES: Record<
   },
 };
 
-/** Starting values for a new application: top-level text/date/number fields only. */
+/**
+ * SAME-TO-SAME (30 Nov 2026): services whose first heir/witness row opens
+ * pre-filled from the citizen profile on the reference (NID + date of
+ * birth; the NID itself arrives through ServiceFlow's audited reveal).
+ * Services 2/8/9 open with an empty first row — deliberately absent.
+ */
+const FIRST_ROW_PREFILL_SERVICES = new Set([3, 4, 5, 7, 31]);
+
+/** Starting values for a new application. */
 export function citizenFormDefaults(
   schema: FormSchema,
   citizen: any,
-): Record<string, string | number> {
-  const defaults: Record<string, string | number> = {};
+  accountEmail?: string | null,
+): Record<string, unknown> {
+  const defaults: Record<string, unknown> = {};
   if (!citizen) return defaults;
   const sources = {
     ...CITIZEN_FIELD_SOURCES,
@@ -145,6 +163,102 @@ export function citizenFormDefaults(
   };
   for (const section of schema.sections)
     for (const field of section.fields) {
+      // SAME-TO-SAME: the reference opens with both certificate-language
+      // boxes ticked.
+      if (
+        field.type === "checkbox" &&
+        (field.id === "language_bn" || field.id === "language_en")
+      ) {
+        defaults[field.id] = true;
+        continue;
+      }
+      // SAME-TO-SAME: a select with a single enabled option opens with
+      // that option chosen (ঠিকানার ধরণ: বর্তমান ঠিকানা, pre-selected).
+      if (field.type === "select") {
+        const enabled = (field.options ?? []).filter((o) => !o.disabled);
+        if (enabled.length === 1) defaults[field.id] = enabled[0]!.value;
+        continue;
+      }
+      // SAME-TO-SAME: the licence address geography opens on the
+      // citizen's own address geography (editable).
+      if (field.type === "geography") {
+        const geo = citizen.presentAddress?.geography ?? citizen.geography;
+        if (geo) {
+          const picked: Record<string, string> = {};
+          for (const key of ["divisionCode", "districtCode", "upazilaCode", "unionCode", "wardCode"])
+            if (typeof geo[key] === "string" && geo[key]) picked[key] = geo[key];
+          if (picked.divisionCode && picked.districtCode && picked.upazilaCode)
+            defaults[field.id] = picked;
+        }
+        continue;
+      }
+      // SAME-TO-SAME (G-P1): the applicant's e-mail opens filled from the
+      // signed-in account (the citizen record carries no e-mail; the
+      // placeholder address of a mobile-only account is never shown).
+      if (
+        (field.id === "business_email" || field.id === "transport_license_email") &&
+        typeof accountEmail === "string" &&
+        accountEmail.trim() &&
+        !accountEmail.trim().toLowerCase().endsWith("@no-email.digitalunion.invalid")
+      ) {
+        defaults[field.id] = accountEmail.trim();
+        continue;
+      }
+      // VERSION B (svc42): the summary block's present address is the
+      // citizen's present address when one is recorded separately, else
+      // the permanent (registered) address — the same fallback the
+      // profile itself uses.
+      if (
+        field.id === "summary_present_address_bn" ||
+        field.id === "summary_present_address_en"
+      ) {
+        const present = citizen.presentAddress;
+        const usePresent = present && present.sameAsPermanent === false;
+        const value = field.id.endsWith("_bn")
+          ? usePresent
+            ? present.addressBn
+            : citizen.addressBn
+          : usePresent
+            ? present.addressEn
+            : citizen.addressEn;
+        if (typeof value === "string" && value.trim())
+          defaults[field.id] = value.trim();
+        continue;
+      }
+      if (field.type === "repeatable") {
+        // Heir rows (3/4/7/31) name the date warish_heir_dob; the
+        // witness rows (5) use dob.
+        const dobChild = (field.children ?? []).find(
+          (child) =>
+            child.id === "warish_heir_dob" ||
+            child.id === "member_dob" ||
+            child.id === "dob",
+        );
+        if (
+          FIRST_ROW_PREFILL_SERVICES.has(schema.serviceNo) &&
+          dobChild &&
+          typeof citizen.dateOfBirth === "string" &&
+          citizen.dateOfBirth
+        ) {
+          const row: Record<string, string> = { [dobChild.id]: citizen.dateOfBirth };
+          // SAME-TO-SAME (G-P3): service 5's first witness row opens
+          // pre-filled with the applicant's own name/father/mobile too
+          // (editable) — the reference shows the first row filled.
+          if (schema.serviceNo === 5) {
+            const childIds = new Set((field.children ?? []).map((c) => c.id));
+            const fill = (id: string, value: unknown) => {
+              if (childIds.has(id) && typeof value === "string" && value.trim())
+                row[id] = value.trim();
+            };
+            fill("name_bn", citizen.nameBn);
+            fill("name_en", citizen.nameEn);
+            fill("father_or_husband_name", citizen.fatherNameBn);
+            fill("mobile", citizen.contactMobile);
+          }
+          defaults[field.id] = [row];
+        }
+        continue;
+      }
       const computed = CITIZEN_COMPUTED_SOURCES[field.id];
       if (computed && field.type === "number") {
         const value = computed(citizen);

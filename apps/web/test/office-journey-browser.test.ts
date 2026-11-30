@@ -102,10 +102,11 @@ test(
       await staff.getByRole("button", { name: "Next: application form", exact: true }).click();
       // Staff intake starts blank (Release 0.4) — nothing carried over.
       const form = staff.getByTestId("service-application-form");
-      // REFMATCH: the reference form's own field starts empty.
-      const residence = form.locator('[data-field-path="residence_since"]');
-      await residence.waitFor();
-      assert.equal(await residence.inputValue(), "");
+      // SAME-TO-SAME (30 Nov 2026): the reference form asks no residence
+      // date; its address-type select starts unchosen for staff intake.
+      const addressType = form.locator('[data-field-path="address_source"]');
+      await addressType.waitFor();
+      assert.equal(await addressType.inputValue(), "");
       await fillApplicationForm(staff, demoPayloads[45]);
       await staff.getByRole("button", { name: "Next: fees and delivery", exact: true }).click();
       const submit = staff.getByRole("button", { name: "Submit application", exact: true });

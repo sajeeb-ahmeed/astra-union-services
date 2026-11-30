@@ -130,6 +130,23 @@ test(
     await context.addInitScript(() => { if (!localStorage.getItem("astra.language")) localStorage.setItem("astra.language", "en"); });
     try {
       await login(page);
+      // Home-office model: the first-listed citizen may now be an
+      // incomplete-profile signup, so create a complete citizen for this
+      // flow (newest first in the picker).
+      {
+        const me = await (await page.request.get(`${origin}/api/v1/auth/me`)).json();
+        const createdCitizen = await page.request.post(`${origin}/api/v1/citizens`, {
+          headers: { "X-CSRF-Token": me.csrfToken },
+          data: {
+            nameBn: "ইনটেক সম্পূর্ণ নাগরিক",
+            nameEn: `Intake Complete ${Date.now()}`,
+            dateOfBirth: "1990-05-15",
+            addressBn: "ইনটেক ঠিকানা",
+            addressEn: "Intake address",
+          },
+        });
+        assert.equal(createdCitizen.status(), 201, await createdCitizen.text());
+      }
       await nav(page, "Service catalog");
       // The catalog itself carries no form and no draft button: choosing a service launches the flow.
       assert.equal(
@@ -155,14 +172,15 @@ test(
         .getByRole("button", { name: "Next: application form", exact: true })
         .click();
       await assertBlank(page);
-      // REFMATCH: the reference form's own field (no purpose is asked).
+      // SAME-TO-SAME (30 Nov 2026): the reference form asks no residence
+      // date; the language boxes are its own fields.
       await page
-        .locator('[data-field-path="residence_since"]')
-        .fill("2019-06-01");
+        .locator('[data-field-path="language_en"]')
+        .uncheck();
       await page.getByRole("button", { name: "বাংলা", exact: true }).click();
       assert.equal(
-        await page.locator('[data-field-path="residence_since"]').inputValue(),
-        "2019-06-01",
+        await page.locator('[data-field-path="language_en"]').isChecked(),
+        false,
       );
       assert.match(await page.locator(".ax-eyebrow").innerText(), /৪৫/);
       // The chosen citizen survives the language switch: going back shows the same citizen checked.
@@ -286,13 +304,24 @@ test(
       const session = await (
         await page.request.get(`${origin}/api/v1/auth/me`)
       ).json();
-      const citizens = await (
-        await page.request.get(`${origin}/api/v1/citizens`)
-      ).json();
+      // Home-office model: items[0] may be an incomplete-profile signup;
+      // create a complete citizen for this record instead.
+      const createdCitizen = await page.request.post(`${origin}/api/v1/citizens`, {
+        headers: { "X-CSRF-Token": session.csrfToken },
+        data: {
+          nameBn: "ইনটেক সম্পূর্ণ নাগরিক",
+          nameEn: `Intake Complete ${Date.now()}`,
+          dateOfBirth: "1990-05-15",
+          addressBn: "ইনটেক ঠিকানা",
+          addressEn: "Intake address",
+        },
+      });
+      assert.equal(createdCitizen.status(), 201, await createdCitizen.text());
+      const completeCitizen = await createdCitizen.json();
       const create = await page.request.post(`${origin}/api/v1/applications`, {
         headers: { "X-CSRF-Token": session.csrfToken },
         data: {
-          citizenId: citizens.items[0].id,
+          citizenId: completeCitizen.id,
           serviceNo: 45,
           payload: demoPayloads[45],
         },

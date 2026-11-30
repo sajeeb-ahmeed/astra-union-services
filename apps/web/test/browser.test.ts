@@ -299,10 +299,11 @@ test(
       await action(approver, "Request correction");
       await citizen.reload();
       await openById(citizen, application.reference);
-      // REFMATCH: the correction changes the reference form's own field.
+      // SAME-TO-SAME (30 Nov 2026): the reference form asks no residence
+      // date; the correction changes the certificate language instead.
       await citizen
-        .locator('[data-field-path="residence_since"]')
-        .fill("2019-06-01");
+        .locator('[data-field-path="language_en"]')
+        .uncheck();
       const saved = citizen.waitForResponse(
         (r) => r.request().method() === "PATCH",
       );
@@ -428,8 +429,8 @@ test(
       );
       const persisted = await detail.json();
       assert.equal(persisted.versions.length, 2);
-      // REFMATCH: the correction changed the residence date.
-      assert.equal(persisted.payload.residence_since, "2019-06-01");
+      // SAME-TO-SAME: the correction changed the certificate language.
+      assert.equal(persisted.payload.language_en, false);
       assert.equal(persisted.application.state, "ISSUED");
       assert.deepEqual(errors, []);
     } finally {
@@ -438,7 +439,7 @@ test(
   },
 );
 test(
-  "browser: family/trade conditional validation, real private upload, finance settlement and mobile keyboard layout",
+  "browser: family/licence conditional validation, real private upload, finance settlement and mobile keyboard layout",
   { timeout: 120000 },
   async () => {
     assert.ok(browser);
@@ -490,14 +491,16 @@ test(
         .getByText("The application is saved as a draft; it is not submitted yet.", { exact: true })
         .waitFor();
       await nav(page, "Service catalog");
+      // The NOC licence form (36) carries the stepped journey (42's
+      // Version B stepped form is covered by the API E2E).
       await page
-        .locator("button.svc-card", { hasText: "Trade license" })
+        .locator("button.svc-card", { hasText: "No objection certificate" })
         .click();
       await page.locator(".ax-citizen input").first().check();
       await page
         .getByRole("button", { name: "Next: application form", exact: true })
         .click();
-      await fillApplicationForm(page, demoPayloads[42]);
+      await fillApplicationForm(page, demoPayloads[36]);
       await page
         .getByRole("button", { name: "Next: fees and delivery", exact: true })
         .click();
@@ -514,7 +517,7 @@ test(
         .getByText("The application is saved as a draft; it is not submitted yet.", { exact: true })
         .waitFor();
       await page.screenshot({
-        path: "execution/screenshots/mobile-trade.png",
+        path: "execution/screenshots/mobile-licence.png",
         fullPage: true,
       });
       // REFMATCH (28 Nov 2026): the reference trade form has no free
@@ -539,7 +542,7 @@ test(
       await page.getByTestId("attachment-status").waitFor();
       await page.getByText("Waiting for safety check", { exact: true }).waitFor();
       assert.equal(await page.getByRole("link", { name: "Download document", exact: true }).count(), 0);
-      await fillApplicationForm(page, { address_source: "permanent", delivery_language: "bilingual", confirmation: true });
+      await fillApplicationForm(page, { address_source: "present", language_bn: true, language_en: true });
       await page
         .getByRole("button", { name: "Next: fees and delivery", exact: true })
         .click();

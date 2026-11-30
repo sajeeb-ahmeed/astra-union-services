@@ -45,6 +45,22 @@ export function CitizenDashboard({
   const [language] = useLanguage();
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [printTotal, setPrintTotal] = useState<number | null>(null);
+  // Home-office model: which office serves the permanent-address union.
+  const [coverage, setCoverage] = useState<any>(null);
+  useEffect(() => {
+    if (!citizen?.id) return;
+    let active = true;
+    api(`/citizens/${citizen.id}/office-coverage`)
+      .then((r) => {
+        if (active) setCoverage(r);
+      })
+      .catch(() => {
+        if (active) setCoverage(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [citizen?.id]);
   useEffect(() => {
     let active = true;
     (async () => {
@@ -122,6 +138,43 @@ export function CitizenDashboard({
           {choose({ bn: "আজ", en: "Today" })} {tx(today)}
         </p>
       </div>
+
+      {coverage?.status === "uncovered" && (
+        <div className="citizen-correction-card" role="status">
+          <div>
+            <strong>
+              {choose({
+                bn: "আপনার ইউনিয়ন এখনো সেবার আওতায় আসেনি",
+                en: "Your union is not yet covered by our services",
+              })}
+            </strong>
+            <p>
+              {choose({
+                bn: "আপনার প্রোফাইল ঠিক আছে। আপনার ইউনিয়নের অফিস চালু হলেই এখান থেকে আবেদন করা যাবে।",
+                en: "Your profile is fine. You will be able to apply here once your union's office goes live.",
+              })}
+            </p>
+          </div>
+        </div>
+      )}
+      {coverage?.status === "office_mismatch" && coverage.office && (
+        <div className="citizen-correction-card" role="status">
+          <div>
+            <strong>
+              {choose({
+                bn: `আপনার স্থায়ী ঠিকানার ইউনিয়ন ${coverage.office.nameBn}-এর আওতায় পড়ে`,
+                en: `Your permanent-address union is served by ${coverage.office.nameEn}`,
+              })}
+            </strong>
+            <p>
+              {choose({
+                bn: "নতুন আবেদন ওই অফিসে হবে। আগের আবেদন ও সনদ আগের অফিসেই থাকবে।",
+                en: "New applications belong to that office. Earlier applications and certificates stay with their original office.",
+              })}
+            </p>
+          </div>
+        </div>
+      )}
 
       {counts && (counts.CORRECTION_REQUIRED ?? 0) > 0 && (
         <div className="citizen-correction-card">

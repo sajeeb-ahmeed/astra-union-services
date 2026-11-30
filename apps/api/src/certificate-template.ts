@@ -3,6 +3,7 @@ import {
   type FieldDefinition,
   isFieldVisible,
   getServiceSchema,
+  effectiveDeliveryLanguage,
 } from "@astra/shared-schemas";
 import { renderCertificateHtmlV7 } from "./certificate-template-v7.js";
 import {
@@ -68,7 +69,7 @@ export interface PdfInput {
   payload: Record<string, unknown>;
   schema?: FormSchema;
   /** Dataset names for geography fields keyed by payload path; codes alone never reach the document. */
-  geographyNames?: Record<string, { bn: string; en: string }>;
+  geographyNames?: Record<string, { bn: string; en: string; wardNo?: number | null }>;
   renewalNumber?: string;
   /** Phase Y (template 7): issuance timestamp; the document's issue date/time derive from it. */
   issuedAt?: string;
@@ -133,7 +134,7 @@ function approvedSchemaData(
         (f) =>
           isFieldVisible(f, values) &&
           values[f.id] !== undefined &&
-          !["delivery_language", "confirmation"].includes(f.id) &&
+          !["delivery_language", "language_bn", "language_en", "confirmation"].includes(f.id) &&
           !(
             lang === "en" &&
             (f.id.endsWith("_bn") || /\(Bangla\)$/i.test(f.label.en))
@@ -190,7 +191,7 @@ function renderCertificateHtmlV6(
   // templates is reversed for demo mode only. Official mode stays clean.
   const demo = isDemoIssuance();
   // The template renders clean product text in every mode.
-  const selected = input.payload.delivery_language;
+  const selected = effectiveDeliveryLanguage(input.payload);
   const language: CertificateLanguage =
     selected === "bn" || selected === "en" ? selected : "bilingual";
   const isResident =
