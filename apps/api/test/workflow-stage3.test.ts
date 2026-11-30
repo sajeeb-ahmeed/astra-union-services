@@ -1,11 +1,11 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import pg from "pg";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { demoPayloads } from "@astra/shared-schemas";
 import { app } from "../src/app.js";
 import { closePdfBrowser } from "../src/pdf.js";
-import { pool, adminConnectionString } from "../src/db.js";
+import { pool, adminConnectionString, transaction } from "../src/db.js";
 
 // Phase 4 Stage 3 workflows — Batch A: S-011 (per-service authorization on
 // negative decisions), A-015 (cancel from RESUBMITTED), W-023 (correction
@@ -344,7 +344,9 @@ test("W-014: reapply from a non-rejected application is rejected", async () => {
 
 // W-015: the charter clock runs from the latest submit/resubmit, and the
 // list, detail and counts all expose the due date and the overdue flag.
-// Service 42 is the shared policy testbed in alpha (the seed ships a
+// Service 36 is the shared policy testbed in alpha (SAME-TO-SAME
+// 30 Nov 2026: service 42 cannot be created while its ব্যবসার ধরণ
+// options are pending capture; the seed ships a
 // zero-fee v1; certificate-assets and integration publish further versions
 // the same way), so the policy versions published here persist like theirs
 // — policies are append-only by design (migration 011) and are never
@@ -363,13 +365,13 @@ async function publishCharterPolicy() {
   const tenantId = await alphaTenantId();
   const currentVersion = (
     await admin.query(
-      "SELECT COALESCE(MAX(version),0)::int v FROM service_order_policies WHERE tenant_id=$1 AND service_no=42",
+      "SELECT COALESCE(MAX(version),0)::int v FROM service_order_policies WHERE tenant_id=$1 AND service_no=36",
       [tenantId],
     )
   ).rows[0].v as number;
   const published = await req(
     "POST",
-    "/admin/services/42/order-policies",
+    "/admin/services/36/order-policies",
     {
       expectedVersion: currentVersion,
       reason: "Synthetic charter regression; not a government tariff",
@@ -402,8 +404,8 @@ test("W-015: charter due date is exposed on list/detail/counts", async () => {
       "/applications",
       {
         citizenId,
-        serviceNo: 42,
-        payload: { ...demoPayloads[42], delivery_language: "en" },
+        serviceNo: 36,
+        payload: { ...demoPayloads[36], language_bn: false, language_en: true },
         order: { policyVersion: version, preferences: w015Preferences },
       },
       "staff",
@@ -438,7 +440,7 @@ test("W-015: an application past its charter date is flagged overdue", async () 
   ).rows[0].id as string;
   const schema = (
     await admin.query(
-      "SELECT version, schema_hash FROM service_versions WHERE service_no=42 ORDER BY version DESC LIMIT 1",
+      "SELECT version, schema_hash FROM service_versions WHERE service_no=36 ORDER BY version DESC LIMIT 1",
     )
   ).rows[0];
   const countsBefore = (await req("GET", "/applications/counts", undefined, "approver")).body;
@@ -452,11 +454,11 @@ test("W-015: an application past its charter date is flagged overdue", async () 
   try {
     await fixture.query("BEGIN");
     await fixture.query(
-      "INSERT INTO applications(id,tenant_id,citizen_id,service_no,schema_version,schema_hash,state,created_by,order_mode,reference) VALUES($1,$2,$3,42,$4,$5,'SUBMITTED',$6,'POLICY',$7)",
+      "INSERT INTO applications(id,tenant_id,citizen_id,service_no,schema_version,schema_hash,state,created_by,order_mode,reference) VALUES($1,$2,$3,36,$4,$5,'SUBMITTED',$6,'POLICY',$7)",
       [id, tenantId, citizenId, schema.version, schema.schema_hash, staffId, reference],
     );
     await fixture.query(
-      "INSERT INTO application_order_snapshots(tenant_id,application_id,service_no,policy_version,address_basis,certificate_language,delivery_mode,urgency,statutory_fee_minor,processing_fee_minor,emergency_surcharge_minor,delivery_fee_minor,total_minor,currency) VALUES($1,$2,42,$3,'registered_profile','en','office_collection','normal',0,0,0,0,0,'BDT')",
+      "INSERT INTO application_order_snapshots(tenant_id,application_id,service_no,policy_version,address_basis,certificate_language,delivery_mode,urgency,statutory_fee_minor,processing_fee_minor,emergency_surcharge_minor,delivery_fee_minor,total_minor,currency) VALUES($1,$2,36,$3,'registered_profile','en','office_collection','normal',0,0,0,0,0,'BDT')",
       [tenantId, id, version],
     );
     await fixture.query(
@@ -569,9 +571,51 @@ test("R19/BUG-3: svc1 submit without an order fails early with AMOUNTS_REQUIRED 
 });
 
 test("R19/BUG-4: svc10 submit with BN occupation but no EN pair fails early naming the field", async () => {
-  const created = await req("POST", "/applications", { citizenId, serviceNo: 10, payload: demoPayloads[10] }, "staff");
-  assert.equal(created.status, 201, JSON.stringify(created.body));
-  const submitted = await req("POST", `/applications/${created.body.id}/transition`, { action: "submit" }, "staff");
+  // SAME-TO-SAME (30 Nov 2026): service 10's current form no longer asks
+  // a previous occupation, so a one-sided pair can only arrive on a
+  // pinned REFMATCH-era (v6) application — seeded directly, the way a
+  // pre-upgrade draft would exist in production.
+  const stableJson = (value: any): string =>
+    Array.isArray(value)
+      ? `[${value.map(stableJson).join(",")}]`
+      : value && typeof value === "object"
+        ? `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(",")}}`
+        : JSON.stringify(value);
+  const payload = {
+    address_source: "present",
+    employment_history: "previously_employed",
+    last_occupation: "কৃষক",
+    unemployed_since: "2020-01-01",
+    delivery_language: "bilingual",
+    confirmation: true,
+  };
+  const tenantId = await alphaTenantId();
+  const staffId = (
+    await admin.query("SELECT id FROM platform_users WHERE email='staff@alpha.local.test'")
+  ).rows[0].id as string;
+  const hash = (
+    await admin.query("SELECT schema_hash FROM service_versions WHERE service_no=10 AND version=6")
+  ).rows[0].schema_hash;
+  const id = await transaction(tenantId, async (tx) => {
+    const appRow = (
+      await tx.query(
+        "INSERT INTO applications(tenant_id,citizen_id,service_no,schema_version,schema_hash,created_by) VALUES($1,$2,10,6,$3,$4) RETURNING id",
+        [tenantId, citizenId, hash, staffId],
+      )
+    ).rows[0];
+    await tx.query(
+      "INSERT INTO application_payload_versions(tenant_id,application_id,version,payload,payload_hash,actor_id) VALUES($1,$2,1,$3,$4,$5)",
+      [
+        tenantId,
+        appRow.id,
+        JSON.stringify(payload),
+        createHash("sha256").update(stableJson(payload)).digest("hex"),
+        staffId,
+      ],
+    );
+    return appRow.id as string;
+  });
+  const submitted = await req("POST", `/applications/${id}/transition`, { action: "submit" }, "staff");
   assert.equal(submitted.status, 422, JSON.stringify(submitted.body));
   assert.equal(submitted.body.error.code, "LANGUAGE_VALUE_MISSING");
   assert.match(submitted.body.error.message, /last_occupation_en/);

@@ -161,7 +161,7 @@ before(async () => {
     const created = await request(setup, "/applications", "POST", {
       citizenId: citizens.data.items[0].id,
       serviceNo: 45,
-      payload: { ...getDemoPayload(45), delivery_language: "en" },
+      payload: { ...getDemoPayload(45), language_bn: false, language_en: true },
       order: {
         policyVersion: 1,
         preferences: {

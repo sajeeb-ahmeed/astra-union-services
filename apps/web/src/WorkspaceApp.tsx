@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import {
   operationalServiceNumbers,
   getServiceSchema,
+  effectiveDeliveryLanguage,
   type FormSchema,
 } from "@astra/shared-schemas/web";
 import { api, clearSessionToken, items } from "./api.js";
@@ -1089,6 +1090,26 @@ export function WorkspaceApp({
       null
     );
   }
+  /* Home-office model (owner decision, 30 Nov 2026): the citizen's office
+     is the union in their permanent address. Coverage decides whether
+     service forms open at all; the API gate (UNION_NOT_COVERED) is the
+     hard enforcement behind this display gate. */
+  const [officeCoverage, setOfficeCoverage] = useState<any>(null);
+  const ownCitizenId = role === "citizen" ? ownCitizen()?.id : null;
+  useEffect(() => {
+    if (!ownCitizenId) return;
+    let active = true;
+    api(`/citizens/${ownCitizenId}/office-coverage`)
+      .then((r) => {
+        if (active) setOfficeCoverage(r);
+      })
+      .catch(() => {
+        if (active) setOfficeCoverage(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [ownCitizenId]);
   /* Citizen dashboard + profile (2026-11-26): the citizen home counts now
      come from the citizen-scoped /applications/counts endpoint inside
      CitizenDashboard (one request, not seven). Header state: unread
@@ -1433,7 +1454,7 @@ export function WorkspaceApp({
   const renewalLanguage =
     renewalLanguageChoice && renewalLanguageChoice.id === application?.id
       ? renewalLanguageChoice.language
-      : detailPayload.delivery_language;
+      : effectiveDeliveryLanguage(detailPayload);
   async function openApplication(id: string, push = true) {
     setActionError("");
     setDetail(await api(`/applications/${id}`));
@@ -2569,12 +2590,32 @@ export function WorkspaceApp({
             </p>
           ),
         )}
-        {page === "flow" && flowService !== null && (
+        {page === "flow" && flowService !== null && role === "citizen" && officeCoverage?.status === "uncovered" && (
+          <section className="panel" role="status">
+            <h2>
+              {choose({
+                bn: "আপনার ইউনিয়ন এখনো সেবার আওতায় আসেনি",
+                en: "Your union is not yet covered by our services",
+              })}
+            </h2>
+            <p>
+              {choose({
+                bn: "আপনার প্রোফাইল ঠিক আছে। আপনার ইউনিয়নের অফিস চালু হলেই এখান থেকে আবেদন করা যাবে।",
+                en: "Your profile is fine. You will be able to apply here once your union's office goes live.",
+              })}
+            </p>
+            <button type="button" onClick={() => nav("home")}>
+              {choose({ bn: "ড্যাশবোর্ডে ফিরুন", en: "Back to dashboard" })}
+            </button>
+          </section>
+        )}
+        {page === "flow" && flowService !== null && !(role === "citizen" && officeCoverage?.status === "uncovered") && (
           <ServiceFlow
             key={`${flowService}:${flowCitizen?.id ?? ""}`}
             serviceNo={flowService}
             initialCitizen={flowCitizen}
             selfCitizen={role === "citizen" && !!flowCitizen}
+            accountEmail={role === "citizen" ? session.user.email : null}
             tenant={session.tenant}
             onOpenApplication={(id) => void run(() => openApplication(id))}
             onRegisterCitizen={() => {
@@ -4247,7 +4288,12 @@ export function WorkspaceApp({
                                         order: renewalOrder.order,
                                         payload: {
                                           ...detailPayload,
+                                          // SAME-TO-SAME (30 Nov 2026): carry both
+                                          // language shapes; the server drops
+                                          // whichever the pinned schema lacks.
                                           delivery_language: renewalLanguage,
+                                          language_bn: renewalLanguage !== "en",
+                                          language_en: renewalLanguage !== "bn",
                                         },
                                       }
                                     : {}),

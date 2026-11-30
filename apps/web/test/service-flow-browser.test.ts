@@ -214,8 +214,10 @@ test(
       // (required) and in words, then two yes/no questions — state an
       // occupation? show someone else's income? — that open their fields.
       const form = page.getByTestId("service-application-form");
+      // SAME-TO-SAME (30 Nov 2026): the yes/no questions are radio
+      // groups — one input per option carries the field path.
       for (const path of ["income_info_amount", "income_info_amount_word", "show_profession", "show_other_income"])
-        assert.equal(await form.locator(`[data-field-path="${path}"]`).count(), 1, `${path} is asked`);
+        assert.ok(await form.locator(`[data-field-path="${path}"]`).first().isVisible(), `${path} is asked`);
       for (const path of ["profession_bn", "other_person_name"])
         assert.equal(await form.locator(`[data-field-path="${path}"]`).count(), 0, `${path} stays hidden until chosen`);
 
@@ -228,7 +230,7 @@ test(
       // earner's fields and makes them required.
       await page.getByRole("button", { name: "← Application form" }).click();
       await stepHeading(page).getByText("Application form", { exact: true }).waitFor();
-      await page.locator('[data-field-path="show_other_income"]').selectOption("yes");
+      await page.locator('[data-field-path="show_other_income"][value="yes"]').click();
       await page.locator('[data-field-path="other_person_name"]').waitFor();
       await page.getByRole("button", { name: "Next: fees and delivery" }).click();
       const summary = page.locator(".ax-flow .error-summary");
@@ -242,24 +244,26 @@ test(
 );
 
 test(
-  "Phase 4: the date field accepts a directly typed date and the review lists the entered service details (service 45)",
+  "Phase 4: the date field accepts a directly typed date and the review lists the entered service details (service 25)",
   { timeout: 150000 },
   async () => {
     const browser = await browserInstance();
     try {
       const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
       await signIn(page, "");
-      await startFlow(page, 45);
+      // SAME-TO-SAME (30 Nov 2026): service 45 no longer asks a date;
+      // service 25's marriage date carries the same typed-date behaviour.
+      await startFlow(page, 25);
       await stepHeading(page).getByText("Citizen", { exact: true }).waitFor();
       await page.locator(".ax-citizen").first().waitFor();
       await page.locator(".ax-citizen input").first().check();
       await page.getByRole("button", { name: "Next: application form" }).click();
       await stepHeading(page).getByText("Application form", { exact: true }).waitFor();
 
-      const { residence_since: _demoDate, ...rest } = demoPayloads[45] as Record<string, unknown>;
+      const { marriage_info_date: _demoDate, ...rest } = demoPayloads[25] as Record<string, unknown>;
       await fillApplicationForm(page, rest);
       // Direct typed entry — no calendar widget or spinbutton segments.
-      const date = page.locator('[data-field-path="residence_since"]');
+      const date = page.locator('[data-field-path="marriage_info_date"]');
       assert.equal(await date.getAttribute("type"), "text");
       assert.equal(await date.getAttribute("placeholder"), "YYYY-MM-DD");
       await date.click();
@@ -273,7 +277,7 @@ test(
       // entered, not only the generic summary.
       await stepHeading(page).getByText("Review and submit", { exact: true }).waitFor();
       const details = (await page.locator(".ax-flow-details").textContent()) ?? "";
-      assert.match(details, /Resident since/);
+      assert.match(details, /Date of marriage/);
       // QAFIX-01 (§4 item 10): the review renders human dates, not ISO —
       // the entered 2020-03-04 reads "4 March 2020" here.
       assert.match(details, /4 March 2020/);

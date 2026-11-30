@@ -5,15 +5,17 @@ import pg from "pg";
 import { app } from "../src/app.js";
 import { pool, adminConnectionString } from "../src/db.js";
 import { closePdfBrowser } from "../src/pdf.js";
+import { setOtpProvider } from "../src/otp.js";
 
 /**
- * Demand list (billing plan §3.6, owner-approved 18 Nov 08:01): a signup the
- * Phase 3E gate refuses with 422 UNION_NOT_LISTED is captured for the owner —
- * the name, mobile and claimed geography the flow collected — while the
- * rejection response, and the absence of any account, stay exactly as 3E
- * built them. Repeat attempts from the same phone for the same union fold
- * into one row (attempts counter); attempts without a phone have no stable
- * key and stay separate rows. No other signup outcome captures anything.
+ * Demand list (billing plan §3.6, owner-approved 18 Nov 08:01): a signup
+ * whose claimed union is not covered by any live office is captured for the
+ * owner — the name, mobile and claimed geography the flow collected. Under
+ * the home-office model (30 Nov 2026) the account is still created (hosted
+ * at the default/explicit office; service access is decided by the
+ * coverage gate), so the capture follows success instead of a refusal.
+ * Attempts without a phone have no stable key and stay separate rows. No
+ * other signup outcome captures anything.
  */
 type Session = { cookie: string; csrf: string; user: any };
 const run = randomUUID().slice(0, 8);
@@ -29,7 +31,17 @@ const phone1 = `017${stamp}`;
 const phone2 = `018${stamp}`;
 const phone3 = `019${stamp}`;
 const phone4 = `016${stamp}`;
-const OTP_TOKEN = "a".repeat(64);
+let phone1Token: string;
+const sent: { mobile: string; code: string }[] = [];
+const lastCode = (mobile: string) => [...sent].reverse().find((s) => s.mobile === mobile)!.code;
+async function verifiedToken(mobile: string) {
+  const sentOtp = await req("POST", "/auth/otp/signup", { mobile });
+  assert.equal(sentOtp.status, 202, JSON.stringify(sentOtp.body));
+  const token = sentOtp.body.challengeToken as string;
+  const ok = await req("POST", "/auth/otp/verify", { challengeToken: token, code: lastCode(mobile) });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  return token;
+}
 
 async function req(method: string, path: string, data?: unknown, session?: Session) {
   const response = await fetch(`${base}/api/v1${path}`, {
@@ -76,7 +88,7 @@ async function buildOffice(slug: string, geography?: Record<string, string>): Pr
   assert.equal(created.status, 201, JSON.stringify(created.body));
   return { tenant: created.body, admin: await login(`admin@${slug}.test`) };
 }
-async function signup(email: string, tenantId: string, geography?: Record<string, string>, mobile?: string) {
+async function signup(email: string, tenantId: string, geography?: Record<string, string>, mobile?: string, otpToken?: string) {
   return req("POST", "/auth/signup", {
     email,
     password,
@@ -88,7 +100,7 @@ async function signup(email: string, tenantId: string, geography?: Record<string
     addressBn: "চাহিদা ঠিকানা",
     addressEn: "Demand address",
     ...(geography ? { geography } : {}),
-    ...(mobile ? { mobile, otpToken: OTP_TOKEN } : {}),
+    ...(mobile ? { mobile, otpToken: otpToken ?? (await verifiedToken(mobile)) } : {}),
   });
 }
 const wardOf = async (unionCode: string) =>
@@ -109,6 +121,7 @@ const demandCount = async (where: string, params: unknown[]) =>
     .rows[0].n as number;
 
 before(async () => {
+  setOtpProvider({ async send({ mobile, code }) { sent.push({ mobile, code }); } });
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.on("listening", resolve));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -132,23 +145,22 @@ before(async () => {
   unlistedCode = unlisted.code;
 });
 after(async () => {
+  setOtpProvider(null);
   await closePdfBrowser();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await admin.end();
   await pool.end();
 });
 
-test("demand: a blocked signup is captured exactly once — no account, the 422 unchanged", async () => {
+test("demand: an uncovered signup succeeds and is captured exactly once", async () => {
   const email = `demand-blocked-${run}@synthetic.test`;
   const geo = await geoFor(unlistedCode);
-  const blocked = await signup(email, officeA.tenant.id, geo, phone1);
-  assert.equal(blocked.status, 422, JSON.stringify(blocked.body));
-  assert.equal(blocked.body.error.code, "UNION_NOT_LISTED");
-  assert.match(blocked.body.error.message, /এই ইউনিয়ন এখনো DigitalUnion-এ যুক্ত হয়নি/);
-  assert.match(blocked.body.error.message, /This union has not joined DigitalUnion yet/);
+  phone1Token = await verifiedToken(phone1);
+  const blocked = await signup(email, officeA.tenant.id, geo, phone1, phone1Token);
+  assert.equal(blocked.status, 201, JSON.stringify(blocked.body));
 
   const users = await admin.query("SELECT count(*)::int AS n FROM platform_users WHERE email=$1", [email]);
-  assert.equal(users.rows[0].n, 0, "a blocked signup creates no account");
+  assert.equal(users.rows[0].n, 1, "the account is created under the home-office model");
 
   const rows = await demandByPhone(phone1);
   assert.equal(rows.length, 1, "exactly one demand row is captured");
@@ -161,20 +173,16 @@ test("demand: a blocked signup is captured exactly once — no account, the 422 
   assert.equal(rows[0].attempts, 1);
 });
 
-test("demand: repeats fold by phone + union; a new phone and phoneless attempts stay separate", async () => {
+test("demand: a repeat phone is refused as taken; a new phone and phoneless attempts stay separate", async () => {
   const geo = await geoFor(unlistedCode);
-  const again = await signup(`demand-repeat-${run}@synthetic.test`, officeA.tenant.id, geo, phone1);
-  assert.equal(again.status, 422, JSON.stringify(again.body));
+  const again = await signup(`demand-repeat-${run}@synthetic.test`, officeA.tenant.id, geo, phone1, phone1Token);
+  assert.equal(again.status, 409, JSON.stringify(again.body));
   const folded = await demandByPhone(phone1);
-  assert.equal(folded.length, 1, "the repeat attempt folds into the same row");
-  assert.equal(folded[0].attempts, 2);
-  assert.ok(
-    new Date(folded[0].last_attempt_at).getTime() >= new Date(folded[0].first_attempt_at).getTime(),
-    "last_attempt_at is refreshed",
-  );
+  assert.equal(folded.length, 1, "the refused repeat captures nothing new");
+  assert.equal(folded[0].attempts, 1);
 
   const other = await signup(`demand-other-${run}@synthetic.test`, officeA.tenant.id, geo, phone2);
-  assert.equal(other.status, 422, JSON.stringify(other.body));
+  assert.equal(other.status, 201, JSON.stringify(other.body));
   const otherRows = await demandByPhone(phone2);
   assert.equal(otherRows.length, 1);
   assert.equal(otherRows[0].attempts, 1);
@@ -182,7 +190,7 @@ test("demand: repeats fold by phone + union; a new phone and phoneless attempts 
   const phonelessBefore = await demandCount("phone IS NULL AND union_code=$1", [unlistedCode]);
   for (const tag of ["one", "two"]) {
     const res = await signup(`demand-nophone-${tag}-${run}@synthetic.test`, officeA.tenant.id, geo);
-    assert.equal(res.status, 422, JSON.stringify(res.body));
+    assert.equal(res.status, 201, JSON.stringify(res.body));
   }
   const phonelessAfter = await demandCount("phone IS NULL AND union_code=$1", [unlistedCode]);
   assert.equal(
@@ -239,7 +247,7 @@ test("demand: the owner lists attempts and per-union totals; other roles cannot"
   assert.ok(mine, "the captured attempt is listed for the owner");
   assert.equal(mine.nameEn, "Demand Citizen");
   assert.equal(mine.unionCode, unlistedCode);
-  assert.equal(mine.attempts, 2);
+  assert.equal(mine.attempts, 1);
   assert.ok(mine.unionEn, "the union name is resolved from the geo dataset");
   assert.ok(mine.upazilaEn, "the upazila name is resolved from the geo dataset");
 
@@ -249,6 +257,6 @@ test("demand: the owner lists attempts and per-union totals; other roles cannot"
   const union = list.body.byUnion.find((u: any) => u.unionCode === unlistedCode);
   assert.ok(union, "the union appears in the per-union totals");
   assert.ok(union.people >= 4, `people counts every captured row (got ${union.people})`);
-  assert.ok(union.attempts >= 5, `attempts sums the folded counters (got ${union.attempts})`);
+  assert.ok(union.attempts >= 4, `attempts sums the captured counters (got ${union.attempts})`);
   assert.ok(union.unionEn, "the per-union total carries the resolved union name");
 });

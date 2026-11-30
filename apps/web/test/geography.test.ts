@@ -154,9 +154,26 @@ async function launch() {
   return chromium.launch({ headless: true, executablePath });
 }
 async function choose(page: Page, level: string, code: string) {
-  const selector = page.locator(`#signup-geo-${level}`);
+  const selector = page.locator(`#profile-geo-${level}`);
   await selector.locator(`option[value="${code}"]`).waitFor({ state: "attached" });
   await selector.selectOption(code);
+}
+// Home-office model (30 Nov 2026): registration has no area cascade or
+// office picker. The geography cascade lives on the citizen profile —
+// sign up (hosted at the configured default office), land in the
+// workspace, and open the profile to drive it.
+async function openProfileCascade(page: Page) {
+  const unique = Date.now();
+  await page.goto(`${origin}/register`);
+  assert.equal(await page.locator("#signup-office").count(), 0, "no office picker at registration");
+  await page.locator("#signup-name").fill("Cascade Citizen");
+  await page.locator("#signup-mobile").fill(`017${String(unique).slice(-8)}`);
+  await page.locator("#signup-password").fill("Cascade-Pass1!");
+  await page.locator("#signup-email").fill(`cascade-${unique}@example.test`);
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
+  await page.getByRole("button", { name: /Complete now/ }).click();
+  await page.locator("#profile-geo-division").waitFor();
 }
 
 test("geography browser: mobile cascade uses parent IDs, clears descendants and handles a source coverage gap", { timeout: 45000 }, async () => {
@@ -168,69 +185,32 @@ test("geography browser: mobile cascade uses parent IDs, clears descendants and 
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("request", (request) => { if (request.url().includes("/geography/")) lookupRequests.push(request.url()); });
   const union = readSource("unions").find((row) => row.upazilaCode === "upa-001")!;
-  // BUNDLE06-R5 C4: the registration form is a stepper, so the account
-  // fields live on a later step — onboard a mapped office for this union
-  // first so the flow can reach them.
-  const officeName = `Cascade Union Office ${Date.now()}`;
-  {
-    const owner = await browser.newContext();
-    const login = await owner.request.post(`${origin}/api/v1/auth/login`, { data: { email: "owner@astra.demo.test", password: "Demo-Phase1!" } });
-    const created = await owner.request.post(`${origin}/api/v1/owner/tenants`, {
-      headers: { "X-CSRF-Token": (await login.json()).csrfToken },
-      data: {
-        slug: `cascade-union-${Date.now()}`,
-        nameBn: "অবস্থান ইউনিয়ন অফিস",
-        nameEn: officeName,
-        officeType: "UNION",
-        geography: { divisionCode: "div-01", districtCode: "dis-01", upazilaCode: "upa-001", unionCode: union.code },
-        adminEmail: `admin@cascade-union-${Date.now()}.test`,
-        adminName: "Cascade Union Admin",
-        adminPassword: "Cascade-Union-Ad1!",
-      },
-    });
-    assert.equal(created.status(), 201, await created.text());
-    await owner.close();
-  }
   try {
-    await page.goto(`${origin}/register`);
+    await openProfileCascade(page);
     await choose(page, "division", "div-01");
     await choose(page, "district", "dis-01");
     await choose(page, "upazila", "upa-001");
     await choose(page, "union", union.code);
     await choose(page, "ward", `${union.code}-w01`);
-    assert.equal(await page.locator("#signup-geo-ward option[value]:not([value=''])").count(), 9);
-    assert.equal(await page.locator("#signup-geo-division option:checked").innerText(), "Dhaka");
-    // Language switch on the area step keeps the selected geography.
+    assert.equal(await page.locator("#profile-geo-ward option[value]:not([value=''])").count(), 9);
+    assert.equal(await page.locator("#profile-geo-division option:checked").innerText(), "Dhaka");
+    // Language switch keeps the selected geography.
     await page.getByRole("group", { name: "Language / ভাষা" }).getByRole("button", { name: "বাংলা", exact: true }).click();
     assert.equal(await page.locator("html").getAttribute("lang"), "bn");
-    assert.equal(await page.locator("#signup-geo-division option:checked").innerText(), "ঢাকা");
-    assert.equal(await page.locator("#signup-geo-ward").inputValue(), `${union.code}-w01`);
+    assert.equal(await page.locator("#profile-geo-division option:checked").innerText(), "ঢাকা");
+    assert.equal(await page.locator("#profile-geo-ward").inputValue(), `${union.code}-w01`);
     await page.getByRole("group", { name: "Language / ভাষা" }).getByRole("button", { name: "English", exact: true }).click();
-    // REG-UX Phase 1: one screen — the office picker sits under "Change" and
-    // closes once an office is chosen; the typed fields stay on the same screen.
-    const officeOption = page.locator("#signup-office option").filter({ hasText: officeName });
-    await officeOption.waitFor({ state: "attached" });
-    await page.getByLabel("Select office", { exact: true }).selectOption((await officeOption.getAttribute("value"))!);
-    await page.locator(".du-signup-office-name").getByText(officeName).waitFor();
-    await page.locator("#signup-name").fill("Preserve my draft");
-    await page.getByRole("group", { name: "Language / ভাষা" }).getByRole("button", { name: "বাংলা", exact: true }).click();
-    assert.equal(await page.locator("html").getAttribute("lang"), "bn");
-    assert.equal(await page.locator("#signup-name").inputValue(), "Preserve my draft");
-    await page.getByRole("group", { name: "Language / ভাষা" }).getByRole("button", { name: "English", exact: true }).click();
-    assert.equal(await page.locator("#signup-name").inputValue(), "Preserve my draft");
-    // Reopen the picker: the chosen area is kept, and changing the division still clears descendants.
-    await page.getByRole("button", { name: "Change", exact: true }).click();
-    assert.equal(await page.locator("#signup-geo-ward").inputValue(), `${union.code}-w01`);
+    // Changing the division still clears descendants.
     await choose(page, "division", "div-06");
-    for (const level of ["district", "upazila", "union", "ward"]) assert.equal(await page.locator(`#signup-geo-${level}`).inputValue(), "", `${level} must clear after changing division`);
+    for (const level of ["district", "upazila", "union", "ward"]) assert.equal(await page.locator(`#profile-geo-${level}`).inputValue(), "", `${level} must clear after changing division`);
     const gap = readSource("upazilas").find((row) => row.code === "upa-388")!;
     await choose(page, "district", gap.districtCode!);
     await choose(page, "upazila", gap.code);
-    await page.locator("#signup-geo-union-help").waitFor();
-    assert.equal(await page.locator("#signup-geo-union option[value]:not([value=''])").count(), 0);
-    assert.equal(await page.locator("#signup-geo-ward").isDisabled(), true);
+    await page.locator("#profile-geo-union-help").waitFor();
+    assert.equal(await page.locator("#profile-geo-union option[value]:not([value=''])").count(), 0);
+    assert.equal(await page.locator("#profile-geo-ward").isDisabled(), true);
     await choose(page, "division", "div-01");
-    await page.locator('#signup-geo-district option[value="dis-01"]').waitFor({ state: "attached" });
+    await page.locator('#profile-geo-district option[value="dis-01"]').waitFor({ state: "attached" });
     assert.equal(lookupRequests.filter((request) => request.endsWith("/geography/districts?parentCode=div-01")).length, 1, "Returning to a parent should reuse its lookup cache");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     assert.deepEqual(errors, []);
@@ -249,56 +229,28 @@ test("geography browser: failed child lookup exposes retry and a retry retrieves
       if (attempts === 1) await route.abort("failed");
       else await route.continue();
     });
-    await page.goto(`${origin}/register`);
+    await openProfileCascade(page);
     await choose(page, "division", "div-01");
-    await page.locator("#signup-geo-district-help").getByRole("button", { name: /Retry.*district/i }).click();
+    await page.locator("#profile-geo-district-help").getByRole("button", { name: /Retry.*district/i }).click();
     await choose(page, "district", "dis-01");
     assert.equal(attempts, 2);
-    assert.equal(await page.locator("#signup-geo-district").inputValue(), "dis-01");
-    assert.equal(await page.locator("#signup-geo-district-help").count(), 0);
+    assert.equal(await page.locator("#profile-geo-district").inputValue(), "dis-01");
+    assert.equal(await page.locator("#profile-geo-district-help").count(), 0);
   } finally { await browser.close(); }
 });
 
-test("geography browser: mobile registration derives the office's area and a server-generated reference", { timeout: 60000 }, async () => {
+test("geography browser: mobile registration needs no office and mints a server-generated reference", { timeout: 60000 }, async () => {
   const browser = await launch(), page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.addInitScript(() => { if (!localStorage.getItem("astra.language")) localStorage.setItem("astra.language", "en"); });
-  const union = readSource("unions").find((row) => row.upazilaCode === "upa-001")!;
-  const geo = { divisionCode: "div-01", districtCode: "dis-01", upazilaCode: "upa-001", unionCode: union.code, wardCode: `${union.code}-w01` };
   const email = `geography-browser-${Date.now()}@example.test`;
   const password = "Geo-Browser-Pa1!";
-  // Phase 3E (§3.6): registration only offers offices that serve the selected
-  // union — onboard a mapped office for this union first.
-  const officeName = `Geography Union Office ${Date.now()}`;
-  {
-    const owner = await browser.newContext();
-    const login = await owner.request.post(`${origin}/api/v1/auth/login`, { data: { email: "owner@astra.demo.test", password: "Demo-Phase1!" } });
-    const created = await owner.request.post(`${origin}/api/v1/owner/tenants`, {
-      headers: { "X-CSRF-Token": (await login.json()).csrfToken },
-      data: {
-        slug: `geography-union-${Date.now()}`,
-        nameBn: "অবস্থান ইউনিয়ন অফিস",
-        nameEn: officeName,
-        officeType: "UNION",
-        geography: { divisionCode: geo.divisionCode, districtCode: geo.districtCode, upazilaCode: geo.upazilaCode, unionCode: geo.unionCode },
-        adminEmail: `admin@geography-union-${Date.now()}.test`,
-        adminName: "Geography Union Admin",
-        adminPassword: "Geo-Union-Admin1!",
-      },
-    });
-    assert.equal(created.status(), 201, await created.text());
-    await owner.close();
-  }
   try {
     await page.goto(`${origin}/register`);
     // REG-UX Phase 1: one screen — "Create account" is there from the start.
+    // Home-office model: no area cascade, no office picker at registration.
     await page.getByRole("button", { name: "Create account", exact: true }).waitFor();
-    const { wardCode: _ward, ...officeArea } = geo;
-    for (const [level, code] of Object.entries(officeArea)) await choose(page, level.replace("Code", ""), code);
-    const option = page.locator("#signup-office option").filter({ hasText: officeName });
-    await option.waitFor({ state: "attached" });
-    const office = await option.getAttribute("value");
-    assert.ok(office);
-    await page.locator("#signup-office").selectOption(office);
+    assert.equal(await page.locator("#signup-office").count(), 0, "no office picker at registration");
+    assert.equal(await page.locator("#signup-geo-division").count(), 0, "no area cascade at registration");
     const fields = { name: "Geography Browser Citizen", mobile: `018${String(Date.now()).slice(-8)}`, password, email };
     for (const [field, value] of Object.entries(fields)) await page.locator(`#signup-${field}`).fill(value);
     assert.equal(await page.locator("#signup-syntheticReference").count(), 0);
@@ -306,8 +258,9 @@ test("geography browser: mobile registration derives the office's area and a ser
     await page.getByRole("button", { name: "Create account", exact: true }).click();
     const response = await submitted;
     assert.equal(response.status(), 201, await response.text());
-    // The short form makes no area claim: the area is the office's own; the ward is deferred.
+    // The short form makes no area or office claim at all.
     assert.equal("geography" in response.request().postDataJSON(), false);
+    assert.equal("tenantId" in response.request().postDataJSON(), false);
     // PORTAL-B: signup signs the new citizen straight in.
     await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
     const loggedIn = await page.request.post(`${origin}/api/v1/auth/login`, { data: { email, password } });
@@ -316,7 +269,10 @@ test("geography browser: mobile registration derives the office's area and a ser
     const profile = await page.request.get(`${origin}/api/v1/profile`);
     assert.equal(profile.status(), 200);
     const saved = await profile.json();
-    assert.deepEqual(saved.geography, officeArea);
+    // Hosted at the configured default office (alpha, a legacy office with
+    // no declared geography): no permanent geography yet, legacy coverage.
+    assert.equal(saved.geography, null);
+    assert.equal(saved.officeCoverage?.status, "legacy_office");
     assert.equal("syntheticReference" in response.request().postDataJSON(), false);
     const citizens = await page.request.get(`${origin}/api/v1/citizens`);
     assert.equal(citizens.status(), 200);
@@ -339,45 +295,13 @@ test("language browser: preference persists across public pages and authenticate
   // no button named "Continue".
   await page.addInitScript(() => { if (!localStorage.getItem("astra.language")) localStorage.setItem("astra.language", "en"); });
 
-  // BUNDLE06-R5 C4: the registration form is a stepper — the email field
-  // lives on the account step, so reach it through area + office first.
-  const union = readSource("unions").find((row) => row.upazilaCode === "upa-001")!;
-  const officeName = `Language Union Office ${Date.now()}`;
   try {
-    // BUNDLE06-R5: office setup lives inside try so a setup failure still
-    // reaches finally/browser.close() — a throw before try stranded the
-    // browser and hung this file for 17 minutes in the first rerun.
-    // (Admin passwords cap at 18 chars: "Language-Union-Ad1!" is 19 and
-    // was rejected with 422 INPUT_INVALID.)
-    const owner = await browser.newContext();
-    const login = await owner.request.post(`${origin}/api/v1/auth/login`, { data: { email: "owner@astra.demo.test", password: "Demo-Phase1!" } });
-    const created = await owner.request.post(`${origin}/api/v1/owner/tenants`, {
-      headers: { "X-CSRF-Token": (await login.json()).csrfToken },
-      data: {
-        slug: `language-union-${Date.now()}`,
-        nameBn: "ভাষা ইউনিয়ন অফিস",
-        nameEn: officeName,
-        officeType: "UNION",
-        geography: { divisionCode: "div-01", districtCode: "dis-01", upazilaCode: "upa-001", unionCode: union.code },
-        adminEmail: `admin@language-union-${Date.now()}.test`,
-        adminName: "Language Union Admin",
-        adminPassword: "Language-Union-A1!",
-      },
-    });
-    assert.equal(created.status(), 201, await created.text());
-    await owner.close();
+    // Home-office model: the one-screen form carries the email field from
+    // the start — no area or office step precedes it.
     await page.goto(`${origin}/register`);
-    for (const [level, code] of [["division", "div-01"], ["district", "dis-01"], ["upazila", "upa-001"], ["union", union.code], ["ward", `${union.code}-w01`]]) await choose(page, level, code);
-    const officeOption = page.locator("#signup-office option").filter({ hasText: officeName });
-    await officeOption.waitFor({ state: "attached" });
-    await page.getByLabel("Select office", { exact: true }).selectOption((await officeOption.getAttribute("value"))!);
     await page.locator("#signup-email").fill("language-retention@example.test");
     await page.getByRole("group", { name: "Language / ভাষা" }).getByRole("button", { name: "বাংলা", exact: true }).click();
     assert.equal(await page.locator("#signup-email").inputValue(), "language-retention@example.test");
-    // Still in Bangla here (the page tour below asserts bn persists): reopen the
-    // office picker with its Bangla label; the chosen area is kept.
-    await page.getByRole("button", { name: "অন্য ইউনিয়নের হলে বদলান", exact: true }).click();
-    assert.equal(await page.locator("#signup-geo-division").inputValue(), "div-01");
     for (const route of ["/services", "/offices", "/notices", "/help", "/verify", "/tracking", "/policies"]) {
       await page.goto(origin + route);
       // Task C: wait for the mounted page shell (observable ready

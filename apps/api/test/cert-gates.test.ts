@@ -16,10 +16,10 @@
  */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes, randomUUID } from "node:crypto";
-import { getDemoPayload } from "@astra/shared-schemas";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createSyntheticPayload, getDemoPayload, getServiceSchema } from "@astra/shared-schemas";
 import { app } from "../src/app.js";
-import { pool } from "../src/db.js";
+import { pool, transaction } from "../src/db.js";
 import { closePdfBrowser } from "../src/pdf.js";
 import { assertCertificateGates } from "../src/cert-gates.js";
 
@@ -271,25 +271,25 @@ test("W-002 unit: service 1 needs its order snapshot; a zero total is data, not 
 
 test("W-002 unit: services 41/42 need fee components or an order; a zero fee is data", () => {
   assert.equal(
-    gateCode(() => assertCertificateGates(prepared(41, getDemoPayload(41), { signature: true }))),
+    gateCode(() => assertCertificateGates(prepared(41, createSyntheticPayload(getServiceSchema(41)), { signature: true }))),
     "AMOUNTS_REQUIRED",
   );
   assert.equal(
     gateCode(() =>
       assertCertificateGates(
-        prepared(41, { ...getDemoPayload(41), premises_fee_licence: 0 }, { signature: true }),
+        prepared(41, { ...createSyntheticPayload(getServiceSchema(41)), premises_fee_licence: 0 }, { signature: true }),
       ),
     ),
     null,
   );
   assert.equal(
-    gateCode(() => assertCertificateGates(prepared(42, getDemoPayload(42), { signature: true }))),
+    gateCode(() => assertCertificateGates(prepared(42, createSyntheticPayload(getServiceSchema(42)), { signature: true }))),
     "AMOUNTS_REQUIRED",
   );
   assert.equal(
     gateCode(() =>
       assertCertificateGates(
-        prepared(42, { ...getDemoPayload(42), trade_fee_new: 0 }, { signature: true }),
+        prepared(42, { ...createSyntheticPayload(getServiceSchema(42)), trade_fee_new: 0 }, { signature: true }),
       ),
     ),
     null,
@@ -297,7 +297,7 @@ test("W-002 unit: services 41/42 need fee components or an order; a zero fee is 
   assert.equal(
     gateCode(() =>
       assertCertificateGates(
-        prepared(42, getDemoPayload(42), { signature: true, order: { totalMinor: 0 } }),
+        prepared(42, createSyntheticPayload(getServiceSchema(42)), { signature: true, order: { totalMinor: 0 } }),
       ),
     ),
     null,
@@ -305,7 +305,11 @@ test("W-002 unit: services 41/42 need fee components or an order; a zero fee is 
 });
 
 test("W-002 unit: a one-sided BN/EN pair blocks and names the missing field; a full pair passes", () => {
-  const oneSided = prepared(10, getDemoPayload(10), { signature: true });
+  // SAME-TO-SAME (30 Nov 2026): service 10's current form no longer asks
+  // a previous occupation; the pair survives on pinned REFMATCH-era
+  // payloads, which the gate must still protect. The payloads below are
+  // that pinned shape.
+  const oneSided = prepared(10, { last_occupation: "কৃষক" }, { signature: true });
   let missing: string[] | undefined;
   try {
     assertCertificateGates(oneSided);
@@ -318,7 +322,7 @@ test("W-002 unit: a one-sided BN/EN pair blocks and names the missing field; a f
   assert.equal(
     gateCode(() =>
       assertCertificateGates(
-        prepared(10, { ...getDemoPayload(10), last_occupation_en: "Sample" }, { signature: true }),
+        prepared(10, { last_occupation: "কৃষক", last_occupation_en: "Farmer" }, { signature: true }),
       ),
     ),
     null,
@@ -382,16 +386,49 @@ test("W-002 api/demo: a one-sided language pair blocks at submit in demo mode to
   // R19: the pair check now runs at submit so the application can never
   // reach APPROVED and trap there; the issuance gate itself is covered
   // by the W-002 unit tests above.
-  const created = await api(
-    "POST",
-    "/applications",
-    { citizenId: demoOffice.citizenId, serviceNo: 10, payload: getDemoPayload(10) },
-    demoOffice.citizen,
-  );
-  assert.equal(created.status, 201, JSON.stringify(created.body));
+  // SAME-TO-SAME (30 Nov 2026): service 10's current form no longer asks
+  // a previous occupation, so a one-sided pair can only arrive on a
+  // pinned REFMATCH-era (v6) application — seeded directly, the way a
+  // pre-upgrade draft would exist in production.
+  const stableJson = (value: any): string =>
+    Array.isArray(value)
+      ? `[${value.map(stableJson).join(",")}]`
+      : value && typeof value === "object"
+        ? `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(",")}}`
+        : JSON.stringify(value);
+  const payload = {
+    address_source: "present",
+    employment_history: "previously_employed",
+    last_occupation: "কৃষক",
+    unemployed_since: "2020-01-01",
+    delivery_language: "bilingual",
+    confirmation: true,
+  };
+  const hash = (
+    await pool.query("SELECT schema_hash FROM service_versions WHERE service_no=10 AND version=6")
+  ).rows[0].schema_hash;
+  const id = await transaction(demoOffice.office.id, async (tx) => {
+    const appRow = (
+      await tx.query(
+        "INSERT INTO applications(tenant_id,citizen_id,service_no,schema_version,schema_hash,created_by) VALUES($1,$2,10,6,$3,$4) RETURNING id",
+        [demoOffice.office.id, demoOffice.citizenId, hash, demoOffice.citizen.user.id],
+      )
+    ).rows[0];
+    await tx.query(
+      "INSERT INTO application_payload_versions(tenant_id,application_id,version,payload,payload_hash,actor_id) VALUES($1,$2,1,$3,$4,$5)",
+      [
+        demoOffice.office.id,
+        appRow.id,
+        JSON.stringify(payload),
+        createHash("sha256").update(stableJson(payload)).digest("hex"),
+        demoOffice.citizen.user.id,
+      ],
+    );
+    return appRow.id as string;
+  });
   const blocked = await api(
     "POST",
-    `/applications/${created.body.id}/transition`,
+    `/applications/${id}/transition`,
     { action: "submit" },
     demoOffice.citizen,
   );
@@ -408,10 +445,12 @@ test("W-002 api/demo: a money service without fees or an order blocks at submit 
   await uploadSyntheticSignature(demoOffice);
   // R19: same submit-time guard as the pair check; the issuance gate
   // itself is covered by the W-002 unit tests above.
+  // Service 1 carries the AMOUNTS submit guard (the same guard covers
+  // 41/42; ALL47-01 exercises their order-backed path).
   const created = await api(
     "POST",
     "/applications",
-    { citizenId: demoOffice.citizenId, serviceNo: 42, payload: getDemoPayload(42) },
+    { citizenId: demoOffice.citizenId, serviceNo: 1, payload: getDemoPayload(1) },
     demoOffice.citizen,
   );
   assert.equal(created.status, 201, JSON.stringify(created.body));

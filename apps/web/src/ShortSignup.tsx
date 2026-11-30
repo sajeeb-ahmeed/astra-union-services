@@ -2,10 +2,11 @@
  * REG-UX Phase 1 — one-screen citizen signup (design note §2.1, guide §6).
  *
  * Three required typed fields (name, mobile, password) + optional email + optional
- * photo (ঐচ্ছিক). The office is preselected as a DEFAULT (K3), shown as plain text
- * with a "Change" affordance that reveals the area/office selector only for those
- * who need it. Everything else (second-script name, date of birth, address, ward)
- * is asked at the first application — never here.
+ * photo (ঐচ্ছিক). Home-office model (owner decision, 30 Nov 2026): registration
+ * never asks for an office — the citizen's office is the union in their permanent
+ * address, completed in the profile and resolved server-side. Everything else
+ * (second-script name, date of birth, address, ward) is asked at the first
+ * application — never here.
  *
  * Errors are shown at the field they belong to (EMAIL_TAKEN / IDENTIFIER_TAKEN carry
  * `error.field`; zod issues carry a path), with a sign-in affordance for a taken
@@ -41,23 +42,10 @@ function readPhoto(file: File) {
 }
 
 export function ShortSignupForm({
-  tenantId,
-  officeLabel,
-  officeLoading,
-  changingOffice,
-  onChangeOffice,
-  officeSelector,
   onRegistered,
   onSignIn,
   choose,
 }: {
-  tenantId: string;
-  officeLabel: string;
-  officeLoading: boolean;
-  changingOffice: boolean;
-  onChangeOffice: (open: boolean) => void;
-  /** The existing area cascade + office select, rendered only while changing. */
-  officeSelector: React.ReactNode;
   onRegistered: (result: ShortSignupResult) => void;
   onSignIn: (identifier?: string) => void;
   choose: (text: { bn: string; en: string }) => string;
@@ -133,16 +121,6 @@ export function ShortSignupForm({
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!tenantId) {
-      setPageError(
-        choose({
-          bn: "নিবন্ধনের জন্য একটি অফিস বেছে নিন।",
-          en: "Choose the office you are registering with.",
-        }),
-      );
-      onChangeOffice(true);
-      return;
-    }
     setWorking(true);
     setPageError("");
     setErrors({});
@@ -150,7 +128,6 @@ export function ShortSignupForm({
     const mobile = asciiDigits(form.mobile.trim());
     try {
       const created: any = await api("/auth/signup", "POST", {
-        tenantId,
         name: form.name.trim(),
         mobile,
         password: form.password,
@@ -319,26 +296,6 @@ export function ShortSignupForm({
 
   return (
     <form className="du-short-signup" onSubmit={submit} noValidate={false}>
-      <div className="du-signup-office" aria-live="polite">
-        <span className="du-signup-office-label">{choose({ bn: "আপনার অফিস", en: "Your office" })}</span>
-        <strong className="du-signup-office-name">
-          {officeLoading
-            ? choose({ bn: "অফিস খোঁজা হচ্ছে…", en: "Finding your office…" })
-            : officeLabel || choose({ bn: "অফিস বেছে নিন", en: "Choose an office" })}
-        </strong>
-        <button
-          type="button"
-          className="text-button"
-          aria-expanded={changingOffice}
-          onClick={() => onChangeOffice(!changingOffice)}
-        >
-          {changingOffice
-            ? choose({ bn: "বন্ধ করুন", en: "Close" })
-            : choose({ bn: "অন্য ইউনিয়নের হলে বদলান", en: "Change" })}
-        </button>
-      </div>
-      {changingOffice && <div className="du-signup-office-picker">{officeSelector}</div>}
-
       <div className="du-signup-fields">
         <label htmlFor={"signup-name"}>
           <span className="du-label-text">
@@ -523,7 +480,7 @@ export function ShortSignupForm({
         })}
       </p>
       <div className="registration-actions">
-        <button type="submit" className="du-btn-primary" disabled={working || officeLoading}>
+        <button type="submit" className="du-btn-primary" disabled={working}>
           {working
             ? choose({ bn: "অ্যাকাউন্ট খোলা হচ্ছে…", en: "Creating account…" })
             : choose({ bn: "অ্যাকাউন্ট খুলুন", en: "Create account" })}

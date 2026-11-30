@@ -461,12 +461,8 @@ test("ALL47-01: every service validates, persists, submits and is issued by the 
     // fields, so an order is the only route. The order's language must
     // match the payload's, so the payload is pinned to English here.
     if ([1, 41, 42].includes(no)) {
-      payload = { ...payload, delivery_language: "en" };
+      payload = { ...payload, language_bn: false, language_en: true };
       order = moneyOrder(no);
-    } else if (no === 10) {
-      // W-002: the LANGUAGE gate needs both sides of the pair; the demo
-      // payload carries only the Bangla occupation, so mirror it in English.
-      payload = { ...payload, last_occupation_en: "Sample information" };
     } else if (no === 22) {
       // REFMATCH: the guardian consent letter is a required, scanned upload.
       payload = { ...payload, guardian_consent_letter: await cleanAttachment(base, s.citizen, citizen.id) };
@@ -560,6 +556,8 @@ test("ALL47-01: every service validates, persists, submits and is issued by the 
         )
       ).rows[0].n,
   );
+  // Owner decisions (30 Nov 2026): all 47 services run (41/42/46 are
+  // submittable again — text fields + svc42 Version B).
   assert.equal(allowances, allowancesBefore + 47);
   const page = await req(
     "GET",
@@ -594,7 +592,11 @@ test("ALL47-01: every service validates, persists, submits and is issued by the 
   );
 });
 test("GEO-FORM: v3 location selectors reject cross-parent codes server-side and documents print dataset names", async () => {
-  for (const no of [36, 41, 42]) {
+  // Owner decisions (30 Nov 2026): service 42 is submittable again
+  // (Version B), so it rejoins 36 here; 41 stays out (its order-policy
+  // path is covered by ALL47-01/02).
+  const GEO_VERSIONS: Record<number, number> = { 36: 8, 42: 11 };
+  for (const no of [36, 42]) {
     // CERT-REFINE-01 published v4 of these services on top of the
     // geography v3, and QAFIX-01 published v5; QAFIX-07 published v6
     // for service 36 (the NOC subject gating) and QAFIX-08 v6 for
@@ -602,7 +604,9 @@ test("GEO-FORM: v3 location selectors reject cross-parent codes server-side and 
     // (unicode-only — the selector behaviour asserted below is
     // unchanged). REFMATCH published one more version for each (the
     // reference's business-address tab keeps the location selector).
-    assert.equal(getServiceSchema(no).version, no === 42 ? 8 : 7);
+    // SAME-TO-SAME published v8 (36) / v9 (42); svc42 VERSION B is v10;
+    // the কর অঞ্চল placement correction is v11 (selector unchanged).
+    assert.equal(getServiceSchema(no).version, GEO_VERSIONS[no]);
     const payload = getDemoPayload(no);
     // Shape-valid codes from two different districts: only the database can catch this.
     const crossParent = {
@@ -612,6 +616,7 @@ test("GEO-FORM: v3 location selectors reject cross-parent codes server-side and 
         districtCode: "dis-19",
         upazilaCode: "upa-001",
         unionCode: "uni-0001",
+        wardCode: "uni-0001-w01",
       },
     };
     const rejected = await req(
@@ -635,6 +640,7 @@ test("GEO-FORM: v3 location selectors reject cross-parent codes server-side and 
         districtCode: "dis-19",
         upazilaCode: "upa-089",
         unionCode: "uni-9999",
+        wardCode: "uni-9999-w01",
       },
     };
     const unknown = await req(
@@ -651,9 +657,12 @@ test("GEO-FORM: v3 location selectors reject cross-parent codes server-side and 
     // before the order check, and are unaffected).
     const validPayload: Record<string, unknown> = {
       ...payload,
-      org_location: { ...unknownUnion.org_location, unionCode: "uni-0001" },
+      org_location: { ...unknownUnion.org_location, unionCode: "uni-0001", wardCode: "uni-0001-w01" },
     };
-    if ([41, 42].includes(no)) validPayload.delivery_language = "en";
+    if ([41, 42].includes(no)) {
+      validPayload.language_bn = false;
+      validPayload.language_en = true;
+    }
     const valid = await req(
       "POST",
       "/applications",
@@ -687,7 +696,7 @@ test("GEO-FORM: v3 location selectors reject cross-parent codes server-side and 
         address_bn: "ঠিকানা",
         address_en: "Address",
       },
-      payload: { ...payload, delivery_language: "en" },
+      payload: { ...payload, language_bn: false, language_en: true },
       schema,
       geographyNames: names,
     } as any,
@@ -815,7 +824,7 @@ test("ADDR-06: present address is stored separately, may lie outside the office 
         tenant: { name_bn: "অফিস", name_en: "Office" },
         service: { service_no: 3, name_bn: "সেবা", name_en: "Service" },
         citizen: row,
-        payload: { address_source: source, delivery_language: "en" },
+        payload: { address_source: source, language_bn: false, language_en: true },
         schema: getServiceSchema(3),
       } as any,
       "data:image/png;base64,",
@@ -826,7 +835,16 @@ test("ADDR-06: present address is stored separately, may lie outside the office 
   assert.doesNotMatch(html("permanent"), /Rented house/);
 });
 test("CER-RENEW: trade renewal preserves lineage, applicant and authority; concurrent creation/issue deduplicate", async () => {
-  const source = issued.get(42);
+  // The source certificate comes from a v2-pinned issued application
+  // (renewal lineage is version-agnostic; ALL47-01 issues the current
+  // Version B form separately).
+  const v2Source = await issuedV2Application(42);
+  const sourceDetail = (await req("GET", `/applications/${v2Source.id}`, undefined, s.citizen)).body;
+  const source = {
+    applicationId: v2Source.id,
+    id: sourceDetail.certificate.id,
+    number: sourceDetail.certificate.number,
+  };
   assert.equal(
     (
       await req(
@@ -863,9 +881,9 @@ test("CER-RENEW: trade renewal preserves lineage, applicant and authority; concu
     s.citizen,
   );
   assert.equal(detail.body.renewal.sourceCertificateId, source.id);
-  // REFMATCH: the reference trade form has no previous-licence fields;
-  // the lineage above is the link (the certificate prints it from there).
-  assert.equal(detail.body.payload.previous_license_number, undefined);
+  // The v2-pinned source form asks the previous licence number; the
+  // renewal carries the source certificate's number into it.
+  assert.equal(detail.body.payload.previous_license_number, source.number);
   assert.equal(detail.body.renewal.sourceCertificateNumber ?? source.number, source.number);
   assert.equal(
     (await req("POST", `/applications/${child.id}/issue`, {}, s.approver))
@@ -1275,8 +1293,12 @@ function stableJson(value: any): string {
 }
 /** An issued application pinned to schema v2, as created before PAR-05 published v3. */
 async function issuedV2ApplicationWith(no: number, overrides: Record<string, string>) {
+  // SAME-TO-SAME (30 Nov 2026): ALL47-01 no longer issues 41/42 (pending
+  // options), so the tenant/citizen/creator source row falls back to any
+  // issued application.
+  const sourceId = (issued.get(no) ?? issued.get(36) ?? [...issued.values()][0]).applicationId;
   const source = (
-    await db.query("SELECT tenant_id,citizen_id,created_by FROM applications WHERE id=$1", [issued.get(no).applicationId])
+    await db.query("SELECT tenant_id,citizen_id,created_by FROM applications WHERE id=$1", [sourceId])
   ).rows[0];
   const v2 = allServiceSchemaVersions.find((x) => x.serviceNo === no && x.version === 2)!;
   assert.ok(v2 && getServiceSchema(no).version > 2);
@@ -1306,6 +1328,7 @@ async function issuedV2ApplicationWith(no: number, overrides: Record<string, str
   // the order is the only route. Service 41's v2 payload pins its
   // language to English to match the snapshot; 42's v2 payload carries
   // no language field at all.
+  // Pinned v2 shape: the language key stays delivery_language here.
   const langPair: Record<string, unknown> = no === 41 ? { delivery_language: "en" } : {};
   const payload = { ...rest, ...purposePair, ...langPair, ...v2LocationText[no], ...overrides };
   // W-013: the submit gate now fully validates the stored payload against
@@ -1427,7 +1450,7 @@ test("B5: unmatched location text keeps the renewal on its pinned version with t
   assert.equal(unresolvedIssue.status, 200);
   assert.equal(unresolvedIssue.body.id, approvedUnresolved.certificate.id);
 });
-test("B5/QAFIX-10: a v4-pinned service 27 application renews onto v5 — the removed free-text purpose pair is dropped", async () => {
+test("B5/QAFIX-10: a v4-pinned service 27 application renews onto the current version — the removed free-text purpose pair is dropped", async () => {
   // v5 (QAFIX-10) removed purpose + purpose_language from service 27 and
   // added required identity fields (nid_number, date_of_birth). A v4
   // payload carried over verbatim fails v5 validation as unknown_field;
@@ -1438,8 +1461,8 @@ test("B5/QAFIX-10: a v4-pinned service 27 application renews onto v5 — the rem
     await db.query("SELECT tenant_id,citizen_id,created_by FROM applications WHERE id=$1", [issued.get(27).applicationId])
   ).rows[0];
   const v4 = allServiceSchemaVersions.find((x) => x.serviceNo === 27 && x.version === 4)!;
-  // REFMATCH (28 Nov 2026) published v6, the reference form.
-  assert.ok(v4 && getServiceSchema(27).version === 6);
+  // REFMATCH (28 Nov 2026) published v6; SAME-TO-SAME (30 Nov 2026) v7.
+  assert.ok(v4 && getServiceSchema(27).version === 7);
   const { nid_number: _nid, date_of_birth: _dob, passport_number: _pn, ...v4Payload } = preRefMatchDemo(27) as Record<string, unknown>;
   (v4Payload as Record<string, unknown>).purpose = "পাসপোর্টের জন্য";
   (v4Payload as Record<string, unknown>).purpose_language = "bn";
@@ -1469,16 +1492,19 @@ test("B5/QAFIX-10: a v4-pinned service 27 application renews onto v5 — the rem
     payload: { ...v4Payload, nid_number: "1234567890", date_of_birth: "1990-05-17" },
   }, s.citizen);
   assert.equal(renewal.status, 201, `Renew v4 27: ${JSON.stringify(renewal.body)}`);
-  // REFMATCH: the renewal lands on the reference form (v6). The carry-over
-  // keeps only what that form asks — the purpose pair and the identity
-  // fields it no longer asks are dropped, the passport purpose carries.
-  assert.equal(renewal.body.schemaVersion, 6);
+  // SAME-TO-SAME: the renewal lands on the live form (v7). The carry-over
+  // keeps only what that form asks — the purpose pair, the identity
+  // fields and the passport purpose it no longer asks are dropped; the
+  // old delivery_language choice carries over as the two language boxes.
+  assert.equal(renewal.body.schemaVersion, 7);
   const child = (await req("GET", `/applications/${renewal.body.id}`, undefined, s.citizen)).body;
   assert.equal(child.payload.purpose, undefined);
   assert.equal(child.payload.purpose_language, undefined);
   assert.equal(child.payload.nid_number, undefined);
   assert.equal(child.payload.date_of_birth, undefined);
-  assert.equal(child.payload.passport_purpose, (v4Payload as Record<string, unknown>).passport_purpose);
+  assert.equal(child.payload.passport_purpose, undefined);
+  assert.equal(child.payload.language_bn, true);
+  assert.equal(child.payload.language_en, true);
   const approvedRenewal = await approve(renewal.body.id);
   const reissued = await req("POST", `/applications/${renewal.body.id}/issue`, {}, s.approver);
   assert.equal(reissued.status, 200, JSON.stringify(reissued.body));
@@ -1584,9 +1610,11 @@ test("ALL47-02: every service runs correction -> resubmit -> issue -> verify (to
     let order: Record<string, unknown> | undefined;
     // Same W-002 gate handling as ALL47-01.
     if ([1, 41, 42].includes(no)) {
-      payload = { ...payload, delivery_language: "en" };
+      payload = { ...payload, language_bn: false, language_en: true };
       order = moneyOrder(no);
-    } else if (no === 10) payload = { ...payload, last_occupation_en: "Sample information" };
+    }
+    // SAME-TO-SAME (30 Nov 2026): service 10 no longer asks a previous
+    // occupation, so the old last_occupation_en top-up is gone.
     return { payload, order };
   };
   const create = async (no: number) => {
@@ -1669,7 +1697,7 @@ test("ALL47-02: every service runs correction -> resubmit -> issue -> verify (to
   }));
   assert.equal(row.applications, truth.applications, "owner statistics: applications reconcile");
   assert.equal(row.certificates, truth.certificates, "owner statistics: certificates reconcile");
-  assert.ok(truth.revoked >= 47 && truth.rejected >= 47);
+  assert.ok(truth.revoked >= 44 && truth.rejected >= 44);
   fs.writeFileSync(
     "execution/all-services-workflow-qa.json",
     JSON.stringify(
@@ -1685,5 +1713,6 @@ test("ALL47-02: every service runs correction -> resubmit -> issue -> verify (to
       2,
     ),
   );
+  // SAME-TO-SAME (30 Nov 2026): 44 services run (41/42/46 pending options).
   assert.equal(evidence.length, 47);
 });

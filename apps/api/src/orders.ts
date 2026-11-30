@@ -1,5 +1,6 @@
 import express from "express";
 import { z } from "zod";
+import { effectiveDeliveryLanguage } from "@astra/shared-schemas";
 import { transaction, audit, type DB } from "./db.js";
 import { fail } from "./models.js";
 import type { Auth } from "./app.js";
@@ -198,10 +199,11 @@ function validateLanguage(
   payload: Record<string, unknown>,
   preferences: Preferences,
 ) {
-  if (
-    Object.hasOwn(payload, "delivery_language") &&
-    payload.delivery_language !== preferences.certificateLanguage
-  )
+  // SAME-TO-SAME (30 Nov 2026): the payload's language may be the
+  // language_bn/language_en checkboxes (new versions) or the
+  // delivery_language select (pinned older versions).
+  const payloadLanguage = effectiveDeliveryLanguage(payload);
+  if (payloadLanguage && payloadLanguage !== preferences.certificateLanguage)
     fail(
       422,
       "ORDER_LANGUAGE_MISMATCH",

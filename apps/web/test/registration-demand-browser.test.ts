@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { goToWorkspacePage } from "./fixtures/workspace-nav.js";
+import { readOtpCode } from "./fixtures/otp-outbox.js";
 const origin = "http://127.0.0.1:5173";
 async function browserInstance(): Promise<Browser> {
   const local = path.join(process.env.LOCALAPPDATA || "", "ms-playwright");
@@ -30,7 +31,7 @@ async function signIn(page: Page, email: string, password: string) {
 }
 
 test(
-  "demand list browser: a gate-blocked signup appears in the owner's Registration demand section",
+  "demand list browser: an uncovered-union signup appears in the owner's Registration demand section",
   { timeout: 120000 },
   async () => {
     const browser = await browserInstance();
@@ -72,10 +73,19 @@ test(
       await owner.close();
     }
     {
-      // The blocked attempt itself, from a session-free context (the public
-      // signup endpoint; the gate fires before the one-time code is consumed,
-      // so a format-valid token is enough to reach it).
+      // Home-office model (30 Nov 2026): the uncovered signup SUCCEEDS (the
+      // account is created; services wait for coverage) and the demand is
+      // captured once. The mobile needs a real verified code now that the
+      // old refusal no longer fires first.
       const anon = await browser.newContext();
+      const sentAt = Date.now();
+      const sentOtp = await anon.request.post(`${origin}/api/v1/auth/otp/signup`, { data: { mobile } });
+      assert.equal(sentOtp.status(), 202, await sentOtp.text());
+      const challengeToken = (await sentOtp.json()).challengeToken;
+      const verified = await anon.request.post(`${origin}/api/v1/auth/otp/verify`, {
+        data: { challengeToken, code: await readOtpCode(mobile.slice(-8), sentAt) },
+      });
+      assert.equal(verified.status(), 200, await verified.text());
       const blocked = await anon.request.post(`${origin}/api/v1/auth/signup`, {
         data: {
           email: `demand-web-${unique}@example.test`,
@@ -95,10 +105,10 @@ test(
             wardCode: ward.code,
           },
           mobile,
-          otpToken: "a".repeat(64),
+          otpToken: challengeToken,
         },
       });
-      assert.equal(blocked.status(), 422, await blocked.text());
+      assert.equal(blocked.status(), 201, await blocked.text());
       await anon.close();
     }
     try {

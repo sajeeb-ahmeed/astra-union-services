@@ -4,6 +4,7 @@ import { z } from "zod";
 import { pool, transaction, audit, type DB } from "./db.js";
 import { ApiError, camelRow, fail } from "./models.js";
 import type { Auth } from "./app.js";
+import { effectiveDeliveryLanguage } from "@astra/shared-schemas";
 import { orderPaymentsAvailability } from "./order-payments.js";
 import { logPlatformSecurityEvent, type PlatformSecurityAction } from "./security-audit.js";
 
@@ -330,7 +331,7 @@ async function orderedLanguages(db: DB, applicationId: string, latestVersion: nu
     )
   ).rows[0]?.payload;
   return (
-    normalizeLanguages(payload?.delivery_language) ??
+    normalizeLanguages(effectiveDeliveryLanguage(payload)) ??
     normalizeLanguages(snapshot?.certificate_language) ??
     "bn"
   );

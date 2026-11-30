@@ -83,6 +83,23 @@ test(
     page.on("pageerror", (e) => errors.push(e.message));
     try {
       await login(page);
+      // Home-office model: the first-listed citizen may now be an
+      // incomplete-profile signup, so create a complete citizen for this
+      // flow (newest first in the picker).
+      {
+        const me = await (await page.request.get(`${base}/api/v1/auth/me`)).json();
+        const createdCitizen = await page.request.post(`${base}/api/v1/citizens`, {
+          headers: { "X-CSRF-Token": me.csrfToken },
+          data: {
+            nameBn: "ইউজেবিলিটি সম্পূর্ণ নাগরিক",
+            nameEn: `Usability Complete ${Date.now()}`,
+            dateOfBirth: "1990-05-15",
+            addressBn: "ইউজেবিলিটি ঠিকানা",
+            addressEn: "Usability address",
+          },
+        });
+        assert.equal(createdCitizen.status(), 201, await createdCitizen.text());
+      }
       assert.equal(await page.locator(".workspace-tasks button").count(), 3);
       await page.getByRole("button", { name: /Start an application/ }).click();
       await page.locator("#service-search").waitFor();

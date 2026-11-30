@@ -211,7 +211,7 @@ test("certno: the citizen photo prints only when present, in both languages", ()
   const withPhoto = render({
     number: "2026111812345678",
     service: { service_no: 12, name_bn: "নাগরিকত্ব সনদ", name_en: "Citizenship certificate" },
-    payload: { delivery_language: "bn" },
+    payload: { language_bn: true, language_en: false },
     citizenPhoto: PHOTO,
     schema: getServiceSchema(12),
   });
@@ -221,7 +221,7 @@ test("certno: the citizen photo prints only when present, in both languages", ()
   const withPhotoEn = render({
     number: "2026111812345678",
     service: { service_no: 12, name_bn: "নাগরিকত্ব সনদ", name_en: "Citizenship certificate" },
-    payload: { delivery_language: "en" },
+    payload: { language_bn: false, language_en: true },
     citizenPhoto: PHOTO,
     schema: getServiceSchema(12),
   });
@@ -229,7 +229,7 @@ test("certno: the citizen photo prints only when present, in both languages", ()
   const without = render({
     number: "2026111812345678",
     service: { service_no: 12, name_bn: "নাগরিকত্ব সনদ", name_en: "Citizenship certificate" },
-    payload: { delivery_language: "bn" },
+    payload: { language_bn: true, language_en: false },
     schema: getServiceSchema(12),
   });
   assert.ok(!without.includes('<img class="citizen-photo"'), "no photo element at all when absent");
@@ -239,7 +239,7 @@ test("certno: service 35 prints the Prottoyon reference title (supersedes owner 
   const bn = render({
     number: "2026111812345678",
     service: { service_no: 35, name_bn: "চারিত্রিক সনদ", name_en: "Character certificate" },
-    payload: { delivery_language: "bn" },
+    payload: { language_bn: true, language_en: false },
     schema: getServiceSchema(35),
   });
   // Md's 25 Nov 2026 ruling (ALL certificates in Prottoyon format): the
@@ -250,7 +250,7 @@ test("certno: service 35 prints the Prottoyon reference title (supersedes owner 
   const en = render({
     number: "2026111812345678",
     service: { service_no: 35, name_bn: "চারিত্রিক সনদ", name_en: "Character certificate" },
-    payload: { delivery_language: "en" },
+    payload: { language_bn: false, language_en: true },
     schema: getServiceSchema(35),
   });
   assert.ok(en.includes("Citizenship and Character Certificate"));
@@ -260,7 +260,7 @@ test("certno: service 27 renders as a recommendation letter (owner decision D5)"
   const bn = render({
     number: "2026111812345678",
     service: { service_no: 27, name_bn: "পাসপোর্ট সুপারিশ পত্র", name_en: "Passport recommendation letter" },
-    payload: { delivery_language: "bn", passport_purpose: "চিকিৎসা" },
+    payload: { language_bn: true, language_en: false, passport_purpose: "চিকিৎসা" },
     schema: getServiceSchema(27),
   });
   assert.ok(bn.includes("বরাবর,"));
@@ -269,7 +269,7 @@ test("certno: service 27 renders as a recommendation letter (owner decision D5)"
   const en = render({
     number: "2026111812345678",
     service: { service_no: 27, name_bn: "পাসপোর্ট সুপারিশ পত্র", name_en: "Passport recommendation letter" },
-    payload: { delivery_language: "en" },
+    payload: { language_bn: false, language_en: true },
     schema: getServiceSchema(27),
   });
   assert.ok(en.includes("Subject: Recommendation for passport issuance."));
@@ -282,7 +282,7 @@ test("certno: service 27 renders the QAFIX-06 select purposes from the label map
   const bn = render({
     number: "2026111812345678",
     service: { service_no: 27, name_bn: "পাসপোর্ট সুপারিশ পত্র", name_en: "Passport recommendation letter" },
-    payload: { delivery_language: "bn", passport_purpose: "hajj" },
+    payload: { language_bn: true, language_en: false, passport_purpose: "hajj" },
     schema: getServiceSchema(27),
   });
   assert.ok(bn.includes("হজ্জ"), "BN letter prints the mapped Hajj label");
@@ -290,7 +290,7 @@ test("certno: service 27 renders the QAFIX-06 select purposes from the label map
   const en = render({
     number: "2026111812345678",
     service: { service_no: 27, name_bn: "পাসপোর্ট সুপারিশ পত্র", name_en: "Passport recommendation letter" },
-    payload: { delivery_language: "en", passport_purpose: "hajj" },
+    payload: { language_bn: false, language_en: true, passport_purpose: "hajj" },
     schema: getServiceSchema(27),
   });
   assert.ok(en.includes("Hajj"), "EN letter prints the mapped Hajj label");
@@ -298,7 +298,7 @@ test("certno: service 27 renders the QAFIX-06 select purposes from the label map
   const legacy = render({
     number: "2026111812345678",
     service: { service_no: 27, name_bn: "পাসপোর্ট সুপারিশ পত্র", name_en: "Passport recommendation letter" },
-    payload: { delivery_language: "bn", passport_purpose: "চিকিৎসা" },
+    payload: { language_bn: true, language_en: false, passport_purpose: "চিকিৎসা" },
     schema: getServiceSchema(27, 3),
   });
   assert.ok(legacy.includes("চিকিৎসা"), "legacy free text prints exactly as stored");
@@ -309,7 +309,7 @@ test("certno: service 1 renders the tax receipt with the year table and amount i
     number: "2026111812345678",
     service: { service_no: 1, name_bn: "হোল্ডিং ট্যাক্স রশিদ", name_en: "Holding tax receipt" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       holding_reference: "H-102",
       tax_year: "2025-2026",
       property_description: "দোকান ঘর",
@@ -327,7 +327,7 @@ test("certno: service 41 renders on the licence layout with the fiscal validity 
     number: "2026111812345678",
     service: { service_no: 41, name_bn: "প্রাঙ্গণ লাইসেন্স", name_en: "Premises licence" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       primises_license_proprietor_bn: "আফসানা আক্তার মীম",
       primises_license_org_name_bn: "মীম স্টোর",
       primises_license_org_ward_no: 3,
@@ -346,7 +346,7 @@ test("certno: service 46 is a standard A4 portrait page (CERT-REFINE-02 R2-05)",
     number: "2026111812345678",
     service: { service_no: 46, name_bn: "পরিবহন অনুমতিপত্র", name_en: "Transport permit" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       transport_license_no: "T-9",
       transport_license_transport_name_bn: "মিশুক",
       transport_license_engine_no: "E123",
@@ -362,7 +362,7 @@ test("certno: service 23 guardian variant certifies the guardian's income with w
     number: "2026111812345678",
     service: { service_no: 23, name_bn: "বাৎসরিক আয় সনদ", name_en: "Annual income certificate" },
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       income_info_amount: 120000,
       other_person: true,
       other_person_name: "Md Asaduzzaman",
@@ -380,7 +380,7 @@ test("certno: service 23 income_earner select certifies the guardian's income wi
     number: "2026111812345679",
     service: { service_no: 23, name_bn: "বাৎসরিক আয় সনদ", name_en: "Annual income certificate" },
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       income_info_amount: 120000,
       income_earner: "other_person",
       other_person_name: "Md Asaduzzaman",
@@ -393,7 +393,7 @@ test("certno: service 23 income_earner select certifies the guardian's income wi
     number: "2026111812345680",
     service: { service_no: 23, name_bn: "বাৎসরিক আয় সনদ", name_en: "Annual income certificate" },
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       income_info_amount: 120000,
       income_earner: "self",
     },
@@ -407,7 +407,7 @@ test("certno: service 29 guardian variant certifies the guardian's monthly incom
     number: "2026111812345681",
     service: { service_no: 29, name_bn: "মাসিক আয় সনদ", name_en: "Monthly income certificate" },
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       income_info_amount: 30000,
       other_person: true,
       other_person_name: "Md Asaduzzaman",
@@ -426,7 +426,7 @@ test("certno: service 29 income_earner select prints the other person's own amou
     number: "2026111812345682",
     service: { service_no: 29, name_bn: "মাসিক আয় সনদ", name_en: "Monthly income certificate" },
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       income_info_amount: 30000,
       income_earner: "other_person",
       other_person_name: "Md Asaduzzaman",
@@ -440,7 +440,7 @@ test("certno: service 29 income_earner select prints the other person's own amou
     number: "2026111812345683",
     service: { service_no: 29, name_bn: "মাসিক আয় সনদ", name_en: "Monthly income certificate" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       income_info_amount: 30000,
       income_earner: "other_person",
       other_person_name_bn: "মোঃ আসাদুজ্জামান",
@@ -455,7 +455,7 @@ test("certno: service 29 income_earner select prints the other person's own amou
     number: "2026111812345684",
     service: { service_no: 29, name_bn: "মাসিক আয় সনদ", name_en: "Monthly income certificate" },
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       income_info_amount: 30000,
       income_earner: "self",
     },
@@ -689,7 +689,7 @@ test("certno: the react-pdf engine prints the plain number digits (line-height r
       address_bn: "বেলাব গাংকুল পাড়া",
       address_en: "Belab Gangkul Para",
     },
-    payload: { delivery_language: "en" },
+    payload: { language_bn: false, language_en: true },
     issuedAt: "2026-11-18T04:00:00.000Z",
     issuer: {
       name_bn: "মোঃ হাবিবুর রহমান",

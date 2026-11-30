@@ -68,7 +68,7 @@ async function draft(serviceNo: number) {
     {
       citizenId,
       serviceNo,
-      payload: { ...getDemoPayload(serviceNo), delivery_language: "bn" },
+      payload: { ...getDemoPayload(serviceNo), language_bn: true, language_en: false },
     },
     sessions.staff,
   );

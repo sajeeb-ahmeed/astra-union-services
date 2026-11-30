@@ -92,9 +92,11 @@ test("citizenFormDefaults: fills applicant facts, derives voter_age, never other
   // NID is never a map default — it arrives only via the audited reveal.
   assert.ok(!("nid_number" in svc15));
 
+  // SAME-TO-SAME (30 Nov 2026): service 13's spouse pair is NOT
+  // prefilled — the live capture shows the fields empty.
   const svc13 = citizenFormDefaults(getServiceSchema(13, 4), citizen);
-  assert.equal(svc13.application_husband_name_bn, "আয়েশা সিদ্দিকা");
-  assert.equal(svc13.application_husband_name, "Ayesha Siddika");
+  assert.ok(!("application_husband_name_bn" in svc13));
+  assert.ok(!("application_husband_name" in svc13));
 
   // Service 3's warish_info block describes the deceased — no prefill.
   const svc3 = citizenFormDefaults(getServiceSchema(3, 5), citizen);
@@ -130,4 +132,91 @@ test("REFMATCH: the reference applicant blocks open prefilled from the profile (
   const trade = citizenFormDefaults(getServiceSchema(42), citizen);
   assert.equal(trade.proprietor_name_bn, "মোঃ সাজিব");
   assert.equal(trade.business_mobile, "01748402018");
+  // VERSION B (30 Nov 2026): the proprietor block's parents + spouse and
+  // the স্বত্বাধিকারীর তথ্য summary block open filled from the profile.
+  assert.equal(trade.proprietor_mother_name_bn, "ফজিলাত বেগম");
+  assert.equal(trade.proprietor_father_name, "Jasim Uddin");
+  assert.equal(trade.proprietor_spouse_name_bn, "আয়েশা সিদ্দিকা");
+  assert.equal(trade.summary_name_en, "Mohamed Sajib");
+  assert.ok(!("nid_number" in trade), "the summary NID arrives only via the audited reveal");
+  // Present address falls back to the permanent address when the profile
+  // carries no separate present address.
+  const withAddress = citizenFormDefaults(getServiceSchema(42), {
+    ...citizen,
+    addressBn: "স্থায়ী ঠিকানা",
+    addressEn: "Permanent address",
+  });
+  assert.equal(withAddress.summary_present_address_bn, "স্থায়ী ঠিকানা");
+  assert.equal(withAddress.summary_permanent_address_en, "Permanent address");
+  const withPresent = citizenFormDefaults(getServiceSchema(42), {
+    ...citizen,
+    addressBn: "স্থায়ী ঠিকানা",
+    addressEn: "Permanent address",
+    presentAddress: { sameAsPermanent: false, addressBn: "বর্তমান ঠিকানা", addressEn: "Present address" },
+  });
+  assert.equal(withPresent.summary_present_address_bn, "বর্তমান ঠিকানা");
+  assert.equal(withPresent.summary_present_address_en, "Present address");
+});
+
+test("citizenFormDefaults: account e-mail prefills licence forms (G-P1), placeholder never shown", () => {
+  const citizen = { nameBn: "মোঃ সাজিব", nameEn: "Mohamed Sajib", contactMobile: "01748402018" };
+  const noc = citizenFormDefaults(getServiceSchema(36), citizen, "sajib@example.com");
+  assert.equal(noc.business_email, "sajib@example.com");
+  const vehicle = citizenFormDefaults(getServiceSchema(46), citizen, "sajib@example.com");
+  assert.equal(vehicle.transport_license_email, "sajib@example.com");
+  const trade = citizenFormDefaults(getServiceSchema(42), citizen, "sajib@example.com");
+  assert.equal(trade.business_email, "sajib@example.com");
+  // A mobile-only account's placeholder address is never prefilled.
+  const placeholder = citizenFormDefaults(
+    getServiceSchema(36),
+    citizen,
+    "citizen-abc@no-email.digitalunion.invalid",
+  );
+  assert.ok(!("business_email" in placeholder));
+  // No account e-mail (staff intake) — the field opens empty.
+  const staff = citizenFormDefaults(getServiceSchema(36), citizen);
+  assert.ok(!("business_email" in staff));
+});
+
+test("citizenFormDefaults: service 5 first witness row prefilled with name/father/mobile (G-P3)", () => {
+  const citizen = {
+    nameBn: "মোঃ সাজিব",
+    nameEn: "Mohamed Sajib",
+    fatherNameBn: "জসিম উদ্দিন",
+    dateOfBirth: "1995-06-15",
+    contactMobile: "01748402018",
+  };
+  const d = citizenFormDefaults(getServiceSchema(5), citizen);
+  const rows = d.delegation_witnesses as Record<string, string>[];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.dob, "1995-06-15");
+  assert.equal(rows[0]!.name_bn, "মোঃ সাজিব");
+  assert.equal(rows[0]!.name_en, "Mohamed Sajib");
+  assert.equal(rows[0]!.father_or_husband_name, "জসিম উদ্দিন");
+  assert.equal(rows[0]!.mobile, "01748402018");
+  // Heir rows (3) still prefill only the date of birth.
+  const heir = citizenFormDefaults(getServiceSchema(3), citizen);
+  const heirRows = heir.heirs as Record<string, string>[];
+  assert.deepEqual(Object.keys(heirRows[0]!), ["warish_heir_dob"]);
+});
+
+test("citizenFormDefaults: licence geography prefill carries the ward code", () => {
+  const citizen = {
+    nameBn: "মোঃ সাজিব",
+    geography: {
+      divisionCode: "div-01",
+      districtCode: "dis-01",
+      upazilaCode: "upa-001",
+      unionCode: "uni-3283",
+      wardCode: "uni-3283-w01",
+    },
+  };
+  const d = citizenFormDefaults(getServiceSchema(36), citizen);
+  assert.deepEqual(d.org_location, {
+    divisionCode: "div-01",
+    districtCode: "dis-01",
+    upazilaCode: "upa-001",
+    unionCode: "uni-3283",
+    wardCode: "uni-3283-w01",
+  });
 });

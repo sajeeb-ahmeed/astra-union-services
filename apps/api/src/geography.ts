@@ -156,11 +156,16 @@ export async function payloadGeographyNames(
   db: Queryable,
   schema: FormSchema,
   payload: Record<string, unknown>,
-): Promise<Record<string, Localized>> {
-  const names: Record<string, Localized> = {};
+): Promise<Record<string, Localized & { wardNo?: number | null }>> {
+  const names: Record<string, Localized & { wardNo?: number | null }> = {};
   for (const { path, value } of payloadGeography(flattenFields(schema), payload)) {
     const resolved = await resolveGeographyNames(db, value);
-    if (resolved) names[path] = resolved;
+    if (resolved) {
+      // Licence documents print ওয়ার্ড নং separately; the number derives
+      // from the ward code the cascade selected (…-w07 → 7).
+      const wardMatch = value.wardCode?.match(/w(\d+)$/);
+      names[path] = { ...resolved, wardNo: wardMatch ? Number(wardMatch[1]) : null };
+    }
   }
   return names;
 }

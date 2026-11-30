@@ -42,7 +42,9 @@ try{
     const build = spawnSync('npm', ['run', 'build'], { stdio: 'inherit', windowsHide: true, cwd: repoRoot, shell: process.platform === 'win32' });
     if (build.status !== 0) throw Error('Browser QA stack did not start: production build failed.');
     // B2: the browser suite settles a sandbox order, so its stack enables the otherwise-off route.
-    const env = {...process.env, DEMO_SETTLE_ENABLED:'true'};
+    // Home-office model: registration never asks for an office; the seeded
+    // alpha office is the configured default host for browser signups.
+    const env = {...process.env, DEMO_SETTLE_ENABLED:'true', DEFAULT_SIGNUP_OFFICE_SLUG: process.env.DEFAULT_SIGNUP_OFFICE_SLUG ?? 'alpha'};
     stack.push(spawn(process.execPath,['--import','tsx','apps/api/src/server.ts'],{stdio:'inherit',windowsHide:true,env,cwd:repoRoot}));
     stack.push(spawn(process.execPath,[path.resolve('node_modules/vite/bin/vite.js'),'preview','--config','apps/web/vite.config.ts'],{stdio:'inherit',windowsHide:true,env,cwd:repoRoot}));
     for(let i=0;i<80&&!await healthy();i++)await new Promise(r=>setTimeout(r,250));

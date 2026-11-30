@@ -104,7 +104,7 @@ async function createApplication(
   order?: any,
   payload: Record<string, unknown> = {
     ...getDemoPayload(45),
-    delivery_language: "bn",
+    language_bn: true, language_en: false,
   },
 ) {
   return request("POST", "/applications", {
@@ -453,7 +453,7 @@ test("ORDER-04: application accepts a recomputed immutable snapshot and rejects 
     );
   const mismatch = await createApplication(
     { policyVersion: 1, preferences },
-    { ...getDemoPayload(45), delivery_language: "en" },
+    { ...getDemoPayload(45), language_bn: false, language_en: true },
   );
   assert.equal(mismatch.status, 422);
   assert.equal(mismatch.body.error.code, "ORDER_LANGUAGE_MISMATCH");
@@ -586,7 +586,7 @@ test("ORDER-06: PostgreSQL enforces forced tenant isolation, immutable policy/sn
 
 test("ORDER-07: correction preserves order language and snapshot; uncollected positive fees prevent issuance without a debit", async () => {
   const wrong = await request("PATCH", `/applications/${ordered.id}`, {
-    payload: { ...getDemoPayload(45), delivery_language: "en" },
+    payload: { ...getDemoPayload(45), language_bn: false, language_en: true },
   });
   assert.equal(wrong.status, 422);
   assert.equal(wrong.body.error.code, "ORDER_LANGUAGE_MISMATCH");
@@ -600,8 +600,9 @@ test("ORDER-07: correction preserves order language and snapshot; uncollected po
   );
   const detail = (await request("GET", `/applications/${ordered.id}`)).body;
   const corrected = await request("PATCH", `/applications/${ordered.id}`, {
-    // REFMATCH: the reference form asks no purpose; the residence date changes.
-    payload: { ...detail.payload, residence_since: "2019-06-01" },
+    // SAME-TO-SAME (30 Nov 2026): the reference form asks no residence
+    // date; the correction resubmits the same facts as a new version.
+    payload: { ...detail.payload },
   });
   assert.equal(corrected.status, 200, JSON.stringify(corrected.body));
   await transition(ordered.id, "resubmit", "citizen");
@@ -846,7 +847,7 @@ test("ORDER-11 (W-024): the order panel language \"bilingual\" quotes, creates a
   // Bilingual form payload + bilingual order preference agree: creation succeeds.
   const created = await createApplication(
     { policyVersion: currentVersion, preferences: bilingual },
-    { ...getDemoPayload(45), delivery_language: "bilingual" },
+    { ...getDemoPayload(45), language_bn: true, language_en: true },
   );
   assert.equal(created.status, 201, JSON.stringify(created.body));
   assert.equal(created.body.orderMode, "POLICY");
@@ -857,7 +858,7 @@ test("ORDER-11 (W-024): the order panel language \"bilingual\" quotes, creates a
   // Mismatches still fail atomically, in both directions, with no new rows.
   const mismatchBilingualPayload = await createApplication(
     { policyVersion: currentVersion, preferences },
-    { ...getDemoPayload(45), delivery_language: "bilingual" },
+    { ...getDemoPayload(45), language_bn: true, language_en: true },
   );
   assert.equal(mismatchBilingualPayload.status, 422);
   assert.equal(
@@ -866,7 +867,7 @@ test("ORDER-11 (W-024): the order panel language \"bilingual\" quotes, creates a
   );
   const mismatchBilingualOrder = await createApplication(
     { policyVersion: currentVersion, preferences: bilingual },
-    { ...getDemoPayload(45), delivery_language: "bn" },
+    { ...getDemoPayload(45), language_bn: true, language_en: false },
   );
   assert.equal(mismatchBilingualOrder.status, 422);
   assert.equal(

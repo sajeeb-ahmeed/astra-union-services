@@ -241,7 +241,7 @@ async function createApplication(approve = true) {
   const result = await request("POST", "/applications", {
     citizenId: citizen.id,
     serviceNo: 45,
-    payload: { ...getDemoPayload(45), delivery_language: "bn" },
+    payload: { ...getDemoPayload(45), language_bn: true, language_en: false },
     order: { policyVersion: 1, preferences },
   });
   assert.equal(result.status, 201, JSON.stringify(result.body));

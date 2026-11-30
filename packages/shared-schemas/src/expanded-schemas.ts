@@ -1269,6 +1269,12 @@ export const syntheticGeography = deepFreeze({
   unionCode: "uni-0001",
 });
 
+/** The same example at ward depth (licence forms ask ইউনিয়ন/ওয়ার্ড as selects). */
+export const syntheticGeographyWard = deepFreeze({
+  ...syntheticGeography,
+  wardCode: "uni-0001-w01",
+});
+
 /** Services whose v3 replaces free-text division/district/upazila/union references with parent-validated selectors. */
 export const geographySelectorServices: readonly number[] = deepFreeze([
   36, 41, 42,
@@ -6313,11 +6319,18 @@ export function createSyntheticPayload(
           `Required attachment ${field.id} requires a real API upload.`,
         );
       else if (field.type === "geography")
-        result[field.id] = { ...syntheticGeography };
+        result[field.id] =
+          field.constraints?.geographyDepth === "ward"
+            ? { ...syntheticGeographyWard }
+            : { ...syntheticGeography };
       else if (field.type === "checkbox")
-        result[field.id] = !!field.constraints?.mustBeTrue;
-      else if (field.type === "select")
-        result[field.id] = field.options?.[0]?.value;
+        result[field.id] =
+          !!field.constraints?.mustBeTrue ||
+          !!field.constraints?.anyOfTrue?.length;
+      else if (field.type === "select" || field.type === "radio")
+        result[field.id] = field.options?.find(
+          (option) => !option.disabled,
+        )?.value;
       else if (field.type === "number")
         result[field.id] = Math.max(
           field.constraints?.min ?? 0,

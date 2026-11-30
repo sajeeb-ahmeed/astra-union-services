@@ -6,9 +6,9 @@ import type {
 } from "./types.js";
 import { deepFreeze } from "./engine.js";
 import { buildRefMatchVersion, refMatchServices } from "./refmatch.js";
+import { buildSameToSameVersion, buildSvc42VersionBVersion, buildSvc42TaxZonePlacementVersion, sameToSameServices } from "./same-to-same.js";
 import {
   createSyntheticPayload,
-  syntheticGeography,
   expandedOperationalSchemas,
   buildTradeLicenseV2,
   buildFamilyV2,
@@ -563,9 +563,48 @@ const latestWithRefMatch = (schema: FormSchema) =>
   refMatchSchemas.find((item) => item.serviceNo === schema.serviceNo) ??
   latestWithQaFix10(schema);
 
+/** Versions superseded by SAME-TO-SAME (Prottoyon live forms, 30 Nov 2026); retained for pinned applications. */
+export const sameToSameSupersededSchemas: readonly FormSchema[] = deepFreeze(
+  [permanentResidentV1, familyV2, tradeLicenseV2, ...expandedOperationalSchemas]
+    .map(latestWithRefMatch)
+    .filter((schema) => sameToSameServices.includes(schema.serviceNo)),
+);
+export const sameToSameSchemas: readonly FormSchema[] = deepFreeze(
+  sameToSameSupersededSchemas.map(buildSameToSameVersion),
+);
+const latestWithSameToSame = (schema: FormSchema) =>
+  sameToSameSchemas.find((item) => item.serviceNo === schema.serviceNo) ??
+  latestWithRefMatch(schema);
+
+/** Service 42 Version B (owner decision, 30 Nov 2026): the owner's
+ * screenshots supersede the citizen-route same-to-same version (v9 → v10);
+ * v9 stays published for pinned applications. */
+export const svc42VersionBSupersededSchemas: readonly FormSchema[] = deepFreeze(
+  sameToSameSchemas.filter((schema) => schema.serviceNo === 42),
+);
+export const svc42VersionBSchemas: readonly FormSchema[] = deepFreeze(
+  svc42VersionBSupersededSchemas.map(buildSvc42VersionBVersion),
+);
+const latestWithSvc42VersionB = (schema: FormSchema) =>
+  svc42VersionBSchemas.find((item) => item.serviceNo === schema.serviceNo) ??
+  latestWithSameToSame(schema);
+
+/** Service 42 কর অঞ্চল placement (owner decision, 30 Nov 2026): the
+ * কর অঞ্চল trio moves from Tab 3 to Tab 2 as in the owner's screenshots
+ * (v10 → v11); v10 stays published for pinned applications. */
+export const svc42TaxZonePlacementSupersededSchemas: readonly FormSchema[] = deepFreeze(
+  svc42VersionBSchemas.filter((schema) => schema.serviceNo === 42),
+);
+export const svc42TaxZonePlacementSchemas: readonly FormSchema[] = deepFreeze(
+  svc42TaxZonePlacementSupersededSchemas.map(buildSvc42TaxZonePlacementVersion),
+);
+const latestWithSvc42TaxZonePlacement = (schema: FormSchema) =>
+  svc42TaxZonePlacementSchemas.find((item) => item.serviceNo === schema.serviceNo) ??
+  latestWithSvc42VersionB(schema);
+
 export const operationalSchemas: readonly FormSchema[] = deepFreeze(
   [permanentResidentV1, familyV2, tradeLicenseV2, ...expandedOperationalSchemas].map(
-    latestWithRefMatch,
+    latestWithSvc42TaxZonePlacement,
   ),
 );
 
@@ -608,13 +647,22 @@ export const serviceDescriptions: Readonly<Record<number, LocalizedText>> =
   });
 
 /** Initial example payloads for local form testing. */
+// Owner decisions (30 Nov 2026): the three selects whose option lists the
+// live capture never retained (svc41 প্রতিষ্ঠানের ধরণ, svc42 ব্যবসার ধরণ,
+// svc46 যানবাহনের ধরণ) became text inputs, and svc42 was rebuilt to
+// Version B — every service except 22 (required upload) now has a
+// synthetic demo payload.
 const REFMATCH_SYNTHETIC_EXCLUDED = new Set([22]);
 export const demoPayloads: Readonly<
   Record<number, Readonly<Record<string, unknown>>>
 > = deepFreeze({
   ...Object.fromEntries(
-    expandedOperationalSchemas
-      .map(latestWithRefMatch)
+    // Mirrors operationalSchemas' base list: the three hand-authored
+    // services (2, 42, 45) are not in expandedOperationalSchemas; their
+    // synthetic entries below are overridden by the hand fixtures for
+    // 2 and 45, while 42 keeps its synthetic payload (Version B).
+    [permanentResidentV1, familyV2, tradeLicenseV2, ...expandedOperationalSchemas]
+      .map(latestWithSvc42VersionB)
       .filter((schema) => !REFMATCH_SYNTHETIC_EXCLUDED.has(schema.serviceNo))
       .map((schema) => [schema.serviceNo, createSyntheticPayload(schema)]),
   ),
@@ -622,20 +670,19 @@ export const demoPayloads: Readonly<
   // The fixture carries a synthetic handle that is valid for the form;
   // the API accepts only a real scanned upload in its place.
   22: {
-    address_source: "permanent",
+    address_source: "present",
     guardian_consent_letter: {
       attachmentId: "00000000-0000-4000-8000-000000000022",
       mimeType: "application/pdf",
       byteLength: 1024,
     },
-    delivery_language: "bilingual",
-    confirmation: true,
+    language_bn: true,
+    language_en: true,
   },
   45: {
-    address_source: "permanent",
-    residence_since: "2020-01-01",
-    delivery_language: "bilingual",
-    confirmation: true,
+    address_source: "present",
+    language_bn: true,
+    language_en: true,
   },
   2: {
     household_name_en: "Sample Household Head",
@@ -656,36 +703,13 @@ export const demoPayloads: Readonly<
         name_bn: "পরিবারের সদস্য",
       },
     ],
-    address_source: "permanent",
-    delivery_language: "bilingual",
-    confirmation: true,
+    address_source: "present",
+    language_bn: true,
+    language_en: true,
   },
-  42: {
-    proprietor_name_bn: "দোকানের মালিক",
-    proprietor_name_en: "Sample Proprietor",
-    proprietor_mother_name_bn: "নমুনা মাতা",
-    proprietor_mother_name: "Sample Mother",
-    proprietor_father_name_bn: "নমুনা পিতা",
-    proprietor_father_name: "Sample Father",
-    business_mobile: "01000000000",
-    business_village_bn: "স্থানীয় বাজার",
-    business_village_en: "Sample Market",
-    org_location: { ...syntheticGeography },
-    post_office_id: "Sample Post Office",
-    business_ownership: "own",
-    business_address_type: "present",
-    business_ward_no: 1,
-    business_name_bn: "স্থানীয় দোকান",
-    business_name_en: "Sample Shop",
-    business_nature: "retail",
-    business_form: "sole",
-    start_date: "2025-01-01",
-    trade_license_capital: 50000,
-    fiscal_year: "2026-2027",
-    address_source: "permanent",
-    delivery_language: "bilingual",
-    confirmation: true,
-  },
+  // Service 42's hand fixture was removed with SAME-TO-SAME; since the
+  // Version B rebuild (30 Nov 2026) its demo payload is synthetic like
+  // every other service's (see the spread above).
 });
 
 /** New mutable copies prevent edits in one application from changing another fixture. */

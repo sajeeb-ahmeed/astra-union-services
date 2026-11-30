@@ -135,8 +135,9 @@ test("all 47 proposed schemas enabled; versions remain pinned and cannot silentl
   );
   assert.throws(() => getServiceSchema(48), RangeError);
   // QAFIX-01 published v2 of service 45 and QAFIX-09 v3 and
-  // QAFIX-10 v4 (unicode-only) and REFMATCH v5; v6 does not exist.
-  assert.throws(() => getServiceSchema(45, 6), RangeError);
+  // QAFIX-10 v4 (unicode-only) and REFMATCH v5 and SAME-TO-SAME v6;
+  // v7 does not exist.
+  assert.throws(() => getServiceSchema(45, 7), RangeError);
   assert.throws(() => getReferencePreview(48), RangeError);
   assert.equal(validatePinned(1, {}).valid, false);
 });

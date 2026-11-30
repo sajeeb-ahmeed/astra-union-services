@@ -184,7 +184,7 @@ test("W-012: global totals move by exactly the office's own activity, and the of
     {
       citizenId,
       serviceNo: SERVICE,
-      payload: { ...getDemoPayload(SERVICE), delivery_language: "bn" },
+      payload: { ...getDemoPayload(SERVICE), language_bn: true, language_en: false },
     },
     sessions.staff,
   );

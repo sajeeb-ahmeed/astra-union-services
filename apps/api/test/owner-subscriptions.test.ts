@@ -342,7 +342,7 @@ test("Phase 3B: suspend no longer blocks issuance — the fee moved to submit", 
     {
       citizenId,
       serviceNo: 45,
-      payload: { ...getDemoPayload(45), delivery_language: "bn" },
+      payload: { ...getDemoPayload(45), language_bn: true, language_en: false },
     },
     sessions.staff,
   );

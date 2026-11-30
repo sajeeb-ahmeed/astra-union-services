@@ -357,7 +357,7 @@ const templateInput = (over: Partial<PdfInput> = {}): PdfInput =>
       address_bn: "টেস্ট ঠিকানা",
       address_en: "Test address",
     },
-    payload: { delivery_language: "bn", residence_since: "2020-01-01", purpose_bn: "পরীক্ষা", permanent_address_bn: "টেস্ট ঠিকানা" },
+    payload: { language_bn: true, language_en: false, residence_since: "2020-01-01", purpose_bn: "পরীক্ষা", permanent_address_bn: "টেস্ট ঠিকানা" },
     issuer: { nameBn: "টেস্ট চেয়ারম্যান", nameEn: "Test Chairman", accountType: "up_panel_chairman" },
     issuedAt: "2026-11-18T00:00:00.000Z",
     ...over,
@@ -474,16 +474,17 @@ async function issueCertificate(who: string, citizenWho: string, serviceNo: numb
   // order's (the orders module rejects a mismatch).
   let payload: Record<string, unknown> = demoPayloads[serviceNo];
   let order: Record<string, unknown> | undefined;
-  if (serviceNo === 42) {
+  // Service 36 carries the same order-backed issuance path as 41/42.
+  if (serviceNo === 36) {
     const current = (
       await admin.query(
-        "SELECT COALESCE(MAX(version),0)::int v FROM service_order_policies WHERE tenant_id=$1 AND service_no=42",
+        "SELECT COALESCE(MAX(version),0)::int v FROM service_order_policies WHERE tenant_id=$1 AND service_no=36",
         [alphaId],
       )
     ).rows[0].v as number;
     const published = await req(
       "POST",
-      "/admin/services/42/order-policies",
+      "/admin/services/36/order-policies",
       {
         expectedVersion: current,
         reason: "Synthetic certificate-assets regression; not a government tariff",
@@ -497,7 +498,7 @@ async function issueCertificate(who: string, citizenWho: string, serviceNo: numb
       "alphaAdmin",
     );
     assert.equal(published.status, 201, JSON.stringify(published.body));
-    payload = { ...payload, delivery_language: "en" };
+    payload = { ...payload, language_bn: false, language_en: true };
     order = {
       policyVersion: published.body.policy.version,
       preferences: {
@@ -537,7 +538,7 @@ test("certassets: end-to-end — alpha issues with signature and its profile-sea
   const proofDir = process.env.CERTASSETS_PROOF_DIR;
   try {
     const saved: string[] = [];
-    for (const serviceNo of [45, 12, 42]) {
+    for (const serviceNo of [45, 12, 36]) {
       const appId = await issueCertificate("alphaStaff", "alphaCitizen", serviceNo);
       const { cert, pdf } = await approveAndFetch(appId, "alphaApprover");
       assert.ok(pdf.length > 10000, `service ${serviceNo} certificate PDF is a real document`);

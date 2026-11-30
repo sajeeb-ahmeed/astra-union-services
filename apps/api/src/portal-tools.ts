@@ -6,7 +6,8 @@ import { pool, transaction, audit, asUser, setActingUser } from "./db.js";
 import { camelRow, citizenRow, fail } from "./models.js";
 import { digest } from "./security.js";
 import { renderHtmlPdf } from "./pdf.js";
-import { geographyInput, geographyRow, geographyValues, validateGeography, validateOfficeJurisdiction, presentAddressInput, presentAddressRow, presentAddressValues, presentAddressColumns } from "./geography.js";
+import { geographyInput, geographyRow, geographyValues, validateGeography, presentAddressInput, presentAddressRow, presentAddressValues, presentAddressColumns } from "./geography.js";
+import { officeCoverageForCitizen, attemptCitizenHomeMove, type OfficeCoverage } from "./office-resolution.js";
 import { parseReferenceInput } from "./references.js";
 import {
   createFailureBudget,
@@ -125,7 +126,7 @@ const citizenCoreFields=(citizen:any)=>citizen?{
 // return the same canonical (newest) row as /citizens[0]; verified by the
 // two-rows probe (r10live-wsb-two-rows*.log), which flipped the old query
 // between rows across calls and now reads the newest row deterministically.
-const citizenSelect=`SELECT division_code,district_code,upazila_code,union_code,ward_code,${citizenProfileColumns},${presentAddressColumns} FROM citizens WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 1`;
+const citizenSelect=`SELECT id,division_code,district_code,upazila_code,union_code,ward_code,${citizenProfileColumns},${presentAddressColumns} FROM citizens WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 1`;
 // WS-D3: an approver's own approval authority — exactly the active rows in
 // approval_authorizations for this user and office, nothing invented and no
 // grant changed — rides on /profile so the profile page can show which
@@ -137,7 +138,9 @@ protectedToolsRouter.get("/profile",wrap(async(req,res)=>{
   const r=await asUser(a.userId,(db)=>db.query("SELECT id,email,display_name,name_bn,phone,address FROM platform_users WHERE id=$1",[a.userId]));
   const citizen = a.tenantId ? await transaction(a.tenantId,async(db)=>(await db.query(citizenSelect,[a.tenantId,a.userId])).rows[0]) : undefined;
   const approvalAuthorizations = a.tenantId && a.role==="approver" ? await transaction(a.tenantId,async(db)=>approvalAuthorizationsFor(db,a.tenantId!,a.userId)) : [];
-  res.json({...camelRow(r.rows[0]),role:a.role,approvalAuthorizations,...citizenCoreFields(citizen),geography:geographyRow(citizen),presentAddress:citizen?presentAddressRow(citizen):null});
+  // Home-office model: which office serves the permanent-address union.
+  const officeCoverage: OfficeCoverage | null = citizen ? await officeCoverageForCitizen(pool,{...citizen,tenant_id:a.tenantId}) : null;
+  res.json({...camelRow(r.rows[0]),role:a.role,approvalAuthorizations,officeCoverage,...citizenCoreFields(citizen),geography:geographyRow(citizen),presentAddress:citizen?presentAddressRow(citizen):null});
 }));
 const profileDateOfBirth=z.string().regex(/^\d{4}-\d{2}-\d{2}$/,"জন্ম তারিখ দিন। / Enter a date of birth.").refine((v)=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v&&v<=new Date().toISOString().slice(0,10)&&v>="1900-01-01","জন্ম তারিখ আজকের বা তার আগের হতে হবে। / Date of birth must be today or earlier.");
 protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
@@ -153,8 +156,8 @@ protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
   const save=async(db:Pick<typeof pool,'query'>)=>{
     if(d.geography) {
       await validateGeography(db,d.geography,"citizen");
-      const office=(await db.query("SELECT * FROM tenants WHERE id=$1",[a.tenantId])).rows[0];
-      validateOfficeJurisdiction(office,d.geography);
+      // Home-office model: the permanent address may name any union; the
+      // office resolves from it (home move after commit, below).
       const updated=await db.query("UPDATE citizens SET division_code=$3,district_code=$4,upazila_code=$5,union_code=$6,ward_code=$7 WHERE tenant_id=$1 AND user_id=$2",[a.tenantId,a.userId,...geographyValues(d.geography)]);
       if(!updated.rowCount)fail(404,"PROFILE_NOT_FOUND","Citizen profile not found.");
     }
@@ -190,7 +193,27 @@ protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
     return {...camelRow(r.rows[0]),approvalAuthorizations,...citizenCoreFields(citizen),geography:geographyRow(citizen),presentAddress:citizen?presentAddressRow(citizen):null};
   };
   // A-013 (migration 083): the profile save writes the caller's own account row.
-  res.json(a.tenantId?await transaction(a.tenantId,async(db)=>{await setActingUser(db,a.userId);return save(db);}):await asUser(a.userId,save));
+  const saved=a.tenantId?await transaction(a.tenantId,async(db)=>{await setActingUser(db,a.userId);return save(db);}):await asUser(a.userId,save);
+  // Home-office model: after a permanent-address save, the office follows
+  // the new union. The move runs after commit (the definer function must
+  // not contend with this transaction's row lock) and only while no
+  // tenant-scoped history references the citizen row; with history the
+  // coverage reports office_mismatch and history never moves.
+  let officeCoverage: OfficeCoverage | null = null;
+  if(a.tenantId && a.role==="citizen") {
+    const citizen=await transaction(a.tenantId,async(db)=>(await db.query(citizenSelect,[a.tenantId,a.userId])).rows[0]);
+    if(citizen) {
+      officeCoverage=await officeCoverageForCitizen(pool,{...citizen,tenant_id:a.tenantId});
+      if(officeCoverage.status==="office_mismatch" && officeCoverage.office) {
+        const moved=await attemptCitizenHomeMove(pool,citizen.id,a.tenantId,officeCoverage.office.id);
+        if(moved==="MOVED") {
+          await transaction(officeCoverage.office.id,async(db)=>{await audit(db,officeCoverage!.office!.id,a.userId,"CITIZEN_OFFICE_MOVED",citizen.id,{fromTenantId:a.tenantId,toTenantId:officeCoverage!.office!.id});});
+          officeCoverage={status:"covered",office:officeCoverage.office,homeOffice:officeCoverage.office};
+        }
+      }
+    }
+  }
+  res.json({...saved,officeCoverage});
 }));
 
 const holding=z.object({number:text(80),addressBn:text(1000,2),addressEn:text(1000,2),ownerBn:text(150,2),ownerEn:text(150,2),annualValueMinor:z.number().int().min(0).max(1_000_000_000)}).strict();

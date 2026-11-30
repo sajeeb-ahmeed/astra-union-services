@@ -158,20 +158,36 @@ async function fillField(
   value: unknown,
 ): Promise<void> {
   // Some payload keys have no rendered control in a given form variant —
-  // e.g. delivery_language is managed by the order component (not the form)
-  // when an office fee policy is configured, and conditional fields render
-  // only while their controller is set. Skip keys the form does not render.
+  // e.g. the language boxes are managed by the order component (not the
+  // form) when an office fee policy is configured, and conditional fields
+  // render only while their controller is set. Skip keys the form does
+  // not render.
+  // SAME-TO-SAME (30 Nov 2026): stepped forms (36/42/46) render one tab
+  // at a time — advance through the tabs until the field appears.
   const probe = scope.locator(`[data-field-path="${path}"]`).first();
-  try {
-    await probe.waitFor({ state: "attached", timeout: 2000 });
-  } catch {
-    return;
+  let attached = await probe
+    .waitFor({ state: "attached", timeout: 2000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!attached) {
+    const tabs = scope.locator(".step-tabs button");
+    const tabCount = await tabs.count();
+    for (let i = 0; i < tabCount && !attached; i++) {
+      await tabs.nth(i).click();
+      attached = await probe
+        .waitFor({ state: "attached", timeout: 1000 })
+        .then(() => true)
+        .catch(() => false);
+    }
   }
+  if (!attached) return;
   if (Array.isArray(value)) {
     // Repeatable group: add rows until the rendered count matches the
     // payload, then fill each row's child controls.
     const group = scope.locator(`[data-field-path="${path}"]`);
-    const addButton = group.locator("> button", { hasText: "+ Add" });
+    // SAME-TO-SAME (30 Nov 2026): the add-row button reads আরও যোগ করুন
+    // (Bangla UI) / Add more (English UI).
+    const addButton = group.locator("> button", { hasText: /আরও যোগ করুন|Add more/ });
     while (
       (await group.locator(":scope > .repeat-row").count()) < value.length
     ) {
@@ -213,12 +229,26 @@ async function fillField(
     return;
   }
   const control = scope.locator(`[data-field-path="${path}"]`);
-  const kind = await control.evaluate((element) => {
+  // SAME-TO-SAME (30 Nov 2026): read-only prefilled fields render
+  // disabled once they hold a value — the value is already there, so
+  // there is nothing to fill.
+  if (await control.first().isDisabled().catch(() => false)) return;
+  const kind = await control.first().evaluate((element) => {
     if (element instanceof HTMLSelectElement) return "select";
     if (element instanceof HTMLInputElement && element.type === "checkbox")
       return "checkbox";
+    if (element instanceof HTMLInputElement && element.type === "radio")
+      return "radio";
     return "text";
   });
+  if (kind === "radio") {
+    // SAME-TO-SAME (30 Nov 2026): radio groups render one input per
+    // option, all carrying the field path.
+    await scope
+      .locator(`[data-field-path="${path}"][value="${String(value)}"]`)
+      .click();
+    return;
+  }
   if (kind === "select") await control.selectOption(String(value));
   else if (kind === "checkbox") {
     // setChecked() is a no-op when the box already shows the desired state,

@@ -3,6 +3,7 @@ import {
   type FieldDefinition,
   isFieldVisible,
   getServiceSchema,
+  effectiveDeliveryLanguage,
   REFERENCE_RELATIONSHIPS,
 } from "@astra/shared-schemas";
 import type { PdfInput, GeoNameParts } from "./certificate-template.js";
@@ -81,6 +82,21 @@ export const latinDigits = (value: unknown) =>
   String(value ?? "").replace(/[০-৯]/g, (digit) =>
     String("০১২৩৪৫৬৭৮৯".indexOf(digit)),
 );
+/**
+ * STS-NAN (30 Nov 2026): same-to-same svc29's আয়ের পরিমাণ (সংখ্যায়) is
+ * a TEXT input (Prottoyon capture), so a citizen may type Bangla digits
+ * ("৫০০০"), commas ("5,000") or words. Number() on that printed "NaN"
+ * on issued certificates. parseAmount normalizes Bangla digits and
+ * strips commas/spaces; null means "not a number" — callers then print
+ * the citizen's raw text instead of ever printing NaN.
+ */
+export const parseAmount = (value: unknown): number | null => {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const cleaned = latinDigits(text(value)).replace(/[,\s]/g, "");
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+};
 export const present = (value: unknown) =>
   value !== undefined && value !== null && String(value).trim() !== "";
 export const text = (value: unknown) => (present(value) ? String(value).trim() : "");
@@ -567,6 +583,34 @@ export function amountInWordsBn(amount: number): string {
   return parts.join(" ");
 }
 
+/**
+ * STS-NAN: "<figure> টাকা (<words> টাকা মাত্র)" for a parseable amount —
+ * identical to the pre-fix output for valid numbers. For non-numeric
+ * citizen text, prints the raw text (Bangla-digit normalized for the
+ * Bangla certificate) plus the citizen's own কথায় text when present;
+ * never "NaN". `kothayLabel` keeps svc30/32's "(কথায়ঃ …)" shape.
+ */
+export const amountPhraseBn = (
+  value: unknown,
+  wordValue?: unknown,
+  kothayLabel = false,
+): string => {
+  const parsed = parseAmount(value);
+  if (parsed !== null) {
+    const words = amountInWordsBn(parsed);
+    return `${bnDigits(parsed.toLocaleString("en-IN"))} টাকা (${kothayLabel ? "কথায়ঃ " : ""}${words} টাকা মাত্র)`;
+  }
+  const word = cleanText(wordValue);
+  return `${bnDigits(cleanText(value))} টাকা${word ? ` (${kothayLabel ? "কথায়ঃ " : ""}${word})` : ""}`;
+};
+export const amountPhraseEn = (value: unknown, wordValue?: unknown): string => {
+  const parsed = parseAmount(value);
+  if (parsed !== null)
+    return `BDT ${parsed.toLocaleString("en-IN")} (in words: ${amountInWordsEn(parsed)} Taka only)`;
+  const word = cleanText(wordValue);
+  return `BDT ${cleanText(value)}${word ? ` (in words: ${word})` : ""}`;
+};
+
 /* ---------- per-service page format (data, not globals) ---------- */
 export interface CertificatePageFormat {
   /** CSS @page size: a named size ("A4" | "Letter") or an explicit "Wmm Hmm" pair. */
@@ -826,7 +870,7 @@ export const ATTESTATIONS_BN: Record<number, Attestation> = {
         : "আবেদনকারীর নিজের";
     return joinSentences(
       present(p.income_info_amount)
-        ? `${subject} বার্ষিক আয় ${bnDigits(Number(p.income_info_amount).toLocaleString("en-IN"))} টাকা (${amountInWordsBn(Number(p.income_info_amount))} টাকা মাত্র)।`
+        ? `${subject} বার্ষিক আয় ${amountPhraseBn(p.income_info_amount, p.income_info_amount_word)}।`
         : `${subject} বার্ষিক আয় আবেদনে উল্লিখিত অনুযায়ী।`,
       present(p.profession_bn) ? `তাঁহার পেশাঃ ${cleanText(p.profession_bn)}।` : "",
     );
@@ -881,7 +925,7 @@ export const ATTESTATIONS_BN: Record<number, Attestation> = {
         : p.income_info_amount;
     return joinSentences(
       present(amount)
-        ? `${subject} মাসিক আয় ${bnDigits(Number(amount).toLocaleString("en-IN"))} টাকা (${amountInWordsBn(Number(amount))} টাকা মাত্র)।`
+        ? `${subject} মাসিক আয় ${amountPhraseBn(amount, p.income_info_amount_word)}।`
         : `${subject} মাসিক আয় আবেদনে উল্লিখিত অনুযায়ী।`,
       present(p.profession_bn) ? `তাঁহার পেশাঃ ${cleanText(p.profession_bn)}।` : "",
     );
@@ -889,10 +933,10 @@ export const ATTESTATIONS_BN: Record<number, Attestation> = {
   30: (p) =>
     joinSentences(
       present(p.declared_assets_bdt)
-        ? `তাঁহার ঘোষিত সম্পদ ${bnDigits(Number(p.declared_assets_bdt).toLocaleString("en-IN"))} টাকা (কথায়ঃ ${amountInWordsBn(Number(p.declared_assets_bdt))} টাকা মাত্র)।`
+        ? `তাঁহার ঘোষিত সম্পদ ${amountPhraseBn(p.declared_assets_bdt, undefined, true)}।`
         : "",
       present(p.declared_liabilities_bdt)
-        ? `ঘোষিত দায় ${bnDigits(Number(p.declared_liabilities_bdt).toLocaleString("en-IN"))} টাকা (কথায়ঃ ${amountInWordsBn(Number(p.declared_liabilities_bdt))} টাকা মাত্র)।`
+        ? `ঘোষিত দায় ${amountPhraseBn(p.declared_liabilities_bdt, undefined, true)}।`
         : "",
       present(p.financial_basis)
         ? `আর্থিক ভিত্তিঃ ${cleanText(p.financial_basis)}।`
@@ -902,7 +946,7 @@ export const ATTESTATIONS_BN: Record<number, Attestation> = {
   32: (p) =>
     joinSentences(
       present(p.monthly_household_income_bdt)
-        ? `তাঁহার পরিবারের মাসিক আয় ${bnDigits(Number(p.monthly_household_income_bdt).toLocaleString("en-IN"))} টাকা (কথায়ঃ ${amountInWordsBn(Number(p.monthly_household_income_bdt))} টাকা মাত্র)।`
+        ? `তাঁহার পরিবারের মাসিক আয় ${amountPhraseBn(p.monthly_household_income_bdt, undefined, true)}।`
         : "",
       present(p.earner_occupation_bn)
         ? `তাঁহার পরিবারের উপার্জনক্ষম ব্যক্তির পেশাঃ ${cleanText(p.earner_occupation_bn)}।`
@@ -1153,7 +1197,7 @@ export const ATTESTATIONS_EN: Record<number, Attestation> = {
         : "The applicant's own annual income is";
     return joinSentences(
       present(p.income_info_amount)
-        ? `${subject} BDT ${Number(p.income_info_amount).toLocaleString("en-IN")} (in words: ${amountInWordsEn(Number(p.income_info_amount))} Taka only).`
+        ? `${subject} ${amountPhraseEn(p.income_info_amount, p.income_info_amount_word)}.`
         : "The person's annual income is as stated in the application.",
       present(p.profession_en ?? p.profession)
         ? `Occupation: ${cleanText(p.profession_en ?? p.profession)}.`
@@ -1206,7 +1250,7 @@ export const ATTESTATIONS_EN: Record<number, Attestation> = {
         : p.income_info_amount;
     return joinSentences(
       present(amount)
-        ? `${subject} BDT ${Number(amount).toLocaleString("en-IN")} (in words: ${amountInWordsEn(Number(amount))} Taka only).`
+        ? `${subject} ${amountPhraseEn(amount, p.income_info_amount_word)}.`
         : "The person's monthly income is as stated in the application.",
       present(p.profession_en ?? p.profession)
         ? `Occupation: ${cleanText(p.profession_en ?? p.profession)}.`
@@ -1216,10 +1260,10 @@ export const ATTESTATIONS_EN: Record<number, Attestation> = {
   30: (p) =>
     joinSentences(
       present(p.declared_assets_bdt)
-        ? `Declared assets: BDT ${Number(p.declared_assets_bdt).toLocaleString("en-IN")} (in words: ${amountInWordsEn(Number(p.declared_assets_bdt))} Taka only).`
+        ? `Declared assets: ${amountPhraseEn(p.declared_assets_bdt)}.`
         : "",
       present(p.declared_liabilities_bdt)
-        ? `Declared liabilities: BDT ${Number(p.declared_liabilities_bdt).toLocaleString("en-IN")} (in words: ${amountInWordsEn(Number(p.declared_liabilities_bdt))} Taka only).`
+        ? `Declared liabilities: ${amountPhraseEn(p.declared_liabilities_bdt)}.`
         : "",
       present(p.financial_basis_en)
         ? `Financial basis: ${cleanText(p.financial_basis_en)}.`
@@ -1229,7 +1273,7 @@ export const ATTESTATIONS_EN: Record<number, Attestation> = {
   32: (p) =>
     joinSentences(
       present(p.monthly_household_income_bdt)
-        ? `Monthly household income is BDT ${Number(p.monthly_household_income_bdt).toLocaleString("en-IN")} (in words: ${amountInWordsEn(Number(p.monthly_household_income_bdt))} Taka only).`
+        ? `Monthly household income is ${amountPhraseEn(p.monthly_household_income_bdt)}.`
         : "",
       present(p.earner_occupation_en)
         ? `Occupation of the family's earning member: ${cleanText(p.earner_occupation_en)}.`
@@ -1552,16 +1596,36 @@ export function refMatchAliases(
   const label = (id: string, lang: boolean) =>
     present(p[id]) ? selectLabel(schema, id, undefined, p[id], lang) : "";
   const join = (...values: unknown[]) => values.map(text).filter(Boolean).join(", ");
-  if ([36, 41, 42].includes(serviceNo) && (present(p.business_village_bn) || present(p.business_village_en))) {
-    const addressBn = join(p.business_holding_bn, p.business_road_bn, p.business_village_bn);
-    const addressEn = join(p.business_holding_en, p.business_road_en, p.business_village_en);
+  // SAME-TO-SAME (30 Nov 2026): the licence address tab collects one
+  // village/road/holding set (business_village, business_road,
+  // business_holding) instead of the BN/EN pairs; both shapes feed the
+  // same printed address keys.
+  if (
+    [36, 41, 42].includes(serviceNo) &&
+    (present(p.business_village_bn) || present(p.business_village_en) || present(p.business_village))
+  ) {
+    const addressBn =
+      join(p.business_holding_bn, p.business_road_bn, p.business_village_bn) ||
+      join(p.business_holding, p.business_road, p.business_village);
+    const addressEn =
+      join(p.business_holding_en, p.business_road_en, p.business_village_en) ||
+      join(p.business_holding, p.business_road, p.business_village);
     if (serviceNo === 42) {
       setIfAbsent("business_address_bn", addressBn);
       setIfAbsent("business_address_en", addressEn);
+      // VERSION B (30 Nov 2026): the printed ward is the tax-zone ward
+      // when captured, else the geography ward number.
+      setIfAbsent("trade_license_org_ward_no", p.trade_license_org_zone_ward);
       setIfAbsent("trade_license_org_ward_no", p.business_ward_no);
+      // VERSION B: ব্যবসার ধরণ (row 7) is the free-text প্রতিষ্ঠানের ধরণ
+      // pair; older pinned payloads fall back to the business_nature label.
+      setIfAbsent("business_type", bn ? p.business_type_bn : p.business_type_en);
       setIfAbsent("business_type", label("business_nature", bn));
-      setIfAbsent("trade_license_org_type_bn", label("business_form", true));
-      setIfAbsent("trade_license_org_type", label("business_form", false));
+      // business_form no longer exists (SAME-TO-SAME); the printed
+      // organisation type (row 6, প্রকৃতি) is the business_nature label —
+      // in Version B that select is প্রতিষ্ঠানের প্রকৃতি (একক/যৌথ/…).
+      setIfAbsent("trade_license_org_type_bn", label("business_nature", true));
+      setIfAbsent("trade_license_org_type", label("business_nature", false));
     }
     if (serviceNo === 41) {
       setIfAbsent("primises_license_org_type_bn", label("business_nature", true));
@@ -1574,6 +1638,12 @@ export function refMatchAliases(
       setIfAbsent("noc_org_area_holding_bn", addressBn);
       setIfAbsent("noc_org_area_holding", addressEn);
     }
+  }
+  if (serviceNo === 42) {
+    // The licence prints mobile/e-mail from the legacy keys; the forms
+    // collect them as business_mobile / business_email.
+    setIfAbsent("mobile", p.business_mobile);
+    setIfAbsent("trade_license_email", p.business_email);
   }
   if (serviceNo === 46) {
     setIfAbsent("transport_license_no", p.vehicle_number);
@@ -2418,7 +2488,7 @@ function tradeLicenceBody(ctx: DocContext, emblem: string, qrDataUrl: string, em
     .filter(Boolean)
     .join(", ");
   const wardNo =
-    p.trade_license_org_ward_no ?? p.trade_license_org_zone_ward ?? input.citizenGeography?.permanent?.wardNo;
+    p.trade_license_org_ward_no ?? p.trade_license_org_zone_ward ?? orgGeo?.wardNo ?? input.citizenGeography?.permanent?.wardNo;
   const identityNo = input.identity?.nid ?? input.identity?.birthReg ?? "";
   // TRADE-42 (Prottoyon match): the owner address blocks print all ten
   // rows — holding, road, village, post office, postcode, thana, upazila,
@@ -2618,7 +2688,7 @@ function genericFormBody(ctx: DocContext): string {
         (f) =>
           isFieldVisible(f, values) &&
           values[f.id] !== undefined &&
-          !["delivery_language", "confirmation", "supporting_documents", "attachments"].includes(f.id) &&
+          !["delivery_language", "language_bn", "language_en", "confirmation", "supporting_documents", "attachments"].includes(f.id) &&
           !(bn && (f.id.endsWith("_en") || /\(English\)$/i.test(f.label.en))) &&
           !(!bn && (f.id.endsWith("_bn") || /\(Bangla\)$/i.test(f.label.bn))),
       )
@@ -2760,7 +2830,7 @@ function premisesLicenceBody(ctx: DocContext): string {
       ${orgGeo ? field(bn ? "এলাকা" : "Area", orgGeo[bn ? "bn" : "en"]) : ""}
       ${field(bn ? "মূলধন (টাকা)" : "Capital (BDT)", bn ? bnDigits(capital) : capital)}
       ${present(p.primises_license_tin_no) ? field(bn ? "টিআইএন" : "TIN", p.primises_license_tin_no, true) : ""}
-      ${field(bn ? "ওয়ার্ড নং" : "Ward No", p.primises_license_org_ward_no, true)}
+      ${field(bn ? "ওয়ার্ড নং" : "Ward No", p.primises_license_org_ward_no ?? orgGeo?.wardNo, true)}
       ${feeLicence !== null ? field(bn ? "লাইসেন্স ফি (টাকা)" : "Licence fee (BDT)", feeFmt(feeLicence)) : ""}
       ${feeVat !== null ? field(bn ? "ভ্যাট (টাকা)" : "VAT (BDT)", feeFmt(feeVat)) : ""}
       ${feeTotal !== null ? field(bn ? "সর্বমোট ফি (টাকা)" : "Total fee (BDT)", feeFmt(feeTotal)) : ""}
@@ -2831,7 +2901,7 @@ function qrWithEmblem(qrDataUrl: string, emblemUrl: string | null, qrClass: stri
 /* ---------- document assembly ---------- */
 export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): string {
   const official = process.env.ISSUANCE_MODE === "official";
-  const bn = rawInput.payload.delivery_language !== "en"; // samples are single-language; bilingual renders Bangla (flagged)
+  const bn = effectiveDeliveryLanguage(rawInput.payload) !== "en"; // samples are single-language; bilingual renders Bangla (flagged)
   const serviceNo = rawInput.service.service_no ?? 0;
   const input: PdfInput = { ...rawInput, payload: refMatchAliases(serviceNo, rawInput.payload, rawInput.schema, bn) };
   const format = certificatePageFormat(serviceNo);

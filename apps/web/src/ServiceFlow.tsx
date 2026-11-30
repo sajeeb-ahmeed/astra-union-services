@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { randomUUID } from "./uuid.js";
 import {
+  effectiveDeliveryLanguage,
   getServiceSchema,
   groupControllerIds,
   isFieldVisible,
@@ -297,6 +298,7 @@ export function ServiceFlow({
   serviceNo,
   initialCitizen = null,
   selfCitizen = false,
+  accountEmail = null,
   tenant,
   onOpenApplication,
   onRegisterCitizen,
@@ -309,6 +311,8 @@ export function ServiceFlow({
   /** FULL-UIUX-01 (UX M14): the signed-in citizen applying for themselves —
       their own record is pre-selected and the citizen step leaves the stepper. */
   selfCitizen?: boolean;
+  /** The signed-in account's e-mail (self-applying citizens only) — prefill. */
+  accountEmail?: string | null;
   tenant: any;
   onOpenApplication: (id: string) => void;
   onRegisterCitizen: () => void;
@@ -442,7 +446,7 @@ export function ServiceFlow({
     selfCitizen && step === 1 && !!citizen && profileGapsFor(citizen).length === 0;
   useEffect(() => {
     if (!formReady) return;
-    const defaults = citizenFormDefaults(formSchema, citizen);
+    const defaults = citizenFormDefaults(formSchema, citizen, accountEmail);
     if (!Object.keys(defaults).length) return;
     // QAFIX-02 (found on service 2): merge the defaults UNDER whatever the
     // form already holds. The old all-or-nothing seeding lost every default
@@ -451,11 +455,50 @@ export function ServiceFlow({
     // payload, so the payload was never empty when this effect ran and the
     // citizen's own facts were silently never prefilled. Values already
     // present (seeded rows, anything typed) always win.
+    // SAME-TO-SAME (30 Nov 2026): a repeatable default (the pre-filled
+    // first heir/witness row) replaces rows that are still entirely
+    // blank — the seeded empty row must not shadow the profile prefill.
     setPayload((current) => {
-      const missing = Object.keys(defaults).filter((key) => !(key in current));
-      return missing.length ? { ...defaults, ...current } : current;
+      const next = { ...current };
+      let changed = false;
+      for (const [key, value] of Object.entries(defaults)) {
+        if (!(key in next)) {
+          next[key] = value;
+          changed = true;
+          continue;
+        }
+        if (Array.isArray(value) && Array.isArray(next[key])) {
+          const blank = (next[key] as any[]).every(
+            (row) =>
+              row &&
+              Object.values(row).every(
+                (cell) => cell === false || cell === "" || cell == null,
+              ),
+          );
+          if (blank) {
+            next[key] = value;
+            changed = true;
+          }
+        }
+      }
+      return changed ? next : current;
     });
   }, [formReady, citizen, formSchema]);
+  // SAME-TO-SAME (30 Nov 2026): the reference opens every form with both
+  // certificate-language boxes ticked. Seed them for every flow (staff
+  // intake included — citizenFormDefaults only runs for self-applying
+  // citizens), under anything already chosen.
+  useEffect(() => {
+    const asksLanguage = schema.sections.some((section) =>
+      section.fields.some((field) => field.id === "language_bn"),
+    );
+    if (!asksLanguage) return;
+    setPayload((current) =>
+      "language_bn" in current || "language_en" in current
+        ? current
+        : { language_bn: true, language_en: true, ...current },
+    );
+  }, [schema]);
   // WS-C (Md's decision): NID autofill for the applicant's OWN record
   // only. The full number never rides the citizen list/detail payload —
   // it is fetched here through the existing audited reveal endpoint
@@ -472,7 +515,23 @@ export function ServiceFlow({
     const asksNid = formSchema.sections.some((section) =>
       section.fields.some((field) => field.id === "nid_number" && field.type === "text"),
     );
-    if (!asksNid) return;
+    // SAME-TO-SAME (30 Nov 2026): on services 3/4/5/7/31 the reference
+    // opens the first heir/witness row pre-filled with the citizen's own
+    // NID (read-only on 3/4/7/31). The number comes from the same
+    // audited reveal; it lands in the row's verification number.
+    const heirRepeatable = [3, 4, 5, 7, 31].includes(formSchema.serviceNo)
+      ? formSchema.sections
+          .flatMap((section) => section.fields)
+          .find(
+            (field) =>
+              field.type === "repeatable" &&
+              (field.children ?? []).some(
+                (child) =>
+                  child.id === "member_verify_no" || child.id === "warish_heir_nid",
+              ),
+          )
+      : undefined;
+    if (!asksNid && !heirRepeatable) return;
     const key = `${autofillCitizenId}:${formSchema.serviceNo}`;
     if (nidAutofillDone.current === key) return;
     nidAutofillDone.current = key;
@@ -482,9 +541,39 @@ export function ServiceFlow({
       .then((numbers) => {
         settled = true;
         if (!active || typeof numbers?.nid !== "string" || !numbers.nid) return;
-        setPayload((current) =>
-          "nid_number" in current ? current : { nid_number: numbers.nid, ...current },
-        );
+        setPayload((current) => {
+          let next = current;
+          if (asksNid && !("nid_number" in next))
+            next = { nid_number: numbers.nid, ...next };
+          if (heirRepeatable) {
+            const rows = Array.isArray(next[heirRepeatable.id])
+              ? [...next[heirRepeatable.id]]
+              : [];
+            const first = { ...(rows[0] ?? {}) };
+            // Heir rows (3/4/7/31) carry warish_heir_nid; witness rows
+            // (5) carry member_verify_no.
+            const numberKey = (heirRepeatable.children ?? []).some(
+              (child) => child.id === "warish_heir_nid",
+            )
+              ? "warish_heir_nid"
+              : "member_verify_no";
+            const typeKey =
+              numberKey === "warish_heir_nid"
+                ? "warish_heir_verify_type"
+                : "member_verify_type";
+            if (!first[numberKey]) {
+              first[numberKey] = numbers.nid;
+              if (
+                (heirRepeatable.children ?? []).some((child) => child.id === typeKey) &&
+                !first[typeKey]
+              )
+                first[typeKey] = "nid";
+              rows[0] = first;
+              next = { ...next, [heirRepeatable.id]: rows };
+            }
+          }
+          return next;
+        });
       })
       .catch(() => {
         settled = true;
@@ -839,11 +928,18 @@ export function ServiceFlow({
               key={context}
               context={context}
               serviceNo={serviceNo}
-              certificateLanguage={payload.delivery_language}
+              certificateLanguage={effectiveDeliveryLanguage(payload)}
               officeName={recordName(tenant)}
               address={choose(chosenCitizenAddress(citizen, payload.address_source))}
               onLanguageChange={(language) =>
-                setPayload((current) => ({ ...current, delivery_language: language }))
+                setPayload((current) => {
+                  const { delivery_language: _legacy, ...rest } = current;
+                  return {
+                    ...rest,
+                    language_bn: language !== "en",
+                    language_en: language !== "bn",
+                  };
+                })
               }
               onChange={setOrder}
             />
@@ -885,15 +981,13 @@ export function ServiceFlow({
               <dd>{recordName(tenant)}</dd>
               <dt>{choose({ bn: "সনদে যে ঠিকানা যাবে", en: "Address on the certificate" })}</dt>
               <dd>{choose(chosenCitizenAddress(citizen, payload.address_source))}</dd>
-              {(payload.delivery_language === "bn" ||
-                payload.delivery_language === "en" ||
-                payload.delivery_language === "bilingual") && (
+              {effectiveDeliveryLanguage(payload) && (
                 <>
                   <dt>{choose({ bn: "নথির ভাষা", en: "Document language" })}</dt>
                   <dd>
-                    {payload.delivery_language === "en"
+                    {effectiveDeliveryLanguage(payload) === "en"
                       ? "English"
-                      : payload.delivery_language === "bilingual"
+                      : effectiveDeliveryLanguage(payload) === "bilingual"
                         ? choose({
                             bn: "দ্বিভাষিক (বাংলা ও ইংরেজি)",
                             en: "Bilingual (Bangla and English)",

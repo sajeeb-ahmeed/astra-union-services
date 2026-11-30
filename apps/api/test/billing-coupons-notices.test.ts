@@ -10,9 +10,10 @@ import { closePdfBrowser } from "../src/pdf.js";
  * Phase 3E: the citizen registration gate (§3.6), the owner coupon system (§3.7)
  * and global notices (§3.8).
  *
- * Gate: a signup that claims a union succeeds only when an ACTIVE office serves
- * that union; an unlisted union is refused 422 UNION_NOT_LISTED with the plan's
- * bilingual message and creates nothing. Signups without geography are the
+ * Gate (home-office model, 30 Nov 2026): registration never refuses an
+ * unlisted union — the account is created and service access is decided by
+ * the coverage gate at application time. An explicit office still binds the
+ * claimed geography to its jurisdiction. Signups without geography are the
  * legacy path and stay untouched.
  *
  * Coupons: per the plan doc the application point is the subscription purchase /
@@ -166,7 +167,7 @@ after(async () => {
   await pool.end();
 });
 
-test("Phase 3E gate: an unlisted union cannot register; a listed one can, from any office", async () => {
+test("home-office model: an unlisted union still registers; the mapped office's jurisdiction still binds an explicit office", async () => {
   // A union in the same upazila that no active office serves.
   const unlisted = (
     await admin.query(
@@ -190,12 +191,9 @@ test("Phase 3E gate: an unlisted union cannot register; a listed one can, from a
 
   const blockedEmail = `gate-blocked-${run}@synthetic.test`;
   const blocked = await signup(blockedEmail, officeA.tenant.id, await geoFor(unlisted.code));
-  assert.equal(blocked.status, 422, JSON.stringify(blocked.body));
-  assert.equal(blocked.body.error.code, "UNION_NOT_LISTED");
-  assert.match(blocked.body.error.message, /এই ইউনিয়ন এখনো DigitalUnion-এ যুক্ত হয়নি/);
-  assert.match(blocked.body.error.message, /This union has not joined DigitalUnion yet/);
+  assert.equal(blocked.status, 201, JSON.stringify(blocked.body));
   const created = await admin.query("SELECT count(*)::int AS n FROM platform_users WHERE email=$1", [blockedEmail]);
-  assert.equal(created.rows[0].n, 0, "a blocked signup creates no account");
+  assert.equal(created.rows[0].n, 1, "an uncovered union registers under the home-office model");
 
   // The same claim under the mapped office itself is refused too — the gate is
   // about the union being listed, not about which office form is used.

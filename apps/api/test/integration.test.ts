@@ -350,8 +350,9 @@ test("FOR-02 / APP-01 / APP-04: valid versioned draft, correction, resubmission 
   assert.equal(correction.body.state, "CORRECTION_REQUIRED");
   const revised = {
     ...demoPayloads[45],
-    // REFMATCH: the reference form asks no purpose; the residence date changes.
-    residence_since: "2019-06-01",
+    // SAME-TO-SAME (30 Nov 2026): the reference form asks no residence
+    // date; the revision changes the certificate language instead.
+    language_en: false,
   };
   const edited = await request(
     "PATCH",
@@ -423,12 +424,12 @@ test("FOR-02 / APP-01 / APP-04: valid versioned draft, correction, resubmission 
   assert.equal(detail.body.application.feeMethod, "ALLOWANCE");
   assert.equal(detail.body.application.feeCredits, 0);
   assert.equal(detail.body.versions.length, 2);
-  // REFMATCH: the revision changed the residence date (no purpose is asked).
+  // SAME-TO-SAME: the revision changed the certificate language.
   assert.equal(
-    detail.body.versions[0].payload.residence_since,
-    demoPayloads[45].residence_since,
+    detail.body.versions[0].payload.language_en,
+    demoPayloads[45].language_en,
   );
-  assert.equal(detail.body.payload.residence_since, revised.residence_since);
+  assert.equal(detail.body.payload.language_en, revised.language_en);
   // Phase 3B: the successful approval adds an approve AND an issue event
   // (the old blocked approval recorded only the approve event).
   assert.equal(detail.body.events.length, 7);
@@ -913,26 +914,26 @@ test("WAL-05 / BILL-01 / BILL-02: verified sandbox settlements are replay-safe a
   );
   assert.equal(bill.body.governmentFees, "NOT_CONFIGURED_SEPARATE_ACCOUNTING");
 });
-test("FOR-02: repeatable family and conditional trade forms persist through the same engine", async () => {
-  for (const no of [2, 42]) {
-    // QAFIX-08: the trade form no longer collects fee components
+test("FOR-02: repeatable family and conditional licence forms persist through the same engine", async () => {
+  // Service 36 carries the same licence-form persistence behaviour as 42.
+  for (const no of [2, 36]) {
+    // QAFIX-08: the licence forms collect no fee components
     // (fees are system-set only), so the plain fixture payload is
     // used — demo issuance never required citizen-typed fees.
-    // When the office has an order policy for service 42 (the
-    // certificate-assets suite publishes a zero-fee one for its
-    // official-mode issuance earlier in this shared-DB run), the
-    // creation must carry a matching order instead.
+    // When the office has an order policy for the service (another
+    // suite may publish a zero-fee one earlier in this shared-DB run),
+    // the creation must carry a matching order instead.
     let payload: Record<string, unknown> = demoPayloads[no as keyof typeof demoPayloads];
     let order: Record<string, unknown> | undefined;
-    if (no === 42) {
+    if (no === 36) {
       const policyVersion = (
         await admin.query(
-          "SELECT COALESCE(MAX(version),0)::int v FROM service_order_policies WHERE tenant_id=$1 AND service_no=42",
+          "SELECT COALESCE(MAX(version),0)::int v FROM service_order_policies WHERE tenant_id=$1 AND service_no=36",
           [sessions["alpha:staff"].user.tenantId],
         )
       ).rows[0].v as number;
       if (policyVersion > 0) {
-        payload = { ...payload, delivery_language: "en" };
+        payload = { ...payload, language_bn: false, language_en: true };
         order = {
           policyVersion,
           preferences: {
@@ -1193,9 +1194,13 @@ test("CER-01: current resident PDFs contain the residency and genuine bn/en/bili
   for (const language of ["bn", "en", "bilingual"] as const) {
     const payload: Record<string, unknown> = {
       ...demoPayloads[45],
-      residence_since: expected.residenceSince,
-      // REFMATCH (28 Nov 2026): the reference form asks no purpose.
-      delivery_language: language,
+      // SAME-TO-SAME (30 Nov 2026): no residence date is asked; the
+      // language travels as the two boxes.
+      ...(language === "en"
+        ? { language_bn: false, language_en: true }
+        : language === "bilingual"
+          ? { language_bn: true, language_en: true }
+          : { language_bn: true, language_en: false }),
     };
     // Phase W: the Chairman's approve issued this certificate already; the
     // certificate below is the one carried by that approve response, and a
@@ -1253,7 +1258,6 @@ test("CER-01: current resident PDFs contain the residency and genuine bn/en/bili
     assert.ok(html.includes(`data-delivery-language="${language}"`));
     if (language !== "en") {
       assert.ok(body.includes(citizen.nameBn));
-      assert.ok(body.includes(expected.residenceSinceBn));
       assert.ok(body.includes('data-language="bn"'));
     } else {
       assert.ok(!body.includes(citizen.nameBn));
@@ -1261,7 +1265,6 @@ test("CER-01: current resident PDFs contain the residency and genuine bn/en/bili
     }
     if (language !== "bn") {
       assert.ok(body.includes(citizen.nameEn));
-      assert.ok(body.includes(expected.residenceSince));
       assert.ok(body.includes('data-language="en"'));
     } else {
       assert.ok(!body.includes(citizen.nameEn));

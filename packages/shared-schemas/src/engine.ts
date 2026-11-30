@@ -191,6 +191,21 @@ export function validateForm(
             "required",
             text("এই ঘরটি পূরণ করুন।", "This field is required."),
           );
+        // SAME-TO-SAME: an anyOfTrue checkbox group (certificate language)
+        // cannot be entirely unticked — absence counts as unticked here.
+        if (
+          field.type === "checkbox" &&
+          rules.anyOfTrue?.length &&
+          !rules.anyOfTrue.some((sibling) => values[sibling] === true)
+        )
+          issue(
+            path,
+            "any_of_true",
+            text(
+              "কমপক্ষে একটি নির্বাচন করুন।",
+              "Select at least one of the options.",
+            ),
+          );
         continue;
       }
       if (
@@ -350,6 +365,19 @@ export function validateForm(
             "confirmation",
             text("ঘোষণায় সম্মতি দিন।", "Confirmation must be accepted."),
           );
+        else if (
+          value !== true &&
+          rules.anyOfTrue?.length &&
+          !rules.anyOfTrue.some((sibling) => values[sibling] === true)
+        )
+          issue(
+            path,
+            "any_of_true",
+            text(
+              "কমপক্ষে একটি নির্বাচন করুন।",
+              "Select at least one of the options.",
+            ),
+          );
         continue;
       }
       if (field.type === "number") {
@@ -405,8 +433,10 @@ export function validateForm(
       if (rules.pattern && !new RegExp(rules.pattern, "u").test(value))
         issue(path, "format", formatMessage(rules.pattern));
       if (
-        field.type === "select" &&
-        !field.options?.some((option) => option.value === value)
+        (field.type === "select" || field.type === "radio") &&
+        !field.options?.some(
+          (option) => option.value === value && !option.disabled,
+        )
       )
         issue(
           path,
@@ -453,6 +483,29 @@ export function validateForm(
   };
   visit(flattenFields(schema), payload, "");
   return { valid: issues.length === 0, issues };
+}
+
+/**
+ * SAME-TO-SAME (30 Nov 2026): the certificate language a payload asks for.
+ * New schema versions carry the reference's two checkboxes
+ * (language_bn / language_en); pinned older versions carry the
+ * delivery_language select. Issuance, fees and order checks read the
+ * language through here so both shapes work.
+ */
+export function effectiveDeliveryLanguage(
+  payload: Readonly<Record<string, unknown>> | null | undefined,
+): "bn" | "en" | "bilingual" | undefined {
+  if (!payload) return undefined;
+  if (typeof payload.language_bn === "boolean" || typeof payload.language_en === "boolean") {
+    const bn = payload.language_bn === true;
+    const en = payload.language_en === true;
+    if (bn && en) return "bilingual";
+    if (bn) return "bn";
+    if (en) return "en";
+    return undefined;
+  }
+  const legacy = payload.delivery_language;
+  return legacy === "bn" || legacy === "en" || legacy === "bilingual" ? legacy : undefined;
 }
 
 /** Stable serialization for an immutable version hash; does not include any applicant values. */

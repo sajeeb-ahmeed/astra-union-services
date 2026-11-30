@@ -133,7 +133,15 @@ async function submitted(language: "bn" | "en" | "bilingual" = "bn") {
     {
       citizenId: office.citizenId,
       serviceNo: SERVICE,
-      payload: { ...getDemoPayload(SERVICE), delivery_language: language },
+      payload: {
+        ...getDemoPayload(SERVICE),
+        // SAME-TO-SAME (30 Nov 2026): language travels as the two boxes.
+        ...(language === "en"
+          ? { language_bn: false, language_en: true }
+          : language === "bilingual"
+            ? { language_bn: true, language_en: true }
+            : { language_bn: true, language_en: false }),
+      },
     },
     office.staff,
   );

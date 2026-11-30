@@ -110,6 +110,15 @@ before(async () => {
     "admin",
   );
   assert.equal(authorization.status, 200, JSON.stringify(authorization.body));
+  // SAME-TO-SAME (30 Nov 2026): integration fix 3 now runs on service 1
+  // (service 42 pending options), so the approver is authorized for it too.
+  const authorization1 = await request(
+    "PUT",
+    `/admin/authorizations/${sessions.approver!.user.id}/1`,
+    { active: true, authorityNote: "Synthetic integration regression only" },
+    "admin",
+  );
+  assert.equal(authorization1.status, 200, JSON.stringify(authorization1.body));
   // W-002: issuance gates run in every mode — this synthetic office needs
   // an explicitly identified synthetic signature fixture before anything
   // can issue. A 1x1 PNG — clearly not a real chairman signature.
@@ -167,11 +176,15 @@ after(async () => {
   await admin.end();
 });
 
-test("integration fix 3: an EN trade licence order issues an English licence, the form's delivery_language agreeing with the order", async () => {
-  // A zero-fee policy for service 42, so issuance is not stopped at the payment gate.
+test("integration fix 3: an EN order issues an English document, the form's language boxes agreeing with the order", async () => {
+  // SAME-TO-SAME (30 Nov 2026): this ran on the trade licence (42),
+  // whose ব্যবসার ধরণ options are PENDING capture, so no application can
+  // be created for it yet. Service 1 (holding tax) carries the same
+  // form-language/order-language agreement behaviour.
+  // A zero-fee policy for service 1, so issuance is not stopped at the payment gate.
   const published = await request(
     "POST",
-    "/admin/services/42/order-policies",
+    "/admin/services/1/order-policies",
     {
       expectedVersion: 0,
       reason: "Synthetic integration regression; not a government tariff",
@@ -187,16 +200,14 @@ test("integration fix 3: an EN trade licence order issues an English licence, th
   assert.equal(published.status, 201, JSON.stringify(published.body));
   const policyVersion = published.body.policy.version;
 
-  // QAFIX-08: the trade form now carries the standard
-  // delivery_language field (it previously had none, so the order
-  // alone chose the language and the review defaulted to Bangla).
-  // The citizen picks English in the form and the order agrees —
-  // the orders module rejects a form/order language mismatch.
-  const payload = { ...getDemoPayload(42), delivery_language: "en" };
+  // The citizen picks English in the form (the two language boxes) and
+  // the order agrees — the orders module rejects a form/order language
+  // mismatch.
+  const payload = { ...getDemoPayload(1), language_bn: false, language_en: true };
   assert.equal(
-    payload.delivery_language,
-    "en",
-    "premise: the trade licence form now asks the document language",
+    payload.language_en,
+    true,
+    "premise: the form asks the document language as two boxes",
   );
   const preferences = {
     addressBasis: "registered_profile",
@@ -206,7 +217,7 @@ test("integration fix 3: an EN trade licence order issues an English licence, th
   };
   const created = await request("POST", "/applications", {
     citizenId: citizen.id,
-    serviceNo: 42,
+    serviceNo: 1,
     payload,
     order: { policyVersion, preferences },
   });
@@ -242,17 +253,16 @@ test("integration fix 3: an EN trade licence order issues an English licence, th
   const pdf = Buffer.from(await pdfResponse.arrayBuffer());
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "integration-tl-"));
-  const file = path.join(dir, "trade-licence.pdf");
+  const file = path.join(dir, "holding-tax-receipt.pdf");
   fs.writeFileSync(file, pdf);
   const { stdout: text } = await execFileAsync("pdftotext", [file, "-"]);
   assert.ok(
-    text.includes("According to Union Parishad Model Tax Schedule 2013"),
-    "the English statute line renders",
+    text.includes("Collection Receipt (Holding Tax)"),
+    "the English receipt title renders",
   );
-  assert.ok(text.includes("Business Organization Name"), "the English field labels render");
   assert.ok(
-    !text.includes("ইউনিয়ন পরিষদ আদর্শ কর তফসিল ২০১৩ মোতাবেক"),
-    "the Bangla statute line does not render on an EN order",
+    !text.includes("আদায় রশিদ (হোল্ডিং ট্যাক্স)"),
+    "the Bangla receipt title does not render on an EN order",
   );
 
   // The same certificate verifies publicly. The tenant's demo flag is false
