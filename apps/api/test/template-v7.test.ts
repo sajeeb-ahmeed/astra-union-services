@@ -104,7 +104,7 @@ test("v7 QR-MOVE + PHOTO-CORNER: QR top-left, photo top-right corner, verify lin
   const para = render({
     number: "DEMO-2026-QR12",
     service: { service_no: 12, name_bn: "নাগরিকত্ব সনদ", name_en: "Citizenship certificate" },
-    payload: { delivery_language: "bn", citizenship_basis: "জন্মসূত্রে" },
+    payload: { language_bn: true, language_en: false, citizenship_basis: "জন্মসূত্রে" },
     citizenPhoto: PHOTO,
     schema: getServiceSchema(12, 4),
   });
@@ -128,7 +128,7 @@ test("v7 QR-MOVE + PHOTO-CORNER: QR top-left, photo top-right corner, verify lin
     const html = render({
       number: "2026111812345678",
       service: { service_no: no, name_bn: "সনদ", name_en: "Certificate" },
-      payload: { ...(demoPayloads[no] ?? {}), delivery_language: "bn" },
+      payload: { ...(demoPayloads[no] ?? {}), language_bn: true, language_en: false },
       citizenPhoto: PHOTO,
       schema: getServiceSchema(no),
     });
@@ -165,7 +165,12 @@ test("v7 QR-MOVE + PHOTO-CORNER: QR top-left, photo top-right corner, verify lin
       const html = render({
         number: "2026111812345678",
         service: { service_no: no, name_bn: "সনদ", name_en: "Certificate" },
-        payload: { ...(demoPayloads[no] ?? {}), delivery_language: lang },
+        payload: {
+          ...(demoPayloads[no] ?? {}),
+          // SAME-TO-SAME (30 Nov 2026): language travels as the two boxes.
+          language_bn: lang === "bn",
+          language_en: lang === "en",
+        },
         citizenPhoto: PHOTO,
         schema: getServiceSchema(no),
       });
@@ -179,7 +184,7 @@ test("v7 citizenship: Prottoyon verbatim wording — যাইতেছে regis
   const html = render({
     number: "DEMO-2026-ABC123",
     service: { service_no: 12, name_bn: "নাগরিকত্ব সনদ", name_en: "Citizenship certificate" },
-    payload: { delivery_language: "bn", citizenship_basis: "জন্মসূত্রে" },
+    payload: { language_bn: true, language_en: false, citizenship_basis: "জন্মসূত্রে" },
     identity: { birthReg: "20086830720106495" },
     schema: getServiceSchema(12, 4),
   });
@@ -222,14 +227,14 @@ test("v7 nationality: QAFIX-03 select codes print their labels; pinned free text
   const bn = render({
     number: "DEMO-2026-NAT11",
     service,
-    payload: { delivery_language: "bn", claimed_nationality: "indian" },
+    payload: { language_bn: true, language_en: false, claimed_nationality: "indian" },
     schema: getServiceSchema(11, 5),
   });
   assert.ok(bn.includes("তিনি জাতীয়তায় ভারতীয়।"), "Bangla document prints the Bangla label");
   const en = render({
     number: "DEMO-2026-NAT11",
     service,
-    payload: { delivery_language: "en", claimed_nationality: "indian" },
+    payload: { language_bn: false, language_en: true, claimed_nationality: "indian" },
     schema: getServiceSchema(11, 5),
   });
   // (The paragraph is HTML-escaped, so the apostrophe in "person's"
@@ -241,14 +246,14 @@ test("v7 nationality: QAFIX-03 select codes print their labels; pinned free text
   const legacyBn = render({
     number: "DEMO-2026-NAT11",
     service,
-    payload: { delivery_language: "bn", claimed_nationality: "কানাডীয়" },
+    payload: { language_bn: true, language_en: false, claimed_nationality: "কানাডীয়" },
     schema: getServiceSchema(11, 5),
   });
   assert.ok(legacyBn.includes("তিনি জাতীয়তায় কানাডীয়।"));
   const legacyEn = render({
     number: "DEMO-2026-NAT11",
     service,
-    payload: { delivery_language: "en", claimed_nationality_en: "Canadian" },
+    payload: { language_bn: false, language_en: true, claimed_nationality_en: "Canadian" },
     schema: getServiceSchema(11, 5),
   });
   assert.ok(legacyEn.includes("nationality is Canadian."));
@@ -259,14 +264,14 @@ test("v7 profession: QAFIX-04 select codes print their labels; pinned free text 
   const bn = render({
     number: "DEMO-2026-PROF17",
     service,
-    payload: { delivery_language: "bn", profession: "teacher" },
+    payload: { language_bn: true, language_en: false, profession: "teacher" },
     schema: getServiceSchema(17, 4),
   });
   assert.ok(bn.includes("তিনি পেশায় একজন শিক্ষক।"), "Bangla document prints the Bangla label");
   const en = render({
     number: "DEMO-2026-PROF17",
     service,
-    payload: { delivery_language: "en", profession: "teacher" },
+    payload: { language_bn: false, language_en: true, profession: "teacher" },
     schema: getServiceSchema(17, 4),
   });
   // (The paragraph is HTML-escaped, so the apostrophe in "person's"
@@ -278,14 +283,14 @@ test("v7 profession: QAFIX-04 select codes print their labels; pinned free text 
   const legacyBn = render({
     number: "DEMO-2026-PROF17",
     service,
-    payload: { delivery_language: "bn", profession_bn: "দর্জি" },
+    payload: { language_bn: true, language_en: false, profession_bn: "দর্জি" },
     schema: getServiceSchema(17, 4),
   });
   assert.ok(legacyBn.includes("তিনি পেশায় একজন দর্জি।"));
   const legacyEn = render({
     number: "DEMO-2026-PROF17",
     service,
-    payload: { delivery_language: "en", profession_en: "Tailor" },
+    payload: { language_bn: false, language_en: true, profession_en: "Tailor" },
     schema: getServiceSchema(17, 4),
   });
   assert.ok(legacyEn.includes("is a Tailor by profession."));
@@ -296,14 +301,14 @@ test("v7 community: QAFIX-04 select codes print their labels; pinned free text p
   const bn = render({
     number: "DEMO-2026-COMM18",
     service,
-    payload: { delivery_language: "bn", community_name: "chakma" },
+    payload: { language_bn: true, language_en: false, community_name: "chakma" },
     schema: getServiceSchema(18, 6),
   });
   assert.ok(bn.includes("তিনি চাকমা সম্প্রদায়ের সদস্য।"), "Bangla document prints the Bangla label");
   const en = render({
     number: "DEMO-2026-COMM18",
     service,
-    payload: { delivery_language: "en", community_name: "chakma" },
+    payload: { language_bn: false, language_en: true, community_name: "chakma" },
     schema: getServiceSchema(18, 6),
   });
   assert.ok(en.includes("member of the Chakma community."), "English document prints the English label");
@@ -314,14 +319,14 @@ test("v7 community: QAFIX-04 select codes print their labels; pinned free text p
   const legacyBn = render({
     number: "DEMO-2026-COMM18",
     service,
-    payload: { delivery_language: "bn", community_name: "মুসলিম সম্প্রদায়" },
+    payload: { language_bn: true, language_en: false, community_name: "মুসলিম সম্প্রদায়" },
     schema: getServiceSchema(18, 6),
   });
   assert.ok(legacyBn.includes("তিনি মুসলিম সম্প্রদায়ের সদস্য।"));
   const legacyEn = render({
     number: "DEMO-2026-COMM18",
     service,
-    payload: { delivery_language: "en", community_name_en: "Muslim community" },
+    payload: { language_bn: false, language_en: true, community_name_en: "Muslim community" },
     schema: getServiceSchema(18, 6),
   });
   assert.ok(legacyEn.includes("member of the Muslim community."));
@@ -332,7 +337,7 @@ test("v7 tribal: QAFIX-08 select codes print their labels; pinned free text prin
   const bn = render({
     number: "DEMO-2026-TRIB40",
     service,
-    payload: { delivery_language: "bn", community_name: "chakma" },
+    payload: { language_bn: true, language_en: false, community_name: "chakma" },
     schema: getServiceSchema(40, 6),
   });
   assert.ok(bn.includes("তিনি চাকমা ক্ষুদ্র নৃ-গোষ্ঠী সম্প্রদায়ের সদস্য।"), "Bangla document prints the Bangla label");
@@ -340,7 +345,7 @@ test("v7 tribal: QAFIX-08 select codes print their labels; pinned free text prin
   const en = render({
     number: "DEMO-2026-TRIB40",
     service,
-    payload: { delivery_language: "en", community_name: "chakma" },
+    payload: { language_bn: false, language_en: true, community_name: "chakma" },
     schema: getServiceSchema(40, 6),
   });
   assert.ok(en.includes("member of the Chakma ethnic minority community."), "English document prints the English label");
@@ -349,14 +354,14 @@ test("v7 tribal: QAFIX-08 select codes print their labels; pinned free text prin
   const legacyBn = render({
     number: "DEMO-2026-TRIB40",
     service,
-    payload: { delivery_language: "bn", community_name: "চাকমা সম্প্রদায়" },
+    payload: { language_bn: true, language_en: false, community_name: "চাকমা সম্প্রদায়" },
     schema: getServiceSchema(40, 4),
   });
   assert.ok(legacyBn.includes("তিনি চাকমা ক্ষুদ্র নৃ-গোষ্ঠী সম্প্রদায়ের সদস্য।"));
   const legacyEn = render({
     number: "DEMO-2026-TRIB40",
     service,
-    payload: { delivery_language: "en", community_name_en: "Chakma community" },
+    payload: { language_bn: false, language_en: true, community_name_en: "Chakma community" },
     schema: getServiceSchema(40, 4),
   });
   assert.ok(legacyEn.includes("member of the Chakma ethnic minority community."));
@@ -368,7 +373,7 @@ test("v7 orphan: QAFIX-05 guardian-relation codes print their labels; father-onl
     number: "DEMO-2026-ORPH24",
     service,
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       orphan_father_name_bn: "আব্দুল করিম",
       orphan_father_death_date: "2019-11-02",
       orphan_guardian_name_bn: "করিম চাচা",
@@ -386,7 +391,7 @@ test("v7 orphan: QAFIX-05 guardian-relation codes print their labels; father-onl
     number: "DEMO-2026-ORPH24",
     service,
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       orphan_father_name_en: "Abdul Karim",
       orphan_father_death_date: "2019-11-02",
       orphan_guardian_name_en: "Karim Chacha",
@@ -413,7 +418,7 @@ test("v7 voter area transfer: Prottoyon verbatim wording — spouse in identity,
     } as PdfInput["citizen"],
     identity: {},
     service: { service_no: 37, name_bn: "ভোটার এলাকা স্থানান্তর প্রত্যয়ন", name_en: "Voter area transfer" },
-    payload: { delivery_language: "bn", application_voter_area_transfer_reason: "marriage" },
+    payload: { language_bn: true, language_en: false, application_voter_area_transfer_reason: "marriage" },
     schema: getServiceSchema(37, 6),
   });
   assert.ok(html.includes("@page{size:A4 landscape;"));
@@ -442,7 +447,7 @@ test("v7 trade licence (EN): Prottoyon-matched form — numbered rows 1–14, tw
     order: { totalMinor: 53000 },
     service: { service_no: 42, name_bn: "ট্রেড লাইসেন্স", name_en: "Trade license" },
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       business_name_en: "Messrs Rahman Traders",
       proprietor_name_en: "Md Rahman",
       proprietor_mother_name: "Amena Begum",
@@ -497,7 +502,7 @@ test("v7 trade licence (BN): Bangla labels, ordinal dates, all fee rows, two sig
     order: { totalMinor: 53000 },
     service: { service_no: 42, name_bn: "ট্রেড লাইসেন্স", name_en: "Trade license" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       business_name_bn: "মেসার্স রহমান ট্রেডার্স",
       proprietor_name_bn: "মোঃ রহমান",
       business_type: "retail",
@@ -533,7 +538,7 @@ test("v7 trade licence: QAFIX-08 organisation-type codes print their labels; pin
     number: "DEMO-2026-TL790",
     service,
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       business_name_en: "Messrs Rahman Traders",
       proprietor_name_en: "Md Rahman",
       business_type: "retail",
@@ -549,7 +554,7 @@ test("v7 trade licence: QAFIX-08 organisation-type codes print their labels; pin
     number: "DEMO-2026-TL790",
     service,
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       business_name_bn: "মেসার্স রহমান ট্রেডার্স",
       proprietor_name_bn: "মোঃ রহমান",
       business_type: "retail",
@@ -566,7 +571,7 @@ test("v7 trade licence: QAFIX-08 organisation-type codes print their labels; pin
     number: "DEMO-2026-TL790",
     service,
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       business_name_en: "Messrs Rahman Traders",
       proprietor_name_en: "Md Rahman",
       business_type: "retail",
@@ -582,7 +587,7 @@ test("v7 trade licence: QAFIX-08 organisation-type codes print their labels; pin
     number: "DEMO-2026-TL790",
     service,
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       business_name_bn: "মেসার্স রহমান ট্রেডার্স",
       proprietor_name_bn: "মোঃ রহমান",
       business_type: "retail",
@@ -602,7 +607,7 @@ test("v7 non-remarriage: QAFIX-09 divorce payloads print the divorce sentences; 
     number: "DEMO-2026-NR440",
     service,
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       previous_spouse_name: "আব্দুল করিম",
       previous_spouse_name_en: "Abdul Karim",
       marriage_end_type: "divorce",
@@ -617,7 +622,7 @@ test("v7 non-remarriage: QAFIX-09 divorce payloads print the divorce sentences; 
     number: "DEMO-2026-NR440",
     service,
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       previous_spouse_name: "আব্দুল করিম",
       previous_spouse_name_en: "Abdul Karim",
       marriage_end_type: "divorce",
@@ -634,7 +639,7 @@ test("v7 non-remarriage: QAFIX-09 divorce payloads print the divorce sentences; 
     number: "DEMO-2026-NR441",
     service,
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       previous_spouse_name_en: "Abdul Karim",
       spouse_death_date: "2020-02-03",
     },
@@ -648,7 +653,7 @@ test("v7 non-remarriage: QAFIX-09 divorce payloads print the divorce sentences; 
     number: "DEMO-2026-NR441",
     service,
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       previous_spouse_name: "আব্দুল করিম",
       spouse_death_date: "2020-02-03",
     },
@@ -662,7 +667,7 @@ test("v7 modes: demo shows no emblem; official shows the emblem header + UP-seal
   const input: Partial<PdfInput> = {
     number: "DEMO-2026-ABC123",
     service: { service_no: 12, name_bn: "নাগরিকত্ব সনদ", name_en: "Citizenship certificate" },
-    payload: { delivery_language: "bn", citizenship_basis: "জন্মসূত্রে" },
+    payload: { language_bn: true, language_en: false, citizenship_basis: "জন্মসূত্রে" },
     schema: getServiceSchema(12, 4),
   };
   delete process.env.ISSUANCE_MODE;
@@ -715,7 +720,7 @@ test("v7 deceased-subject, members table and authored attestation spot checks", 
     number: "DEMO-2026-D1",
     service: { service_no: 7, name_bn: "মৃত্যু প্রত্যয়ন", name_en: "Death attestation" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       dead_info_name_bn: "মৃত ব্যক্তি",
       dead_info_father_name_bn: "পিতা",
       dead_info_dod: "2026-01-05",
@@ -730,7 +735,7 @@ test("v7 deceased-subject, members table and authored attestation spot checks", 
   const family = render({
     number: "DEMO-2026-F2",
     service: { service_no: 2, name_bn: "পারিবারিক সনদ", name_en: "Family certificate" },
-    payload: { delivery_language: "bn", members: demoPayloads[2]!.members },
+    payload: { language_bn: true, language_en: false, members: demoPayloads[2]!.members },
     schema: getServiceSchema(2, 6),
   });
   assert.ok(family.includes("পরিবারের সদস্য"));
@@ -738,7 +743,7 @@ test("v7 deceased-subject, members table and authored attestation spot checks", 
   const character = render({
     number: "DEMO-2026-C35",
     service: { service_no: 35, name_bn: "চারিত্রিক সনদ", name_en: "Character certificate" },
-    payload: { delivery_language: "bn" },
+    payload: { language_bn: true, language_en: false },
     schema: getServiceSchema(35, 4),
   });
   // WS-WORDING (25 Nov 2026): service 35 now prints the verbatim Prottoyon
@@ -757,14 +762,14 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
   const annualBn = render({
     number: "DEMO-2026-A23",
     service: { service_no: 23, name_bn: "বাৎসরিক আয় সনদ", name_en: "Annual income certificate" },
-    payload: { delivery_language: "bn" },
+    payload: { language_bn: true, language_en: false },
     schema: getServiceSchema(23, 5),
   });
   assert.ok(annualBn.includes("আবেদনকারীর নিজের বার্ষিক আয় আবেদনে উল্লিখিত অনুযায়ী।"));
   const annualEn = render({
     number: "DEMO-2026-A23E",
     service: { service_no: 23, name_bn: "বাৎসরিক আয় সনদ", name_en: "Annual income certificate" },
-    payload: { delivery_language: "en" },
+    payload: { language_bn: false, language_en: true },
     schema: getServiceSchema(23, 5),
   });
   assert.ok(annualEn.includes("The person&#39;s annual income is as stated in the application."));
@@ -772,7 +777,7 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
   const annualWithAmount = render({
     number: "DEMO-2026-A23A",
     service: { service_no: 23, name_bn: "বাৎসরিক আয় সনদ", name_en: "Annual income certificate" },
-    payload: { delivery_language: "en", income_info_amount: 240000 },
+    payload: { language_bn: false, language_en: true, income_info_amount: 240000 },
     schema: getServiceSchema(23, 5),
   });
   // CERTNO-01: with an amount and no applicant-supplied words, the words are
@@ -784,14 +789,14 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
   const monthlyBn = render({
     number: "DEMO-2026-M29",
     service: { service_no: 29, name_bn: "মাসিক আয় সনদ", name_en: "Monthly income certificate" },
-    payload: { delivery_language: "bn" },
+    payload: { language_bn: true, language_en: false },
     schema: getServiceSchema(29, 6),
   });
   assert.ok(monthlyBn.includes("আবেদনকারীর নিজের মাসিক আয় আবেদনে উল্লিখিত অনুযায়ী।"));
   const monthlyEn = render({
     number: "DEMO-2026-M29E",
     service: { service_no: 29, name_bn: "মাসিক আয় সনদ", name_en: "Monthly income certificate" },
-    payload: { delivery_language: "en" },
+    payload: { language_bn: false, language_en: true },
     schema: getServiceSchema(29, 6),
   });
   assert.ok(monthlyEn.includes("The person&#39;s monthly income is as stated in the application."));
@@ -801,7 +806,7 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
   const remarriage = render({
     number: "DEMO-2026-R13",
     service: { service_no: 13, name_bn: "পুনঃবিবাহ সনদ", name_en: "Remarriage certificate" },
-    payload: { delivery_language: "en", application_husband_name: "Karim Uddin" },
+    payload: { language_bn: false, language_en: true, application_husband_name: "Karim Uddin" },
     schema: getServiceSchema(13, 4),
   });
   assert.ok(remarriage.includes("The person has remarried to Karim Uddin (as per the kabinnama/marriage registration)."));
@@ -813,7 +818,7 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
   const elecBn = render({
     number: "DEMO-2026-E6",
     service: { service_no: 6, name_bn: "বিদ্যুৎ সংযোগ অনাপত্তি", name_en: "Electricity connection NOC" },
-    payload: { delivery_language: "bn", electricity_connection_mouza_name_bn: "বেলাবো" },
+    payload: { language_bn: true, language_en: false, electricity_connection_mouza_name_bn: "বেলাবো" },
     schema: getServiceSchema(6, 4),
   });
   assert.ok(elecBn.includes("মৌজাঃ বেলাবো"));
@@ -822,7 +827,7 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
   const elecEn = render({
     number: "DEMO-2026-E6E",
     service: { service_no: 6, name_bn: "বিদ্যুৎ সংযোগ অনাপত্তি", name_en: "Electricity connection NOC" },
-    payload: { delivery_language: "en", electricity_connection_mouza_name: "Belabo" },
+    payload: { language_bn: false, language_en: true, electricity_connection_mouza_name: "Belabo" },
     schema: getServiceSchema(6, 4),
   });
   assert.ok(elecEn.includes("Mouza: Belabo"));
@@ -833,7 +838,7 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
     number: "DEMO-2026-E6F",
     service: { service_no: 6, name_bn: "বিদ্যুৎ সংযোগ অনাপত্তি", name_en: "Electricity connection NOC" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       electricity_connection_mouza_name_bn: "বেলাবো",
       electricity_connection_khatiyan_no: "123",
       electricity_connection_daag_no: "456",
@@ -850,7 +855,7 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
     number: "DEMO-2026-F20",
     service: { service_no: 20, name_bn: "মুক্তিযোদ্ধা সনদ", name_en: "Freedom fighter certificate" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       freedom_fighter_id_number: "778899",
       freedom_fighter_gazette_number: "4455",
     },
@@ -866,7 +871,7 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
     number: "DEMO-2026-F20E",
     service: { service_no: 20, name_bn: "মুক্তিযোদ্ধা সনদ", name_en: "Freedom fighter certificate" },
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       freedom_fighter_id_number: "778899",
       freedom_fighter_gazette_number: "4455",
     },
@@ -876,13 +881,76 @@ test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage w
   assert.ok(ffEn.includes("Gazette no: 4455."));
 });
 
+test("STS-NAN (30 Nov 2026): svc29 text amount never prints NaN — Bangla digits parse, words fall back to raw text + কথায়", () => {
+  const svc29 = { service_no: 29, name_bn: "মাসিক আয় সনদ", name_en: "Monthly income certificate" };
+  // (a) Bangla-digit text amount parses: figures + generated words.
+  const bnDigitsAmount = render({
+    number: "DEMO-2026-N29A",
+    service: svc29,
+    payload: { language_bn: true, language_en: false, income_info_amount: "৫০০০" },
+    schema: getServiceSchema(29, 6),
+  });
+  assert.ok(bnDigitsAmount.includes("আবেদনকারীর নিজের মাসিক আয় ৫,০০০ টাকা (পাঁচ হাজার টাকা মাত্র)।"));
+  assert.ok(!bnDigitsAmount.includes("NaN"));
+  // (b) Non-numeric text amount: raw text prints, citizen's কথায় rides
+  // along, and "NaN" appears nowhere.
+  const wordsAmount = render({
+    number: "DEMO-2026-N29B",
+    service: svc29,
+    payload: {
+      language_bn: true, language_en: false,
+      income_info_amount: "পাঁচ হাজার",
+      income_info_amount_word: "পাঁচ হাজার টাকা মাত্র",
+    },
+    schema: getServiceSchema(29, 6),
+  });
+  assert.ok(wordsAmount.includes("আবেদনকারীর নিজের মাসিক আয় পাঁচ হাজার টাকা (পাঁচ হাজার টাকা মাত্র)।"));
+  assert.ok(!wordsAmount.includes("NaN"));
+  // (b2) Non-numeric text without a কথায় value: parenthetical omitted.
+  const bareWords = render({
+    number: "DEMO-2026-N29C",
+    service: svc29,
+    payload: { language_bn: true, language_en: false, income_info_amount: "আনুমানিক পাঁচ হাজার" },
+    schema: getServiceSchema(29, 6),
+  });
+  assert.ok(bareWords.includes("আবেদনকারীর নিজের মাসিক আয় আনুমানিক পাঁচ হাজার টাকা।"));
+  assert.ok(!bareWords.includes("NaN"));
+  // (c) Plain numeric string still works (pre-fix behaviour preserved).
+  const numericString = render({
+    number: "DEMO-2026-N29D",
+    service: svc29,
+    payload: { language_bn: false, language_en: true, income_info_amount: "5000" },
+    schema: getServiceSchema(29, 6),
+  });
+  assert.ok(numericString.includes("The applicant&#39;s own monthly income is BDT 5,000 (in words: Five Thousand Taka only)."));
+  assert.ok(!numericString.includes("NaN"));
+  // (d) Comma-typed amount (Number("5,000") was NaN pre-fix) parses too.
+  const commaAmount = render({
+    number: "DEMO-2026-N29E",
+    service: svc29,
+    payload: { language_bn: false, language_en: true, income_info_amount: "5,000" },
+    schema: getServiceSchema(29, 6),
+  });
+  assert.ok(commaAmount.includes("BDT 5,000 (in words: Five Thousand Taka only)"));
+  assert.ok(!commaAmount.includes("NaN"));
+  // (e) English branch with non-numeric text: raw text, no NaN.
+  const enWords = render({
+    number: "DEMO-2026-N29F",
+    service: svc29,
+    payload: { language_bn: false, language_en: true, income_info_amount: "five thousand" },
+    schema: getServiceSchema(29, 6),
+  });
+  assert.ok(enWords.includes("monthly income is BDT five thousand."));
+  assert.ok(!enWords.includes("NaN"));
+});
+
 test("template 6 remains selectable and byte-stable in shape", () => {
   const html = renderCertificateHtml(
     {
       ...belabo,
       number: "DEMO-SIGN",
       service: { service_no: 3, name_bn: "সেবা", name_en: "Service" },
-      payload: { delivery_language: "en" },
+      payload: { language_bn: false, language_en: true },
       schema: getServiceSchema(3, 5),
     } as PdfInput,
     qr,
@@ -946,7 +1014,7 @@ test("ws-tables: services 2/3 print the Prottoyon 5-column heir/member table", (
     service: { service_no: 3, name_bn: "ওয়ারিশ সনদ", name_en: "Legal heirs certificate" },
     issuedAt: "2026-11-12T00:00:00+06:00",
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       warish_info_name_bn: "মোঃ দুরুজ আলী",
       warish_info_father_name_bn: "রহমত আলী",
       warish_info_mother_name_bn: "ময়মুন নেছা",
@@ -977,7 +1045,7 @@ test("ws-tables: services 2/3 print the Prottoyon 5-column heir/member table", (
     service: { service_no: 3, name_bn: "ওয়ারিশ সনদ", name_en: "Legal heirs certificate" },
     issuedAt: "2026-11-12T00:00:00+06:00",
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       warish_info_name: "Md Duruj Ali",
       heirs: [
         { warish_heir_name: "Md Monir Hossain", warish_heir_dob: "1989-02-05", warish_heir_relation: "child", gender: "male", warish_heir_age: 38 },
@@ -996,7 +1064,7 @@ test("ws-tables: services 2/3 print the Prottoyon 5-column heir/member table", (
     service: { service_no: 2, name_bn: "পারিবারিক সনদ", name_en: "Family certificate" },
     issuedAt: "2026-11-22T00:00:00+06:00",
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       members: [
         { name_bn: "মিজান মিয়া", dob: "1977-02-02", relationship: "self", gender: "male", warish_heir_age: 50 },
         { name_bn: "শিল্পী", dob: "1979-03-03", relationship: "spouse", gender: "female", warish_heir_age: 48 },
@@ -1020,7 +1088,7 @@ test("ws-tables: services 2/3 print the Prottoyon 5-column heir/member table", (
     service: { service_no: 4, name_bn: "উত্তরাধিকার সনদ", name_en: "Succession certificate" },
     issuedAt: "2026-11-12T00:00:00+06:00",
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       warish_info_name_bn: "মৃত ব্যক্তি",
       warish_info_father_name_bn: "পিতা",
       heirs: [
@@ -1052,7 +1120,7 @@ test("ws-wording: service 12 spouse variant (12b) — birth-reg → spouse → f
     } as PdfInput["citizen"],
     identity: { birthReg: "19936830720109999" },
     service: { service_no: 12, name_bn: "নাগরিকত্ব সনদ", name_en: "Citizenship certificate" },
-    payload: { delivery_language: "bn", citizenship_basis: "জন্মসূত্রে" },
+    payload: { language_bn: true, language_en: false, citizenship_basis: "জন্মসূত্রে" },
     schema: getServiceSchema(12, 4),
   });
   assert.ok(html.includes("জন্ম নিবন্ধন নম্বরঃ <strong>১৯৯৩৬৮৩০৭২০১০৯৯৯৯</strong>"));
@@ -1070,7 +1138,7 @@ test("ws-wording: service 15 new voter — full recommendation text, আমা�
     citizen: { ...belabo.citizen, full_name_bn: "মোঃ আকরাম হোসেন", gender: "male" } as PdfInput["citizen"],
     identity: { birthReg: "20006830720108888" },
     service: { service_no: 15, name_bn: "নতুন ভোটার সুপারিশ", name_en: "New voter recommendation" },
-    payload: { delivery_language: "bn" },
+    payload: { language_bn: true, language_en: false },
     schema: getServiceSchema(15, 4),
   });
   assert.ok(html.includes("তিনি অত্র ইউনিয়নের স্থায়ী বাসিন্দা এবং বাংলাদেশের নাগরিক। তাহাকে অত্র ইউনিয়ন পরিষদ হইতে নাগরিক সনদ এবং ট্যাক্স রশিদ প্রদান করা হইয়াছে এবং আমার জানা মতে তিনি ইতিপূর্বে কোথাও ভোটার হন নাই। তাই তাহাকে নতুন ভোটার হিসেবে নিবন্ধন করে জাতীয় পরিচয় পত্র দেওয়া যেতে পারে মর্মে সুপারিশ করা হইলো।"));
@@ -1097,7 +1165,7 @@ test("ws-wording: service 19 guardian consent — child is the subject, guardian
   const html = render({
     ...base19,
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       consent_applicant: "parent",
       consent_subject: "other",
       consent_child_name_bn: "আরাফাত",
@@ -1122,7 +1190,7 @@ test("ws-wording: service 19 guardian consent — child is the subject, guardian
   const education = render({
     ...base19,
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       consent_applicant: "parent",
       consent_subject: "education",
       consent_child_name_bn: "আরাফাত",
@@ -1139,7 +1207,7 @@ test("ws-wording: service 19 guardian consent — child is the subject, guardian
   const noName = render({
     ...base19,
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       consent_applicant: "parent",
       consent_subject: "education",
       consent_child_name_bn: "আরাফাত",
@@ -1157,7 +1225,7 @@ test("ws-wording: service 22 unmarried + service 35 character — সে/তি�
     citizen: { ...belabo.citizen, full_name_bn: "মোঃ রাকিব হোসেন", gender: "male" } as PdfInput["citizen"],
     identity: { birthReg: "20016830720107777" },
     service: { service_no: 22, name_bn: "অবিবাহিত সনদ", name_en: "Unmarried certificate" },
-    payload: { delivery_language: "bn" },
+    payload: { language_bn: true, language_en: false },
     schema: getServiceSchema(22, 4),
   });
   assert.ok(html22.includes("তিনি অত্র এলাকার একজন স্থায়ী বাসিন্দা। আমার জানা মতে, বর্তমানে তিনি অবিবাহিত।"));
@@ -1169,7 +1237,7 @@ test("ws-wording: service 22 unmarried + service 35 character — সে/তি�
     citizen: { ...belabo.citizen, full_name_bn: "সানজিদা আক্তার", gender: "female" } as PdfInput["citizen"],
     identity: { birthReg: "20026830720106666" },
     service: { service_no: 35, name_bn: "চারিত্রিক সনদ", name_en: "Character certificate" },
-    payload: { delivery_language: "bn" },
+    payload: { language_bn: true, language_en: false },
     schema: getServiceSchema(35, 4),
   });
   assert.ok(html35.includes("চারিত্রিক সনদ</h2>"), "reference title (D12)");
@@ -1193,7 +1261,7 @@ test("ws-wording: service 25 married — single paragraph, spouse first, inline 
     identity: {},
     service: { service_no: 25, name_bn: "বিবাহিত সনদ", name_en: "Married certificate" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       marriage_info_spouse_name_bn: "শফিউল্লা",
       marriage_info_spouse_nid: "7308465371",
       marriage_info_spouse_dob: "1993-04-09",
@@ -1221,7 +1289,7 @@ test("ws-wording: service 25 married — single paragraph, spouse first, inline 
     } as PdfInput["citizen"],
     identity: {},
     service: { service_no: 25, name_bn: "বিবাহিত সনদ", name_en: "Married certificate" },
-    payload: { delivery_language: "bn", marriage_info_spouse_name_bn: "শফিউল্লা" },
+    payload: { language_bn: true, language_en: false, marriage_info_spouse_name_bn: "শফিউল্লা" },
     schema: getServiceSchema(25, 5),
   });
   assert.ok(noDate.includes("বর্তমানে সে বিবাহিত।"));
@@ -1252,7 +1320,7 @@ test("ws-wording: service 33 NID correction — reference title, 3-column table,
     },
     service: { service_no: 33, name_bn: "জাতীয় পরিচয়পত্র তথ্য সংশোধন", name_en: "NID correction" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       corrections: [
         { correction_category_id: "name", incorrect_info: "সূচরিতা", correct_info: "সূচরিতা সূচি" },
         { correction_category_id: "name_en", incorrect_info: "Suchorita", correct_info: "Suchorita Suchi" },
@@ -1301,7 +1369,7 @@ test("ws-wording: service 37 reason phrase — free-text verbatim, code map, no 
     identity: {},
     service: { service_no: 37, name_bn: "ভোটার এলাকা স্থানান্তর প্রত্যয়ন", name_en: "Voter area transfer" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       application_voter_area_transfer_reason: "other",
       application_voter_area_transfer_reason_other_bn: "জমি ক্রয় করা সূত্রে",
     },
@@ -1316,7 +1384,7 @@ test("ws-wording: services 2/3 — older register, list endings, no total line, 
     number: "DEMO-2026-03",
     service: { service_no: 3, name_bn: "ওয়ারিশান সনদ", name_en: "Warish certificate" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       warish_info_name_bn: "মোঃ দুরুজ আলী",
       warish_info_father_name_bn: "মৃত রহমত আলী",
       warish_info_mother_name_bn: "মৃত ময়মুন নেছা",
@@ -1350,7 +1418,7 @@ test("ws-wording: services 2/3 — older register, list endings, no total line, 
     } as PdfInput["citizen"],
     service: { service_no: 2, name_bn: "পারিবারিক সনদ", name_en: "Family certificate" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       members: [
         { name_bn: "মিজান মিয়া", relation_bn: "নিজে", age: "৪০" },
         { name_bn: "মোসাঃ রাবেয়া বেগম", relation_bn: "স্ত্রী", age: "৩৫" },
@@ -1373,7 +1441,7 @@ test("ws-wording: services 2/3 — older register, list endings, no total line, 
     number: "DEMO-2026-04",
     service: { service_no: 4, name_bn: "মৃত্যু নিবন্ধন", name_en: "Death registration" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       warish_info_name_bn: "মোঃ দুরুজ আলী",
       warish_info_father_name_bn: "মৃত রহমত আলী",
       warish_info_mother_name_bn: "মৃত ময়মুন নেছা",
@@ -1390,7 +1458,7 @@ test("ws-wording: blessing coverage — 21/27/45 keep the corrected তাহা
   const html21 = render({
     number: "DEMO-2026-21",
     service: { service_no: 21, name_bn: "কৃষক সনদ", name_en: "Farmer certificate" },
-    payload: { delivery_language: "bn", farming_activity: "ধান" },
+    payload: { language_bn: true, language_en: false, farming_activity: "ধান" },
     schema: getServiceSchema(21, 5),
   });
   assert.ok(html21.includes(WORDING_BLESSING_BN));
@@ -1402,14 +1470,14 @@ test("ws-wording: blessing coverage — 21/27/45 keep the corrected তাহা
   const html45 = render({
     number: "DEMO-2026-45",
     service: { service_no: 45, name_bn: "স্থায়ী বাসিন্দা সনদ", name_en: "Resident certificate" },
-    payload: { delivery_language: "bn", residence_since: "2020-01-01" },
+    payload: { language_bn: true, language_en: false, residence_since: "2020-01-01" },
     schema: getServiceSchema(45, 4),
   });
   assert.ok(html45.includes(WORDING_BLESSING_BN));
   const html27 = render({
     number: "DEMO-2026-27",
     service: { service_no: 27, name_bn: "পাসপোর্ট আবেদন প্রত্যয়ন", name_en: "Passport application certificate" },
-    payload: { delivery_language: "bn", passport_purpose: "travel" },
+    payload: { language_bn: true, language_en: false, passport_purpose: "travel" },
     schema: getServiceSchema(27, 5),
   });
   assert.ok(html27.includes(WORDING_BLESSING_BN));
@@ -1443,7 +1511,7 @@ test("ws-wording: English chassis is unchanged — service 12 EN keeps the old m
   const html = render({
     number: "DEMO-2026-EN12",
     service: { service_no: 12, name_bn: "নাগরিকত্ব সনদ", name_en: "Citizenship certificate" },
-    payload: { delivery_language: "en", citizenship_basis: "জন্মসূত্রে" },
+    payload: { language_bn: false, language_en: true, citizenship_basis: "জন্মসূত্রে" },
     schema: getServiceSchema(12, 4),
   });
   assert.ok(html.includes("This is to certify that"));
@@ -1545,7 +1613,7 @@ async function issueElectricity(payload: Record<string, unknown>): Promise<strin
 test("service 6 issued via the API prints the land clause from the schema keys (BN)", async () => {
   const full = await issueElectricity({
     ...demoPayloads[6],
-    delivery_language: "bn",
+    language_bn: true, language_en: false,
     electricity_connection_mouza_name_bn: "বেলাবো",
     electricity_connection_mouza_name: "Belabo",
     electricity_connection_khatiyan_no: "123",
@@ -1563,7 +1631,7 @@ test("service 6 issued via the API prints the land clause from the schema keys (
   // that arrive without the sub-values by any other path).
   const mouzaOnlyPayload: Record<string, unknown> = {
     ...demoPayloads[6],
-    delivery_language: "bn",
+    language_bn: true, language_en: false,
     electricity_connection_mouza_name_bn: "বেলাবো",
     electricity_connection_mouza_name: "Belabo",
   };
@@ -1639,7 +1707,7 @@ test("CERT-REFINE-01 svc38: disability type prints from the operational field ap
     number: "2026111900000038",
     service: { service_no: 38, name_bn: "প্রতিবন্ধী সনদ", name_en: "Disability certificate" },
     payload: {
-      delivery_language: "bn",
+      language_bn: true, language_en: false,
       application_autistic_type: "physical",
       support_needs: "হুইলচেয়ার ও যাতায়াত সহায়তা",
       support_needs_en: "Wheelchair and transport assistance",
@@ -1649,7 +1717,7 @@ test("CERT-REFINE-01 svc38: disability type prints from the operational field ap
   assert.ok(bn.includes("প্রতিবন্ধিতার ধরণঃ শারীরিক"), "BN render names the disability type");
   const en = render({
     ...base,
-    payload: { ...(base.payload as object), delivery_language: "en" },
+    payload: { ...(base.payload as object), language_bn: false, language_en: true },
   } as Partial<PdfInput>);
   assert.ok(
     en.includes(
@@ -1664,7 +1732,7 @@ test("CERT-REFINE-01 svc18: EN community name is not doubled when the value alre
     number: "2026111900000018",
     service: { service_no: 18, name_bn: "সম্প্রদায় সনদ", name_en: "Community certificate" },
     payload: {
-      delivery_language: "en",
+      language_bn: false, language_en: true,
       community_name: "মুসলিম সম্প্রদায়",
       community_name_en: "Muslim community",
     },

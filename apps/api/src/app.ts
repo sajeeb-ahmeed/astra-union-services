@@ -7,6 +7,7 @@ import {
   getServiceSchema,
   getCatalogPreviewSchema,
   validateForm,
+  effectiveDeliveryLanguage,
   citizenProfileCompleteness,
   applicationProfileGaps,
   completenessLabels,
@@ -160,6 +161,11 @@ import {
   upgradeLegacyLocation,
   type LocationUpgrade,
 } from "./geography.js";
+import {
+  officeCoverageForCitizen,
+  attemptCitizenHomeMove,
+  UNION_NOT_COVERED_MESSAGE,
+} from "./office-resolution.js";
 export type Auth = {
   userId: string;
   email: string;
@@ -352,15 +358,20 @@ async function validatePayload(
   // requires agreement when the payload has the key, and issuance falls back
   // to the snapshot). Drop the key for schema-less services before strict
   // validation so the UI's own submission is not rejected as unknown_field.
-  if (
-    payload &&
-    typeof payload === "object" &&
-    Object.hasOwn(payload, "delivery_language") &&
-    !stored.schema_json.sections?.some((section: any) =>
-      section.fields?.some((field: any) => field.id === "delivery_language"),
-    )
-  )
-    delete payload.delivery_language;
+  if (payload && typeof payload === "object") {
+    // SAME-TO-SAME (30 Nov 2026): new versions carry language_bn /
+    // language_en checkboxes; pinned older versions carry the
+    // delivery_language select. Drop whichever keys the pinned schema
+    // does not define, so a cross-version draft is not rejected as
+    // unknown_field.
+    const schemaFieldIds = new Set(
+      (stored.schema_json.sections ?? []).flatMap((section: any) =>
+        (section.fields ?? []).map((field: any) => field.id),
+      ),
+    );
+    for (const key of ["delivery_language", "language_bn", "language_en"])
+      if (Object.hasOwn(payload, key) && !schemaFieldIds.has(key)) delete payload[key];
+  }
   const validation = validateForm(stored.schema_json, payload);
   if (!validation.valid)
     throw new ApiError(
@@ -1233,9 +1244,6 @@ app.patch(
     const input = profileCompletionInput.parse(req.body);
     const item = await transaction(tenant(req), async (db) => {
       const current = await reachableCitizen(db, a, id, "*");
-      const office = (
-        await db.query("SELECT * FROM tenants WHERE id=$1", [a.tenantId])
-      ).rows[0];
       const sets: string[] = [];
       const values: unknown[] = [];
       const fill = (column: string, value: unknown) => {
@@ -1266,7 +1274,10 @@ app.patch(
             "geography",
           );
         await validateGeography(db, input.geography, "citizen");
-        validateOfficeJurisdiction(office, input.geography);
+        // Home-office model: the permanent address is the citizen's own
+        // fact and may name any union; the office resolves from it and
+        // service access is decided by the coverage gate, not by binding
+        // the address to the current office's jurisdiction.
         const [division, district, upazila, union, ward] = geographyValues(input.geography);
         for (const [column, value] of [
           ["division_code", division],
@@ -1587,6 +1598,22 @@ app.get(
     });
     res.setHeader("Cache-Control", "no-store");
     res.type(photo.photo_mime).send(Buffer.from(photo.photo));
+  }),
+);
+/**
+ * Home-office model: which office serves this citizen's permanent-address
+ * union, and whether service forms are available to them. The citizen reads
+ * their own coverage; office staff read citizens of their office.
+ */
+app.get(
+  "/api/v1/citizens/:id/office-coverage",
+  wrap(async (req, res) => {
+    const a = roles(req, ["staff", "admin", "approver", "reviewer", "citizen"]);
+    const id = uuid.parse(req.params.id);
+    const citizen = await transaction(tenant(req), async (db) =>
+      reachableCitizen(db, a, id, "*"),
+    );
+    res.json(await officeCoverageForCitizen(pool, citizen));
   }),
 );
 app.get(
@@ -1999,15 +2026,53 @@ app.post(
       })
       .strict()
       .parse(req.body);
+    // Home-office model (owner decision, 30 Nov 2026): a citizen's office
+    // is the union in their permanent address. For a self-applying citizen
+    // the office resolves from that union before anything is created:
+    // uncovered -> UNION_NOT_COVERED; served by another office -> the home
+    // moves there first when no history references the citizen row
+    // (migration 090), otherwise OFFICE_MISMATCH names the serving office.
+    // Staff/admin intake is unchanged (citizens of their own office).
+    let effectiveTenantId = tenant(req);
+    if (a.role === "citizen") {
+      const self: any = await transaction(a.tenantId!, async (db) =>
+        (
+          await db.query(
+            "SELECT * FROM citizens WHERE id=$1 AND tenant_id=$2 AND user_id=$3",
+            [data.citizenId, a.tenantId, a.userId],
+          )
+        ).rows[0],
+      );
+      if (self) {
+        const coverage = await officeCoverageForCitizen(pool, self);
+        if (coverage.status === "uncovered")
+          fail(422, "UNION_NOT_COVERED", UNION_NOT_COVERED_MESSAGE);
+        if (coverage.status === "office_mismatch" && coverage.office) {
+          const moved = await attemptCitizenHomeMove(
+            pool,
+            self.id,
+            a.tenantId!,
+            coverage.office.id,
+          );
+          if (moved === "MOVED") effectiveTenantId = coverage.office.id;
+          else
+            fail(
+              422,
+              "OFFICE_MISMATCH",
+              `আপনার স্থায়ী ঠিকানার ইউনিয়ন ${coverage.office.nameBn}-এর আওতায় পড়ে। / Your permanent-address union is served by ${coverage.office.nameEn}.`,
+            );
+        }
+      }
+    }
     const { application, replayed } = await transaction(
-      tenant(req),
+      effectiveTenantId,
       async (db) => {
         const citizen = (
         await db.query(
           `SELECT * FROM citizens WHERE id=$1 AND tenant_id=$2 ${a.role === "citizen" ? "AND user_id=$3" : ""}`,
           a.role === "citizen"
-            ? [data.citizenId, a.tenantId, a.userId]
-            : [data.citizenId, a.tenantId],
+            ? [data.citizenId, effectiveTenantId, a.userId]
+            : [data.citizenId, effectiveTenantId],
         )
       ).rows[0];
       if (!citizen) fail(404, "NOT_FOUND", "Citizen not found.");
@@ -2015,7 +2080,7 @@ app.post(
       // application, not at signup. Only the deferred items are required here; the
       // full-profile issuance gate (require_complete_profile) is unchanged.
       const officeGeo = (
-        await db.query("SELECT division_code FROM tenants WHERE id=$1", [a.tenantId])
+        await db.query("SELECT division_code FROM tenants WHERE id=$1", [effectiveTenantId])
       ).rows[0];
       const gaps = applicationProfileGaps(citizenRow(citizen), {
         geographyRequired: !!officeGeo?.division_code,
@@ -2053,7 +2118,7 @@ app.post(
         !(
           await db.query(
             "SELECT 1 FROM tenant_service_configuration WHERE tenant_id=$1 AND service_no=$2 AND enabled",
-            [a.tenantId, data.serviceNo],
+            [effectiveTenantId, data.serviceNo],
           )
         ).rowCount
       )
@@ -2064,7 +2129,7 @@ app.post(
         );
       const order = await prepareApplicationOrder(
         db,
-        a.tenantId!,
+        effectiveTenantId!,
         data.serviceNo,
         data.order,
         data.payload,
@@ -2079,20 +2144,20 @@ app.post(
         await db.query(
           "SELECT pg_advisory_xact_lock(hashtext('application_create'), hashtext($1))",
           [
-            `${a.tenantId}:${data.citizenId}:${data.serviceNo}:${data.requestKey}`,
+            `${effectiveTenantId}:${data.citizenId}:${data.serviceNo}:${data.requestKey}`,
           ],
         );
         const claimed = (
           await db.query(
             "SELECT application_id FROM application_creation_keys WHERE tenant_id=$1 AND citizen_id=$2 AND service_no=$3 AND request_key=$4",
-            [a.tenantId, data.citizenId, data.serviceNo, data.requestKey],
+            [effectiveTenantId, data.citizenId, data.serviceNo, data.requestKey],
           )
         ).rows[0];
         if (claimed) {
           replayedApplication = (
             await db.query(
               "SELECT * FROM applications WHERE id=$1 AND tenant_id=$2",
-              [claimed.application_id, a.tenantId],
+              [claimed.application_id, effectiveTenantId],
             )
           ).rows[0];
         }
@@ -2110,7 +2175,7 @@ app.post(
           "INSERT INTO applications(id,tenant_id,citizen_id,service_no,schema_version,schema_hash,created_by,order_mode,reference,partial_payload) VALUES($1,$2,$3,$4,$7,$5,$6,$8,$9,$10) RETURNING *",
           [
             applicationId,
-            a.tenantId,
+            effectiveTenantId,
             data.citizenId,
             data.serviceNo,
             sv.schema_hash,
@@ -2125,19 +2190,19 @@ app.post(
       await db.query(
         "INSERT INTO application_payload_versions(tenant_id,application_id,version,payload,payload_hash,actor_id) VALUES($1,$2,1,$3,$4,$5)",
         [
-          a.tenantId,
+          effectiveTenantId,
           r.id,
           JSON.stringify(data.payload),
           digest(stablePayload(data.payload)),
           a.userId,
         ],
       );
-      await saveApplicationOrder(db, a.tenantId!, r.id, data.serviceNo, order);
-      await event(db, { ...r, state: null }, a, "create", "DRAFT");
+      await saveApplicationOrder(db, effectiveTenantId!, r.id, data.serviceNo, order);
+      await event(db, { ...r, state: null }, { ...a, tenantId: effectiveTenantId }, "create", "DRAFT");
       if (data.requestKey)
         await db.query(
           "INSERT INTO application_creation_keys(tenant_id,citizen_id,service_no,request_key,application_id) VALUES($1,$2,$3,$4,$5)",
-          [a.tenantId, data.citizenId, data.serviceNo, data.requestKey, r.id],
+          [effectiveTenantId, data.citizenId, data.serviceNo, data.requestKey, r.id],
         );
       return { application: camelRow(r), replayed: false };
       },
@@ -2489,6 +2554,23 @@ app.post(
                 delete migrated.purpose;
                 delete migrated.purpose_language;
               }
+              // SAME-TO-SAME (30 Nov 2026): the certificate language is
+              // now the reference's two boxes, and the address type only
+              // offers বর্তমান ঠিকানা. Carry the citizen's own choices
+              // over so a pre-SAME-TO-SAME application can still renew
+              // onto the current form instead of staying pinned forever.
+              if (
+                migrated.language_bn === undefined &&
+                migrated.language_en === undefined &&
+                (migrated.delivery_language === "bn" ||
+                  migrated.delivery_language === "en" ||
+                  migrated.delivery_language === "bilingual")
+              ) {
+                migrated.language_bn = migrated.delivery_language !== "en";
+                migrated.language_en = migrated.delivery_language !== "bn";
+              }
+              if (migrated.address_source === "permanent")
+                migrated.address_source = "present";
               // REFMATCH (28 Nov 2026): the reference forms dropped fields
               // (the free purpose among them). A carried payload keeps only
               // what the latest form still asks, so a renewal is not pinned
@@ -3253,14 +3335,24 @@ async function renderCertificatePair(
       ? null
       : await generatePdf({
           ...base,
-          payload: { ...prepared.payload, delivery_language: "bn" },
+          payload: {
+            ...prepared.payload,
+            delivery_language: "bn",
+            language_bn: true,
+            language_en: false,
+          },
         });
   const pdfEn =
     languages === "bn"
       ? null
       : await generatePdf({
           ...base,
-          payload: { ...prepared.payload, delivery_language: "en" },
+          payload: {
+            ...prepared.payload,
+            delivery_language: "en",
+            language_bn: false,
+            language_en: true,
+          },
         });
   return { pdf, pdfEn };
 }
@@ -3359,7 +3451,7 @@ async function resolveIssuanceChoice(
     perCertificate: true,
     languages:
       input.certificateLanguages ??
-      normalizeLanguages(prepared.payload?.delivery_language) ??
+      normalizeLanguages(effectiveDeliveryLanguage(prepared.payload)) ??
       "bn",
     paymentMethod: input.paymentMethod ?? null,
   };

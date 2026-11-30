@@ -15,6 +15,7 @@ import {
   type FieldDefinition,
   isFieldVisible,
   getServiceSchema,
+  effectiveDeliveryLanguage,
 } from "@astra/shared-schemas";
 import type { PdfInput } from "./certificate-template.js";
 import {
@@ -30,6 +31,7 @@ import {
   WORDING_BLESSING_SERVICES,
   WORDING_INTRO_BN,
   wordingSpouseLabel,
+  refMatchAliases,
   deceasedName,
   consentGuardianName,
   consentGuardianPurpose,
@@ -1789,7 +1791,7 @@ function renderGFields(
       (f) =>
         isFieldVisible(f, values) &&
         values[f.id] !== undefined &&
-        !["delivery_language", "confirmation", "supporting_documents", "attachments"].includes(f.id) &&
+        !["delivery_language", "language_bn", "language_en", "confirmation", "supporting_documents", "attachments"].includes(f.id) &&
         !(bn && (f.id.endsWith("_en") || /\(English\)$/i.test(f.label.en))) &&
         !(!bn && (f.id.endsWith("_bn") || /\(Bangla\)$/i.test(f.label.bn))),
     )
@@ -2083,7 +2085,7 @@ function premisesLicenceBody(ctx: DocContext, base: CertFamily) {
     ...(present(p.primises_license_tin_no)
       ? [{ label: bn ? "টিআইএন" : "TIN", value: bn ? bnDigits(p.primises_license_tin_no) : text(p.primises_license_tin_no) }]
       : []),
-    { label: bn ? "ওয়ার্ড নং" : "Ward No", value: bn ? bnDigits(p.primises_license_org_ward_no) : text(p.primises_license_org_ward_no) },
+    { label: bn ? "ওয়ার্ড নং" : "Ward No", value: bn ? bnDigits(p.primises_license_org_ward_no ?? orgGeo?.wardNo) : text(p.primises_license_org_ward_no ?? orgGeo?.wardNo) },
     ...(feeLicence !== null
       ? [{ label: bn ? "লাইসেন্স ফি (টাকা)" : "Licence fee (BDT)", value: feeFmt(feeLicence) }]
       : []),
@@ -2279,7 +2281,7 @@ function tradeLicenceBody(ctx: DocContext, base: CertFamily) {
     .filter(Boolean)
     .join(", ");
   const wardNo =
-    p.trade_license_org_ward_no ?? p.trade_license_org_zone_ward ?? input.citizenGeography?.permanent?.wardNo;
+    p.trade_license_org_ward_no ?? p.trade_license_org_zone_ward ?? orgGeo?.wardNo ?? input.citizenGeography?.permanent?.wardNo;
   const identityNo = input.identity?.nid ?? input.identity?.birthReg ?? "";
   // The proprietor IS the applicant citizen: parent names and the
   // proprietor name fall back to the citizen record when the application
@@ -2702,9 +2704,16 @@ function TradeSignRow({ ctx, base }: { ctx: DocContext; base: CertFamily }) {
 
 /* ---------- document assembly ---------- */
 
-function buildCtx(input: PdfInput): DocContext {
+function buildCtx(rawInput: PdfInput): DocContext {
   const official = process.env.ISSUANCE_MODE === "official";
-  const bn = input.payload.delivery_language !== "en";
+  const bn = effectiveDeliveryLanguage(rawInput.payload) !== "en";
+  // SAME-TO-SAME (30 Nov 2026): the react-pdf engine reads the same
+  // aliased payload keys as the chromium engine (v7 applies them in
+  // renderCertificateHtmlV7).
+  const input: PdfInput = {
+    ...rawInput,
+    payload: refMatchAliases(rawInput.service.service_no ?? 0, rawInput.payload, rawInput.schema, bn),
+  };
   const issued = input.issuedAt ? new Date(input.issuedAt) : new Date();
   const origin = (() => {
     try {

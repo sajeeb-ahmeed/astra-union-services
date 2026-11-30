@@ -96,10 +96,15 @@ for (const service of serviceCatalog) {
         [selected.id]: wrongValue,
       }).issues.some((issue) => issue.path === selected.id),
     );
+    // SAME-TO-SAME (30 Nov 2026): the confirmation checkbox is gone; the
+    // certificate language is the reference's two boxes, and unticking
+    // both is refused.
     assert.ok(
-      validateServicePayload(no, { ...valid, confirmation: false }).issues.some(
-        (issue) => issue.code === "confirmation",
-      ),
+      validateServicePayload(no, {
+        ...valid,
+        language_bn: false,
+        language_en: false,
+      }).issues.some((issue) => issue.code === "any_of_true"),
     );
     for (const field of descend(flattenFields(schema))) {
       assert.ok(field.label.bn && field.label.en);
@@ -113,6 +118,8 @@ test("all operational service numbers are unique and samples are isolated mutabl
     operationalServiceNumbers,
     Array.from({ length: 47 }, (_, index) => index + 1),
   );
+  // Owner decisions (30 Nov 2026): 41/42/46 are submittable again
+  // (text fields + svc42 Version B), so every service has a demo payload.
   assert.equal(Object.keys(demoPayloads).length, 47);
   const first = pinnedDemo(3);
   (first.heirs as Record<string, unknown>[])[0].warish_heir_name = "Changed";
@@ -163,14 +170,20 @@ test("published historical versions remain pinned while new applications select 
   // none — see the QAFIX-10 tests at the end of this file).
   // + REFMATCH (28 Nov 2026): one reference-form version for every one
   // of the 47 services.
-  assert.equal(allServiceSchemaVersions.length, 281);
+  // + SAME-TO-SAME (30 Nov 2026): one live-capture version for every
+  // one of the 47 services (281 + 47 = 328).
+  // + svc42 VERSION B (30 Nov 2026): the owner's screenshots supersede
+  // the citizen-route v9 with v10 (328 + 1 = 329).
+  // + svc42 কর অঞ্চল PLACEMENT (30 Nov 2026): the trio moves from Tab 3
+  // to Tab 2 as in the screenshots (329 + 1 = 330).
+  assert.equal(allServiceSchemaVersions.length, 330);
   assert.equal(
     new Set(
       allServiceSchemaVersions.map(
         (schema) => `${schema.serviceNo}:${schema.version}`,
       ),
     ).size,
-    281,
+    330,
   );
   for (const historical of legacyOperationalSchemas) {
     assert.equal(historical.version, 1);
@@ -225,6 +238,8 @@ test("published historical versions remain pinned while new applications select 
         (qaFix9.includes(historical.serviceNo) ? 1 : 0) +
         (qaFix10.includes(historical.serviceNo) ? 1 : 0) +
         // REFMATCH: one more version for every service.
+        1 +
+        // SAME-TO-SAME: one more version for every service.
         1,
     );
     assert.throws(() => getServiceSchema(historical.serviceNo, 99), RangeError);
@@ -3822,7 +3837,21 @@ test("QAFIX-10: every service's permanent-address option label is the precompose
         `service ${schema.serviceNo} option ${option.value} never uses the decomposed form`,
       );
     }
-    const permanent = (addressSource?.options ?? []).find(
+    // SAME-TO-SAME (30 Nov 2026): the reference offers only বর্তমান
+    // ঠিকানা, so the permanent option is gone from current versions;
+    // the precomposed-form pin now guards the pinned REFMATCH version.
+    const present = (addressSource?.options ?? []).find(
+      (option) => option.value === "present",
+    );
+    assert.equal(present?.label.bn, "বর্তমান ঠিকানা");
+    assert.equal(
+      (addressSource?.options ?? []).some((option) => option.value === "permanent"),
+      false,
+    );
+    const refmatchAddress = flattenFields(
+      getServiceSchema(schema.serviceNo, PINNED_VERSIONS[schema.serviceNo] + 1),
+    ).find((field) => field.id === "address_source");
+    const permanent = (refmatchAddress?.options ?? []).find(
       (option) => option.value === "permanent",
     );
     assert.equal(permanent?.label.bn, precomposed);

@@ -47,7 +47,6 @@ import { OfficeSelfSetupForm } from "./OfficeSelfSetup.js";
 import {
   GeographyFields,
   geographyPayload,
-  emptyGeography,
   readGeography,
   type GeographyValue,
 } from "./GeographyFields.js";
@@ -559,21 +558,10 @@ export function PublicPortal({
       initial === "notices" ? initialFilters.q || "" : "",
     ),
     [faqSearch, setFaqSearch] = useState("");
-  const [signupGeography, setSignupGeography] = useState(emptyGeography);
-  const [signupOfficeLoading, setSignupOfficeLoading] = useState(false);
-  const [signupOfficeError, setSignupOfficeError] = useState("");
-  const [signupOfficeRetry, setSignupOfficeRetry] = useState(0);
-  const [signupOffices, setSignupOffices] = useState<any[]>([]);
-  // REG-UX Phase 1: one-screen signup. The office is preselected as a DEFAULT
-  // (K3 — never a hard-code): ?office=<slug>, else the server's configured
-  // default (DEFAULT_SIGNUP_OFFICE_SLUG), else the only listed office. The area
-  // cascade appears only when the citizen chooses "Change".
-  const [registration, setRegistration] = useState({ tenantId: "" });
-  const [signupOfficeLabel, setSignupOfficeLabel] = useState("");
-  const [signupDefaultLoading, setSignupDefaultLoading] = useState(false);
-  const [changingOffice, setChangingOffice] = useState(false);
+  // Home-office model (owner decision, 30 Nov 2026): registration never
+  // asks for an office — the citizen's office is the union in their
+  // permanent address, resolved server-side.
   const [registeredAs, setRegisteredAs] = useState<ShortSignupResult | null>(null);
-  const defaultOfficeTried = useRef(false);
   function rememberLoginPrefill(type: "email" | "mobile", identifier: string) {
     try {
       sessionStorage.setItem("du.loginPrefill", JSON.stringify({ type, identifier }));
@@ -582,52 +570,6 @@ export function PublicPortal({
       /* storage unavailable: the sign-in form simply starts empty */
     }
   }
-  function adoptSignupOffice(o: any) {
-    setRegistration({ tenantId: o.id });
-    setSignupOffices([o]);
-    setSignupGeography(readGeography(o.geography));
-    setSignupOfficeLabel(
-      choose({ bn: value(o, "nameBn", "name_bn"), en: value(o, "nameEn", "name_en") }),
-    );
-  }
-  useEffect(() => {
-    if (page !== "register" || registration.tenantId || defaultOfficeTried.current) return;
-    defaultOfficeTried.current = true;
-    let active = true;
-    setSignupDefaultLoading(true);
-    const wanted = new URLSearchParams(location.search).get("office") ?? "";
-    Promise.all([
-      api("/health").catch(() => null),
-      api("/offices?pageSize=100"),
-    ])
-      .then(async ([health, list]) => {
-        if (!active) return;
-        const offices = items(list);
-        const slug = wanted || health?.signup?.defaultOffice || "";
-        // PORTAL-E: the requested office is looked up by its slug, not only
-        // inside the first 100 listed — beyond 100 offices "?office=" (and
-        // the server's default office) silently stopped preselecting.
-        let bySlug = slug ? offices.find((o: any) => o.slug === slug) : null;
-        if (slug && !bySlug) {
-          const found = await api(`/offices?q=${encodeURIComponent(slug)}&pageSize=20`).catch(() => null);
-          bySlug = found ? items(found).find((o: any) => o.slug === slug) : null;
-        }
-        if (!active) return;
-        const pick = bySlug || (Number(list?.total ?? offices.length) === 1 ? offices[0] : null);
-        if (pick) adoptSignupOffice(pick);
-        else setChangingOffice(true);
-      })
-      .catch(() => {
-        if (active) setChangingOffice(true);
-      })
-      .finally(() => {
-        if (active) setSignupDefaultLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page]);
   // Phase 6b kept the FAQ out of the public start-up bundle. PublicPortal is
   // itself a lazy chunk now, so the FAQ (about 4 KB gzipped) is bundled with
   // it: the start-up bundle is unchanged, and the help page renders complete
@@ -814,51 +756,6 @@ export function PublicPortal({
         Number(new URLSearchParams(location.search).get("page") || 1),
       );
   }, [page]);
-  useEffect(() => {
-    if (page !== "register" || !signupGeography.unionCode) {
-      setSignupOfficeLoading(false);
-      return;
-    }
-    let active = true;
-    setSignupOfficeLoading(true);
-    setSignupOfficeError("");
-    const timer = window.setTimeout(() => {
-      const query = new URLSearchParams({
-        pageSize: "100",
-        q: "",
-        ...geographyPayload({ ...signupGeography, wardCode: "" }),
-      });
-      api(`/offices?${query}`)
-        .then((response) => {
-          if (!active) return;
-          const found = items(response);
-          setSignupOffices(found);
-          setRegistration((previous) => ({
-            ...previous,
-            tenantId: found.some((o) => o.id === previous.tenantId)
-              ? previous.tenantId
-              : "",
-          }));
-        })
-        .catch((error) => {
-          if (active) {
-            setSignupOfficeError(error.message);
-            setSignupOffices([]);
-          }
-        })
-        .finally(() => {
-          if (active) setSignupOfficeLoading(false);
-        });
-    }, 180);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [
-    page,
-    signupGeography.unionCode,
-    signupOfficeRetry,
-  ]);
   // BUNDLE06-R5 C5: the office detail renders each service exactly once —
   // dedupe the API list by service number for both the chips and the fee
   // table (the API query is also tenant-scoped now; this is the web-side
@@ -1966,13 +1863,10 @@ export function PublicPortal({
                           )}
                           <button
                             onClick={() => {
-                              defaultOfficeTried.current = true;
-                              adoptSignupOffice(office.office);
-                              setChangingOffice(false);
                               nav("register");
                             }}
                           >
-                            {t("Register with this office ")}
+                            {t("Register ")}
                           </button>
                         </section>
                       ),
@@ -2105,11 +1999,6 @@ export function PublicPortal({
                       </div>
                     ) : (
                       <ShortSignupForm
-                        tenantId={registration.tenantId}
-                        officeLabel={signupOfficeLabel}
-                        officeLoading={signupDefaultLoading}
-                        changingOffice={changingOffice}
-                        onChangeOffice={setChangingOffice}
                         choose={choose}
                         onRegistered={setRegisteredAs}
                         onSignIn={(identifier) => {
@@ -2117,93 +2006,6 @@ export function PublicPortal({
                             rememberLoginPrefill(identifier.includes("@") ? "email" : "mobile", identifier);
                           nav("login");
                         }}
-                        officeSelector={
-                          <>
-                            <p className="hint">
-                              {choose({
-                                bn: "ক্রমানুসারে এলাকা বেছে নিন, তারপর অফিস। শুধু তালিকাভুক্ত অফিসেই নিবন্ধন করা যায়।",
-                                en: "Select each area in order, then the office. Registration is available only at a listed office.",
-                              })}
-                            </p>
-                            <GeographyFields
-                              prefix="signup-geo"
-                              value={signupGeography}
-                              onChange={(next) => {
-                                setSignupGeography(next);
-                                if (next.unionCode !== signupGeography.unionCode) {
-                                  setSignupOffices([]);
-                                  setSignupOfficeError("");
-                                  setRegistration((previous) => ({ ...previous, tenantId: "" }));
-                                }
-                              }}
-                              showCoverage
-                            />
-                            {signupGeography.unionCode ? (
-                              <div className="registration-office">
-                                {signupOfficeLoading && (
-                                  <p role="status" className="hint">
-                                    {choose({ bn: "অফিস খোঁজা হচ্ছে…", en: "Finding offices…" })}
-                                  </p>
-                                )}
-                                {signupOfficeError && (
-                                  <p role="alert" className="notice error">
-                                    {signupOfficeError}{" "}
-                                    <button
-                                      type="button"
-                                      className="text-button"
-                                      onClick={() => setSignupOfficeRetry((v) => v + 1)}
-                                    >
-                                      {choose({ bn: "আবার খুঁজুন", en: "Retry office search" })}
-                                    </button>
-                                  </p>
-                                )}
-                                {!signupOfficeLoading && !signupOfficeError && !signupOffices.length && (
-                                  <p className="notice" role="status">
-                                    {choose({
-                                      bn: "এই ইউনিয়ন এখনো DigitalUnion-এ যুক্ত হয়নি।",
-                                      en: "This union has not joined DigitalUnion yet.",
-                                    })}
-                                  </p>
-                                )}
-                                <label htmlFor="signup-office">
-                                  {choose({ bn: "নিবন্ধনের অফিস", en: "Select office" })}
-                                </label>
-                                <select
-                                  id="signup-office"
-                                  disabled={signupOfficeLoading || !signupOffices.length}
-                                  value={registration.tenantId}
-                                  onChange={(e) => {
-                                    const chosen = signupOffices.find((o) => o.id === e.target.value);
-                                    setRegistration({ ...registration, tenantId: e.target.value });
-                                    if (chosen) {
-                                      setSignupOfficeLabel(
-                                        choose({
-                                          bn: value(chosen, "nameBn", "name_bn"),
-                                          en: value(chosen, "nameEn", "name_en"),
-                                        }),
-                                      );
-                                      setChangingOffice(false);
-                                    }
-                                  }}
-                                >
-                                  <option value="">{choose({ bn: "অফিস বেছে নিন", en: "Choose office" })}</option>
-                                  {signupOffices.map((o) => {
-                                    const officeName = choose({
-                                      bn: value(o, "nameBn", "name_bn"),
-                                      en: value(o, "nameEn", "name_en"),
-                                    });
-                                    const area = [o.upazila, o.district].filter(Boolean).join(", ");
-                                    return (
-                                      <option key={o.id} value={o.id}>
-                                        {area ? `${officeName} — ${area}` : officeName}
-                                      </option>
-                                    );
-                                  })}
-                                </select>
-                              </div>
-                            ) : null}
-                          </>
-                        }
                       />
                     )}
                   </section>
