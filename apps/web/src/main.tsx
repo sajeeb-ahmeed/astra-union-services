@@ -500,6 +500,18 @@ function SignedOutPortal({
         <OfficeRegistrationPage />
       </AsyncPanel>
     );
+  if (location.pathname === "/register/employeer")
+    return (
+      <AsyncPanel>
+        <ProttoyonEmployeerPage />
+      </AsyncPanel>
+    );
+  if (location.pathname === "/register/union")
+    return (
+      <AsyncPanel>
+        <ProttoyonUnionPage />
+      </AsyncPanel>
+    );
   return (
     <AsyncPanel>
       <PublicPortal onNavigate={clearLoginSecrets} login={loginForm} />
@@ -733,6 +745,24 @@ const OfficeRegistrationPage = lazyWithRetry(
   // M-003: no cache-busting retry — a two-module load cannot be busted
   // from the single failed URL in the import error, so this degrades to
   // the boundary panel + Reload, as before.
+  { bust: false },
+);
+const ProttoyonEmployeerPage = lazyWithRetry(
+  () => Promise.all([import("./PublicShell.js"), import("./ProttoyonEmployeerRegistration.js")]),
+  ([shell, page]) => () => (
+    <shell.PublicShell current="/register/employeer">
+      <page.ProttoyonEmployeerRegistration />
+    </shell.PublicShell>
+  ),
+  { bust: false },
+);
+const ProttoyonUnionPage = lazyWithRetry(
+  () => Promise.all([import("./PublicShell.js"), import("./ProttoyonUnionWizard.js")]),
+  ([shell, page]) => () => (
+    <shell.PublicShell current="/register/union">
+      <page.ProttoyonUnionWizard />
+    </shell.PublicShell>
+  ),
   { bust: false },
 );
 

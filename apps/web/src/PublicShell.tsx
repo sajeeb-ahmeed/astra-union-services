@@ -57,7 +57,7 @@ const DRAWER_EXTRA = [
 /** Pages outside the citizen portal's page set (and the home page's step
     anchor, which the portal's page router cannot address): always a real
     page load. */
-const HARD_LINKS = new Set(["/register-office", "/#steps"]);
+const HARD_LINKS = new Set(["/register-office", "/register/employeer", "/register/union", "/#steps"]);
 
 const QUICK_NAV = [
   { href: "/", shortBn: "হোম", shortEn: "Home", fullBn: "হোম", fullEn: "Home" },

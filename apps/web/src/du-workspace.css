@@ -405,6 +405,21 @@ button.primary-strong:hover {
   html:has(.ws-tabbar) {
     scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px));
   }
+  .shell,
+  .shell > main,
+  .shell > main > * {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
+  }
+  .workspace-header-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .ws-global-search {
+    min-width: 0;
+    max-width: 100%;
+  }
   /* In a service flow the sticky actions (up to three stacked buttons)
      sit above the tab bar: together about 230px. */
   html:has(.ws-tabbar):has(.ax-flow-actions) {
@@ -419,6 +434,7 @@ button.primary-strong:hover {
   bottom: 0;
   z-index: 40;
   display: flex;
+  max-width: 100vw;
   background: #fff;
   border-top: 1px solid var(--du-line);
   box-shadow: 0 -6px 18px rgb(3 40 20 / 8%);
@@ -426,6 +442,8 @@ button.primary-strong:hover {
 }
 .ws-tabbar button {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -435,7 +453,7 @@ button.primary-strong:hover {
   /* P2-11: inactive labels use --du-muted (#43584a on white ≈ 7:1,
      above the 4.5:1 floor) — never the paler fallback grey. */
   color: var(--du-muted);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   /* P2-11: labels clear the home indicator — the safe-area inset is
      honoured on the buttons themselves as well as the bar. */
@@ -461,6 +479,16 @@ button.primary-strong:hover {
   top: 4px;
   inset-inline-end: calc(50% - 20px);
   margin: 0;
+}
+aside button.ax-sidebar-item.ws-logout-item {
+  background: #fff5f5;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  margin-top: 8px;
+}
+aside button.ax-sidebar-item.ws-logout-item:hover {
+  background: #fee2e2;
+  color: #991b1b;
 }
 .ws-tab-sheet {
   position: fixed;

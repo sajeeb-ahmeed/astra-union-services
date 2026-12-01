@@ -505,7 +505,7 @@ test(
         .getByRole("button", { name: "Pay with bKash", exact: true })
         .click();
       await checkoutArrived;
-      await nav(page, "Service catalog");
+      await nav(page, "Applications");
       releaseCheckout!();
       await checkoutCompleted;
       await (await checkoutResponse).finished();
@@ -521,7 +521,8 @@ test(
         "Old payment component must not redirect after navigation",
       );
       await page
-        .getByRole("heading", { name: "Service catalog", exact: true })
+        .getByRole("heading", { name: "Applications", exact: true })
+        .first()
         .waitFor();
       await page.route(
         `**/api/v1/applications/${applicationId}/payments`,

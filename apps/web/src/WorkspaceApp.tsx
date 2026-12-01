@@ -63,7 +63,12 @@ import {
 import { formatDate, formatDateTime, localDigits } from "./ui/fmt.js";
 import { BrandLockup } from "./BrandLockup.js";
 import { NavIcon } from "./ui/nav-icons.js";
-import { udcNavigation, usesUdcNavigation } from "./workspace-navigation.js";
+import {
+  udcNavigation,
+  usesUdcNavigation,
+  citizenNavigation,
+  usesCitizenNavigation,
+} from "./workspace-navigation.js";
 import { ApplicationGuidance } from "./ApplicationGuidance.js";
 import "./workspace-usability.css";
 import "./du-workspace.css";
@@ -123,6 +128,10 @@ const AdditionalWorkspace = lazyWithRetry(() => import("./AdditionalWorkspace.js
 const UserGuide = lazyWithRetry(() => import("./UserGuide.js"), (m) => m.UserGuide);
 const ApplicationPayment = lazyWithRetry(() => import("./OnlinePayments.js"), (m) => m.ApplicationPayment);
 const PaymentsWorkspace = lazyWithRetry(() => import("./OnlinePayments.js"), (m) => m.PaymentsWorkspace);
+const CitizenEmergencyPage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenEmergencyPage);
+const CitizenPermanentAddressChangePage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenPermanentAddressChangePage);
+const CitizenBiodataListPage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenBiodataListPage);
+const CitizenHoldingInformationPage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenHoldingInformationPage);
 // W-009: one idempotency key per intended wallet adjustment, keyed by
 // tenant. The adjust form lives inside a tenants.map, so it cannot hold
 // per-form state; the key is minted on first submit, reused on retry (a
@@ -151,6 +160,10 @@ const labels: Record<string, string> = {
   security: "Account settings",
   profile: "My profile",
   prints: "Print requests",
+  bioDataList: "Biodata print requests",
+  "holding-information": "Holding applications",
+  emergency: "Emergency contacts",
+  "permanent-address-edit": "Permanent address change request",
   notifications: "Notifications",
   reports: "Reports",
   support: "Support inbox",
@@ -169,6 +182,10 @@ const localized: Record<string, string> = {
   security: "অ্যাকাউন্ট সেটিংস",
   profile: "আমার প্রোফাইল",
   prints: "প্রিন্ট অনুরোধ",
+  bioDataList: "জীবন বৃত্তান্ত প্রিন্টের আবেদন",
+  "holding-information": "হোল্ডিংয়ের আবেদন",
+  emergency: "জরুরী যোগাযোগ",
+  "permanent-address-edit": "স্থায়ী ঠিকানা পরিবর্তনের অনুরোধ",
   notifications: "নোটিফিকেশন",
   reports: "প্রতিবেদন",
   support: "সহায়তা ইনবক্স",
@@ -496,9 +513,22 @@ function parseWorkspaceHash(): WorkspaceRoute {
   // a non-numeric or out-of-range service (API serviceNo is 1..47) is dropped.
   const rawService = params.get("service") ?? undefined;
   const serviceNo = Number(rawService);
+  const seg0 = segments[0] || "home";
+  const aliasMap: Record<string, string> = {
+    dashboard: "home",
+    account: "profile",
+    changePassword: "security",
+    bioDataPrint: "prints",
+    application: "applications",
+    notification: "notifications",
+  };
+  const resolvedPage =
+    seg0 === "permanentAddress" && segments[1] === "edit"
+      ? "permanent-address-edit"
+      : (aliasMap[seg0] ?? seg0);
   return {
-    page: segments[0] || "home",
-    detailId: segments[0] === "applications" ? segments[1] : undefined,
+    page: resolvedPage,
+    detailId: resolvedPage === "applications" ? segments[1] : undefined,
     state: normalizeApplicationState(params.get("state")),
     service:
       rawService !== undefined &&
@@ -1202,7 +1232,28 @@ export function WorkspaceApp({
   // no numbers at all, while the same counts fed the pending page and the
   // sidebar badge.
   const udcPreview = usesUdcNavigation(role);
+  const citizenNavPreview = usesCitizenNavigation(role);
   const dashboardHome = staff || approver;
+  const citizenCurrent =
+    page === "home"
+      ? "dashboard"
+      : page === "profile" || page === "permanent-address-edit"
+        ? "account"
+        : page === "security"
+          ? "changePassword"
+          : page === "prints"
+            ? "bioDataPrint"
+            : page === "bioDataList"
+              ? "bioDataList"
+              : page === "holding-information"
+                ? "holding-information"
+                : page === "notifications"
+                  ? "notification"
+                  : page === "applications"
+                    ? "application"
+                    : page === "emergency"
+                      ? "emergency"
+                      : "dashboard";
   const udcCurrent =
     page === "home"
       ? "dashboard"
@@ -1227,28 +1278,39 @@ export function WorkspaceApp({
           "profile",
           "support",
         ].includes(p)
-      : !["owner", "support"].includes(p) &&
-        // FULL-UIUX-01 (B19/P1-8): a citizen's sidebar carries no office
-        // citizen-registry entry — that register is staff tooling.
-        (p !== "citizens" || role !== "citizen") &&
-        (p !== "admin" || role === "admin") &&
-        (p !== "pending" ||
-          ["staff", "admin", "reviewer", "approver"].includes(role)) &&
-        (p !== "reports" || finance) &&
-        (p !== "prints" || staff || role === "citizen") &&
-        (p !== "billing" || finance) &&
-        (p !== "payments" || ["staff", "admin", "finance"].includes(role)) &&
-        (role !== "finance" ||
-          [
+      : role === "citizen"
+        ? [
             "home",
-            "services",
-            "billing",
-            "payments",
-            "security",
             "profile",
+            "security",
+            "prints",
+            "bioDataList",
+            "holding-information",
             "notifications",
-            "reports",
-          ].includes(p)),
+            "applications",
+            "emergency",
+            "services",
+          ].includes(p)
+        : !["owner", "support", "bioDataList", "holding-information", "emergency", "permanent-address-edit"].includes(p) &&
+          (p !== "citizens" || role !== "citizen") &&
+          (p !== "admin" || role === "admin") &&
+          (p !== "pending" ||
+            ["staff", "admin", "reviewer", "approver"].includes(role)) &&
+          (p !== "reports" || finance) &&
+          (p !== "prints" || staff || role === "citizen") &&
+          (p !== "billing" || finance) &&
+          (p !== "payments" || ["staff", "admin", "finance"].includes(role)) &&
+          (role !== "finance" ||
+            [
+              "home",
+              "services",
+              "billing",
+              "payments",
+              "security",
+              "profile",
+              "notifications",
+              "reports",
+            ].includes(p)),
   );
   const normalizeSearch = (value: string) =>
     value
@@ -2175,16 +2237,27 @@ export function WorkspaceApp({
               : tx(session.tenant ? "Office workspace" : "Union services platform")}
           </small>
         </p>
-        {udcPreview ? (
+        {udcPreview || citizenNavPreview ? (
           <>
           <SidebarNav
-            items={udcNavigation}
-            current={udcCurrent}
+            items={udcPreview ? udcNavigation : citizenNavigation}
+            current={udcPreview ? udcCurrent : citizenCurrent}
             label={t("Workspace navigation")}
             onSelect={(item) => {
-              if (item.page === "applications")
+              if (item.key === "add-application") {
+                nav("home");
+                window.setTimeout(() => {
+                  document
+                    .querySelector('[data-testid="citizen-service-grid"]')
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 80);
+              } else if (udcPreview && item.page === "applications") {
                 openTask("applications", item.state ?? "", item.serviceNo ?? "");
-              else if (item.page) nav(item.page);
+              } else if (item.page === "applications") {
+                openTask("applications", "");
+              } else if (item.page) {
+                nav(item.page);
+              }
             }}
           />
           {!phoneLayout && (
@@ -2678,12 +2751,7 @@ export function WorkspaceApp({
         )}
         {page === "home" && !dashboardHome && (
           <>
-            {/* HOME-REDESIGN-01: a new citizen (no applications yet) sees
-            {/* what to do first; returning citizens keep their status on top. */}
-            {role === "citizen" && applications.length === 0 && (
-              <WorkspaceWelcome role={role} navigate={openTask} />
-            )}
-            {role === "citizen" && (
+            {role === "citizen" ? (
               <CitizenDashboard
                 citizen={ownCitizen()}
                 applications={applications}
@@ -2696,52 +2764,63 @@ export function WorkspaceApp({
                   ""
                 }
                 loaded={initialLoaded}
+                tenantName={{
+                  bn: session.tenant?.nameBn || session.tenant?.name_bn || "",
+                  en: session.tenant?.nameEn || session.tenant?.name_en || "",
+                }}
                 displayReference={displayReference}
                 onNavigate={nav}
                 onOpenTask={(state) => openTask("applications", state ?? "")}
                 onOpenApplication={(id) => void run(() => openApplication(id))}
+                onStartService={(serviceNo) => {
+                  setSelectedService(serviceNo);
+                  setFlowService(serviceNo);
+                  setFlowCitizen(ownCitizen());
+                  nav("flow");
+                }}
               />
+            ) : (
+              <>
+                <WorkspaceWelcome role={role} navigate={openTask} />
+                <section className="panel">
+                  <h2>
+                    {choose({
+                      bn: "যেভাবে আবেদন এগোয়",
+                      en: "How an application moves forward",
+                    })}
+                  </h2>
+                  <ol className="intake-steps">
+                    <li>
+                      <span>1</span>
+                      {choose({
+                        bn: "তথ্য দিয়ে আবেদন জমা",
+                        en: "Fill in and submit",
+                      })}
+                    </li>
+                    <li>
+                      <span>2</span>
+                      {choose({
+                        bn: "অফিসের পর্যালোচনা ও অনুমোদন",
+                        en: "Office review and approval",
+                      })}
+                    </li>
+                    <li>
+                      <span>3</span>
+                      {choose({
+                        bn: "শর্ত পূরণ হলে সনদ সংগ্রহ",
+                        en: "Receive the certificate when requirements are met",
+                      })}
+                    </li>
+                  </ol>
+                  <p className="hint">
+                    {choose({
+                      bn: "খসড়া সংরক্ষণ করলে আবেদন জমা হয় না। আবেদন খুলে “আবেদন জমা দিন” চাপতে হবে। ফি থাকলে যাচাইকৃত পরিশোধের পর অনুমোদনকারী সনদ ইস্যু করবেন।",
+                      en: "Saving a draft does not submit it. Open the draft and choose “Submit application”. Any assessed fee must be verified before an authorized approver issues a certificate.",
+                    })}
+                  </p>
+                </section>
+              </>
             )}
-            {role !== "citizen" && (
-              <WorkspaceWelcome role={role} navigate={openTask} />
-            )}
-            <section className="panel">
-              <h2>
-                {choose({
-                  bn: "যেভাবে আবেদন এগোয়",
-                  en: "How an application moves forward",
-                })}
-              </h2>
-              <ol className="intake-steps">
-                <li>
-                  <span>1</span>
-                  {choose({
-                    bn: "তথ্য দিয়ে আবেদন জমা",
-                    en: "Fill in and submit",
-                  })}
-                </li>
-                <li>
-                  <span>2</span>
-                  {choose({
-                    bn: "অফিসের পর্যালোচনা ও অনুমোদন",
-                    en: "Office review and approval",
-                  })}
-                </li>
-                <li>
-                  <span>3</span>
-                  {choose({
-                    bn: "শর্ত পূরণ হলে সনদ সংগ্রহ",
-                    en: "Receive the certificate when requirements are met",
-                  })}
-                </li>
-              </ol>
-              <p className="hint">
-                {choose({
-                  bn: "খসড়া সংরক্ষণ করলে আবেদন জমা হয় না। আবেদন খুলে “আবেদন জমা দিন” চাপতে হবে। ফি থাকলে যাচাইকৃত পরিশোধের পর অনুমোদনকারী সনদ ইস্যু করবেন।",
-                  en: "Saving a draft does not submit it. Open the draft and choose “Submit application”. Any assessed fee must be verified before an authorized approver issues a certificate.",
-                })}
-              </p>
-            </section>
           </>
         )}
         {tx(
@@ -5167,7 +5246,47 @@ export function WorkspaceApp({
                 page={page}
                 session={session}
                 onOpenApplication={(id) => void run(() => openApplication(id))}
+                onNavigate={nav}
               />
+            ),
+          )}
+          {tx(
+            page === "emergency" && (
+              <AsyncPanel>
+                <CitizenEmergencyPage />
+              </AsyncPanel>
+            ),
+          )}
+          {tx(
+            page === "permanent-address-edit" && (
+              <AsyncPanel>
+                <CitizenPermanentAddressChangePage
+                  citizenId={ownCitizen()?.id}
+                  onBackToProfile={() => nav("profile")}
+                />
+              </AsyncPanel>
+            ),
+          )}
+          {tx(
+            page === "bioDataList" && (
+              <AsyncPanel>
+                <CitizenBiodataListPage
+                  session={session}
+                  profile={session.user}
+                  ownCitizen={ownCitizen()}
+                  onOpenPrintPage={() => nav("prints")}
+                />
+              </AsyncPanel>
+            ),
+          )}
+          {tx(
+            page === "holding-information" && (
+              <AsyncPanel>
+                <CitizenHoldingInformationPage
+                  citizenId={ownCitizen()?.id}
+                  onOpenPrintPage={() => nav("prints")}
+                />
+              </AsyncPanel>
             ),
           )}
           {tx(

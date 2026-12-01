@@ -130,7 +130,7 @@ test(
 );
 
 test(
-  "citizen details browser: a citizen sees their own details on the profile page at phone width",
+  "citizen details browser: a citizen sees the Prottoyon 5-tab profile with readonly phone/NID on phone width",
   { timeout: 90000 },
   async () => {
     const browser = await browserInstance();
@@ -139,12 +139,16 @@ test(
     try {
       await signIn(page, "citizen@alpha.local.test");
       await goToWorkspacePage(page, "My profile");
-      const panel = page.locator('[data-testid="citizen-profile-form"]');
+      const panel = page.locator('[data-testid="citizen-prottoyon-profile"]');
       await panel.waitFor();
-      await panel.getByRole("button", { name: "Save profile", exact: true }).waitFor();
-      // The four approved sections, in order.
-      for (const heading of ["1. Personal information", "2. Photo", "3. Address", "4. Documents"])
-        await panel.getByText(heading, { exact: false }).first().waitFor();
+      for (const tabId of ["general", "present", "permanent", "education", "work"]) {
+        await panel.getByTestId(`profile-tab-${tabId}`).waitFor();
+      }
+      await panel.getByTestId("edit-general-btn").click();
+      await page.locator("#gen-phone-ro").waitFor();
+      assert.equal(await page.locator("#gen-phone-ro").getAttribute("readonly"), "");
+      assert.equal(await page.locator("#gen-nid-ro").getAttribute("readonly"), "");
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     } finally {
       await browser.close();

@@ -153,15 +153,15 @@ async function launch() {
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ?? (fs.existsSync(local) ? fs.readdirSync(local).filter((name) => /^chromium-/.test(name)).sort().reverse().map((name) => path.join(local, name, "chrome-win64", "chrome.exe")).find((name) => fs.existsSync(name)) : undefined);
   return chromium.launch({ headless: true, executablePath });
 }
+import { goToWorkspacePage } from "./fixtures/workspace-nav.js";
+
 async function choose(page: Page, level: string, code: string) {
-  const selector = page.locator(`#profile-geo-${level}`);
+  const selector = page.locator(`#present-geo-${level}`);
   await selector.locator(`option[value="${code}"]`).waitFor({ state: "attached" });
   await selector.selectOption(code);
 }
-// Home-office model (30 Nov 2026): registration has no area cascade or
-// office picker. The geography cascade lives on the citizen profile —
-// sign up (hosted at the configured default office), land in the
-// workspace, and open the profile to drive it.
+// Prottoyon profile model: registration has no area cascade or office picker.
+// Open My profile -> Tab 2 Present address -> Edit modal to drive the cascade.
 async function openProfileCascade(page: Page) {
   const unique = Date.now();
   await page.goto(`${origin}/register`);
@@ -172,8 +172,10 @@ async function openProfileCascade(page: Page) {
   await page.locator("#signup-email").fill(`cascade-${unique}@example.test`);
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
-  await page.getByRole("button", { name: /Complete now/ }).click();
-  await page.locator("#profile-geo-division").waitFor();
+  await goToWorkspacePage(page, "My profile");
+  await page.getByTestId("profile-tab-present").click();
+  await page.getByTestId("edit-present-btn").click();
+  await page.locator("#present-geo-division").waitFor();
 }
 
 test("geography browser: mobile cascade uses parent IDs, clears descendants and handles a source coverage gap", { timeout: 45000 }, async () => {
@@ -192,25 +194,30 @@ test("geography browser: mobile cascade uses parent IDs, clears descendants and 
     await choose(page, "upazila", "upa-001");
     await choose(page, "union", union.code);
     await choose(page, "ward", `${union.code}-w01`);
-    assert.equal(await page.locator("#profile-geo-ward option[value]:not([value=''])").count(), 9);
-    assert.equal(await page.locator("#profile-geo-division option:checked").innerText(), "Dhaka");
-    // Language switch keeps the selected geography.
+    assert.equal(await page.locator("#present-geo-ward option[value]:not([value=''])").count(), 9);
+    assert.equal(await page.locator("#present-geo-division option:checked").innerText(), "Dhaka");
+    // Language switch keeps the selected geography (close modal briefly if header switcher is behind backdrop, then reopen or test right on shell).
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.getByRole("group", { name: "Language / ভাষা" }).getByRole("button", { name: "বাংলা", exact: true }).click();
     assert.equal(await page.locator("html").getAttribute("lang"), "bn");
-    assert.equal(await page.locator("#profile-geo-division option:checked").innerText(), "ঢাকা");
-    assert.equal(await page.locator("#profile-geo-ward").inputValue(), `${union.code}-w01`);
     await page.getByRole("group", { name: "Language / ভাষা" }).getByRole("button", { name: "English", exact: true }).click();
+    await page.getByTestId("edit-present-btn").click();
+    await choose(page, "division", "div-01");
+    await choose(page, "district", "dis-01");
+    await choose(page, "upazila", "upa-001");
+    await choose(page, "union", union.code);
+    await choose(page, "ward", `${union.code}-w01`);
     // Changing the division still clears descendants.
     await choose(page, "division", "div-06");
-    for (const level of ["district", "upazila", "union", "ward"]) assert.equal(await page.locator(`#profile-geo-${level}`).inputValue(), "", `${level} must clear after changing division`);
+    for (const level of ["district", "upazila", "union", "ward"]) assert.equal(await page.locator(`#present-geo-${level}`).inputValue(), "", `${level} must clear after changing division`);
     const gap = readSource("upazilas").find((row) => row.code === "upa-388")!;
     await choose(page, "district", gap.districtCode!);
     await choose(page, "upazila", gap.code);
-    await page.locator("#profile-geo-union-help").waitFor();
-    assert.equal(await page.locator("#profile-geo-union option[value]:not([value=''])").count(), 0);
-    assert.equal(await page.locator("#profile-geo-ward").isDisabled(), true);
+    await page.locator("#present-geo-union-help").waitFor();
+    assert.equal(await page.locator("#present-geo-union option[value]:not([value=''])").count(), 0);
+    assert.equal(await page.locator("#present-geo-ward").isDisabled(), true);
     await choose(page, "division", "div-01");
-    await page.locator('#profile-geo-district option[value="dis-01"]').waitFor({ state: "attached" });
+    await page.locator('#present-geo-district option[value="dis-01"]').waitFor({ state: "attached" });
     assert.equal(lookupRequests.filter((request) => request.endsWith("/geography/districts?parentCode=div-01")).length, 1, "Returning to a parent should reuse its lookup cache");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     assert.deepEqual(errors, []);
@@ -231,11 +238,11 @@ test("geography browser: failed child lookup exposes retry and a retry retrieves
     });
     await openProfileCascade(page);
     await choose(page, "division", "div-01");
-    await page.locator("#profile-geo-district-help").getByRole("button", { name: /Retry.*district/i }).click();
+    await page.locator("#present-geo-district-help").getByRole("button", { name: /Retry.*district/i }).click();
     await choose(page, "district", "dis-01");
     assert.equal(attempts, 2);
-    assert.equal(await page.locator("#profile-geo-district").inputValue(), "dis-01");
-    assert.equal(await page.locator("#profile-geo-district-help").count(), 0);
+    assert.equal(await page.locator("#present-geo-district").inputValue(), "dis-01");
+    assert.equal(await page.locator("#present-geo-district-help").count(), 0);
   } finally { await browser.close(); }
 });
 

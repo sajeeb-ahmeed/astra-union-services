@@ -94,13 +94,12 @@ test(
       await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
       assert.equal(new URL(page.url()).pathname, "/");
 
-      // 2. The citizen's own tasks — no staff wording.
-      const tasks = page.locator(".workspace-tasks button");
-      assert.equal(await tasks.count(), 3);
+      // 2. Prottoyon Citizen Dashboard: no staff wording, 47-service grid + modal.
       assert.equal(await page.getByText("Choose a citizen and service", { exact: false }).count(), 0);
-      await page.getByRole("button", { name: /Apply for a certificate/ }).click();
-      await page.locator("#service-search").waitFor();
-      await page.locator(`.catalog .svc-card[data-service="45"]`).click();
+      await page.getByTestId("citizen-service-grid").waitFor();
+      assert.equal(await page.locator('[data-testid="citizen-service-grid"] .svc-card').count(), 47);
+      await page.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="45"]').click();
+      await page.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
 
       // 3. The details signup deferred, asked once…
       await page.locator(".du-profile-completion").waitFor();

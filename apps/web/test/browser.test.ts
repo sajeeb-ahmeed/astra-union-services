@@ -216,8 +216,8 @@ test(
       page.on("pageerror", (e) => errors.push(e.message));
     try {
       await login(citizen, "citizen");
-      await nav(citizen, "Service catalog");
-      await catalogTile(citizen, "45").click();
+      await citizen.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="45"]').click();
+      await citizen.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
       // FULL-UIUX-01 (UX M14): a signed-in citizen applying for themselves
       // skips the citizen step — their own record is pre-selected and the
       // flow opens directly on the application form.

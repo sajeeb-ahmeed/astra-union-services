@@ -137,6 +137,7 @@ import {
   ownerOfficeRegistrationRouter,
   publicOfficeRegistrationRouter,
 } from "./office-registration.js";
+import { publicProttoyonAdminRouter } from "./prottoyon-admin.js";
 import {
   ordersRouter,
   applicationOrderInput,
@@ -630,6 +631,7 @@ app.use("/api/v1", supportContactRouter);
 app.use("/api/v1", publicCouponsRouter);
 app.use("/api/v1", publicNoticesRouter);
 app.use("/api/v1", publicOfficeRegistrationRouter);
+app.use("/api/v1", publicProttoyonAdminRouter);
 app.use("/api/v1", publicManagementRouter);
 app.use("/api/v1", geographyRouter);
 app.use("/api/v1", publicToolsRouter);

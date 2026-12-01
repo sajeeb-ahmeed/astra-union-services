@@ -113,12 +113,13 @@ test(
         await plain.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Office administration" }).count(),
         1,
       );
-      // A citizen's workspace is unchanged.
+      // Prottoyon citizen dashboard & sidebar: uses citizenNavigation (.ax-sidebar-nav, 10 items) and NO staff .ax-dashboard.
       const citizen = await browser.newPage({ viewport: { width: 1366, height: 900 } });
       await citizen.addInitScript(() => localStorage.setItem("astra.language", "en"));
       await signIn(citizen, "citizen@alpha.local.test");
       assert.equal(await citizen.locator(".ax-dashboard").count(), 0);
-      assert.equal(await citizen.locator(".ax-sidebar-nav").count(), 0);
+      assert.equal(await citizen.locator(".ax-sidebar-nav").count(), 1);
+      assert.equal(await citizen.locator(".ax-sidebar-nav .ax-sidebar-item").count(), 10);
 
       // An office admin may read the balance, so the first figure is a number.
       const admin = await browser.newPage({ viewport: { width: 390, height: 844 } });

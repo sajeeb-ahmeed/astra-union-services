@@ -23,13 +23,13 @@ async function browserInstance(): Promise<Browser> {
   return chromium.launch({ headless: true, executablePath: executable });
 }
 
-async function saveProfile(page: Page) {
-  await page.getByRole("button", { name: "Save profile", exact: true }).click();
-  await page.getByText(/Profile saved/).first().waitFor();
+async function savePresentModal(page: Page) {
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.getByText(/Present address saved\./).first().waitFor();
 }
 
 test(
-  "G-P2 browser: citizen saves village, post office and post code in My Profile Section 3 and sees them prefilled on services 36 and 42",
+  "G-P2 browser: citizen saves village, post office and post code in Tab 2 Present Address and sees them prefilled on services 36 and 42",
   { timeout: 90000 },
   async () => {
     const browser = await browserInstance();
@@ -47,28 +47,37 @@ test(
       await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
 
       await goToWorkspacePage(page, "My profile");
-      await page.locator("#profile-village-bn").waitFor();
-      // Keep Profile as 4 sections and 1 Save button.
-      assert.equal(await page.locator("fieldset.profile-section").count(), 4);
-      assert.equal(await page.getByRole("button", { name: "Save profile", exact: true }).count(), 1);
+      await page.getByTestId("profile-tab-present").click();
+      await page.getByTestId("edit-present-btn").click();
+      await page.locator("#present-post-office").waitFor();
 
-      await page.locator("#profile-village-bn").fill("বেলাব পূর্বপাড়া");
-      await page.locator("#profile-village-en").fill("Belabo Purbapara");
-      await page.locator("#profile-post-office").fill("বেলাব");
-      await page.locator("#profile-post-code").fill("1640");
-      await saveProfile(page);
+      const area = page.locator(".present-address .geography-fields select");
+      for (const index of [0, 1, 2, 3, 4]) {
+        const sel = area.nth(index);
+        if (!(await sel.inputValue())) {
+          await sel.locator("option:not([value=''])").first().waitFor({ state: "attached" });
+          await sel.selectOption({ index: 1 });
+        }
+      }
+      await page.locator("#present-road-bn").fill("বেলাব পূর্বপাড়া");
+      await page.locator("#present-road-en").fill("Belabo Purbapara");
+      await page.locator("#present-post-office").fill("বেলাব");
+      await page.locator("#present-post-code").fill("1640");
+      await savePresentModal(page);
 
       // Service 42 (Trade Licence Version B): Tab 3 Institution address information.
-      await goToWorkspacePage(page, "services");
-      await page.locator('.catalog .svc-card[data-service="42"]').click();
+      await goToWorkspacePage(page, "Overview");
+      await page.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="42"]').click();
+      await page.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
       await page.getByRole("tab", { name: /3\. Institution address information/ }).click();
       assert.equal(await page.locator('[id$="-business_village_bn"]').inputValue(), "বেলাব পূর্বপাড়া");
       assert.equal(await page.locator('[id$="-business_village_en"]').inputValue(), "Belabo Purbapara");
       assert.equal(await page.locator('[id$="-post_office_id"]').inputValue(), "বেলাব");
 
       // Service 36 (NOC): Tab 3 Institution address information.
-      await goToWorkspacePage(page, "services");
-      await page.locator('.catalog .svc-card[data-service="36"]').click();
+      await goToWorkspacePage(page, "Overview");
+      await page.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="36"]').click();
+      await page.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
       await page.getByRole("tab", { name: /3\. Institution address information/ }).click();
       assert.equal(await page.locator('[id$="-business_village"]').inputValue(), "বেলাব পূর্বপাড়া");
       assert.equal(await page.locator('[id$="-post_office_id"]').inputValue(), "বেলাব");
@@ -76,11 +85,13 @@ test(
 
       // Revert optional profile fields so seeded citizen state stays clean.
       await goToWorkspacePage(page, "My profile");
-      await page.locator("#profile-village-bn").fill("");
-      await page.locator("#profile-village-en").fill("");
-      await page.locator("#profile-post-office").fill("");
-      await page.locator("#profile-post-code").fill("");
-      await saveProfile(page);
+      await page.getByTestId("profile-tab-present").click();
+      await page.getByTestId("edit-present-btn").click();
+      await page.locator("#present-road-bn").fill("স্থানীয় গ্রাম, স্থানীয় ইউনিয়ন");
+      await page.locator("#present-road-en").fill("Local village, local union");
+      await page.locator("#present-post-office").fill("সাভার");
+      await page.locator("#present-post-code").fill("");
+      await savePresentModal(page);
 
       assert.deepEqual(errors, []);
     } finally {

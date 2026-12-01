@@ -9,6 +9,7 @@ import { renderHtmlPdf } from "./pdf.js";
 import { geographyInput, geographyRow, geographyValues, validateGeography, presentAddressInput, presentAddressRow, presentAddressValues, presentAddressColumns } from "./geography.js";
 import { officeCoverageForCitizen, attemptCitizenHomeMove, type OfficeCoverage } from "./office-resolution.js";
 import { parseReferenceInput } from "./references.js";
+import { citizenProfileExtRouter } from "./citizen-profile-ext.js";
 import {
   createFailureBudget,
   createSharedRateLimiter,
@@ -107,7 +108,7 @@ export const protectedToolsRouter = express.Router();
 // profile page can actually complete them. Before this, the page edited only
 // platform_users while completeness read citizens, so saving there never
 // moved the meter and the apply pre-step asked for the same data again.
-const citizenProfileColumns="full_name_bn,full_name_en,date_of_birth,address_bn,address_en,village_bn,village_en,post_office,post_code";
+const citizenProfileColumns="full_name_bn,full_name_en,date_of_birth,address_bn,address_en,village_bn,village_en,post_office,post_code,birth_place_bn,birth_place_en,religion,weight_kg,height_cm,contact_email,present_address_type,present_post_office,present_post_code,present_ownership_type,marital_status,occupation";
 const citizenCoreFields=(citizen:any)=>citizen?{
   citizenNameBn:citizen.full_name_bn??null,
   citizenNameEn:citizen.full_name_en??null,
@@ -118,6 +119,18 @@ const citizenCoreFields=(citizen:any)=>citizen?{
   villageEn:citizen.village_en??null,
   postOffice:citizen.post_office??null,
   postCode:citizen.post_code??null,
+  birthPlaceBn:citizen.birth_place_bn??null,
+  birthPlaceEn:citizen.birth_place_en??null,
+  religion:citizen.religion??null,
+  weightKg:citizen.weight_kg!=null?Number(citizen.weight_kg):null,
+  heightCm:citizen.height_cm!=null?Number(citizen.height_cm):null,
+  contactEmail:citizen.contact_email??null,
+  presentAddressType:citizen.present_address_type??"UNION",
+  presentPostOffice:citizen.present_post_office??null,
+  presentPostCode:citizen.present_post_code??null,
+  presentOwnershipType:citizen.present_ownership_type??null,
+  maritalStatus:citizen.marital_status??null,
+  occupation:citizen.occupation??null,
 }:{};
 // R10LIVE-WSB (profile two-stores): the citizens table carries no UNIQUE on
 // user_id, so one account can hold two rows (live: an empty short-signup row
@@ -149,12 +162,12 @@ protectedToolsRouter.get("/profile",wrap(async(req,res)=>{
 const profileDateOfBirth=z.string().regex(/^\d{4}-\d{2}-\d{2}$/,"জন্ম তারিখ দিন। / Enter a date of birth.").refine((v)=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v&&v<=new Date().toISOString().slice(0,10)&&v>="1900-01-01","জন্ম তারিখ আজকের বা তার আগের হতে হবে। / Date of birth must be today or earlier.");
 protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
   const a=identity(req);
-  const d=z.object({displayName:text(120,2),nameBn:text(120,0).optional(),phone:z.string().regex(/^(?:01\d{9})?$/).optional(),address:text(1000,0).optional(),geography:geographyInput.optional(),presentAddress:presentAddressInput.optional(),citizenNameEn:z.string().trim().min(2).max(120).optional(),dateOfBirth:profileDateOfBirth.optional(),permanentAddressBn:z.string().trim().min(4).max(500).optional(),permanentAddressEn:z.string().trim().min(4).max(500).optional(),villageBn:z.string().trim().max(150).nullable().optional(),villageEn:z.string().trim().max(150).nullable().optional(),postOffice:z.string().trim().max(80).nullable().optional(),postCode:z.string().trim().max(20).nullable().optional()}).strict().parse(req.body);
+  const d=z.object({displayName:text(120,2),nameBn:text(120,0).optional(),phone:z.string().regex(/^(?:01\d{9})?$/).optional(),address:text(1000,0).optional(),geography:geographyInput.optional(),presentAddress:presentAddressInput.optional(),citizenNameEn:z.string().trim().min(2).max(120).optional(),dateOfBirth:profileDateOfBirth.optional(),permanentAddressBn:z.string().trim().min(4).max(500).optional(),permanentAddressEn:z.string().trim().min(4).max(500).optional(),villageBn:z.string().trim().max(150).nullable().optional(),villageEn:z.string().trim().max(150).nullable().optional(),postOffice:z.string().trim().max(80).nullable().optional(),postCode:z.string().trim().max(20).nullable().optional(),birthPlaceBn:z.string().trim().max(150).nullable().optional(),birthPlaceEn:z.string().trim().max(150).nullable().optional(),religion:z.enum(["islam","hindu","christian","buddhist","other"]).nullable().optional(),weightKg:z.coerce.number().min(1).max(400).nullable().optional(),heightCm:z.coerce.number().min(30).max(260).nullable().optional(),contactEmail:z.string().trim().max(160).refine((v)=>!v||/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v),"সঠিক ইমেইল দিন। / Invalid email.").nullable().optional(),presentAddressType:z.enum(["UNION","MUNICIPALITY","CITY_CORPORATION"]).optional(),presentPostOffice:z.string().trim().max(120).nullable().optional(),presentPostCode:z.string().trim().max(20).nullable().optional(),presentOwnershipType:z.enum(["owner","tenant"]).nullable().optional(),maritalStatus:z.string().trim().max(60).nullable().optional(),occupation:z.string().trim().max(120).nullable().optional()}).strict().parse(req.body);
   if((d.geography||d.presentAddress) && (!a.tenantId || a.role!=="citizen")) fail(403,"GEOGRAPHY_PROFILE_UNAVAILABLE","Only citizen profiles can update an address hierarchy.");
   // QAFIX-01: the citizen-only core fields belong to the citizen record.
   // (nameBn is shared: every role keeps it on the account row; for a
   // citizen it is additionally synced to the citizen record below.)
-  const touchesCitizenOnly = d.citizenNameEn!==undefined || d.dateOfBirth!==undefined || d.permanentAddressBn!==undefined || d.permanentAddressEn!==undefined || d.villageBn!==undefined || d.villageEn!==undefined || d.postOffice!==undefined || d.postCode!==undefined;
+  const touchesCitizenOnly = d.citizenNameEn!==undefined || d.dateOfBirth!==undefined || d.permanentAddressBn!==undefined || d.permanentAddressEn!==undefined || d.villageBn!==undefined || d.villageEn!==undefined || d.postOffice!==undefined || d.postCode!==undefined || d.birthPlaceBn!==undefined || d.birthPlaceEn!==undefined || d.religion!==undefined || d.weightKg!==undefined || d.heightCm!==undefined || d.contactEmail!==undefined || d.presentAddressType!==undefined || d.presentPostOffice!==undefined || d.presentPostCode!==undefined || d.presentOwnershipType!==undefined || d.maritalStatus!==undefined || d.occupation!==undefined;
   if(touchesCitizenOnly && (!a.tenantId || a.role!=="citizen")) fail(403,"CITIZEN_PROFILE_UNAVAILABLE","Only citizen profiles carry citizen record fields.");
   const touchesCitizenCore = a.role==="citizen" && (touchesCitizenOnly || d.nameBn!==undefined);
   const save=async(db:Pick<typeof pool,'query'>)=>{
@@ -188,6 +201,18 @@ protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
       put("village_en",nullable(d.villageEn));
       put("post_office",nullable(d.postOffice));
       put("post_code",nullable(d.postCode));
+      put("birth_place_bn",nullable(d.birthPlaceBn));
+      put("birth_place_en",nullable(d.birthPlaceEn));
+      put("religion",d.religion===undefined?undefined:(d.religion||null));
+      put("weight_kg",d.weightKg===undefined?undefined:(d.weightKg??null));
+      put("height_cm",d.heightCm===undefined?undefined:(d.heightCm??null));
+      put("contact_email",nullable(d.contactEmail));
+      put("present_address_type",d.presentAddressType);
+      put("present_post_office",nullable(d.presentPostOffice));
+      put("present_post_code",nullable(d.presentPostCode));
+      put("present_ownership_type",d.presentOwnershipType===undefined?undefined:(d.presentOwnershipType||null));
+      put("marital_status",nullable(d.maritalStatus));
+      put("occupation",nullable(d.occupation));
       if(sets.length) {
         const updated=await db.query(`UPDATE citizens SET ${sets.join(",")} WHERE tenant_id=$1 AND user_id=$2`,[a.tenantId,a.userId,...values]);
         if(!updated.rowCount)fail(404,"PROFILE_NOT_FOUND","Citizen profile not found.");
@@ -387,4 +412,7 @@ protectedToolsRouter.post("/owner/public-data/purge",wrap(async(req,res)=>{
     subscriptionsInterestMonths:publicDataRetention.subscriptionsInterestMonths,
   }});
 }));
+
+protectedToolsRouter.use(citizenProfileExtRouter);
+
 

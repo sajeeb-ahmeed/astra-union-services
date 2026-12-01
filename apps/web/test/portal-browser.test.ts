@@ -16,7 +16,12 @@ test('portal browser: responsive profile, searchable applicant and biodata/holdi
   const browser=await launch(),page=await browser.newPage({viewport:{width:390,height:844}});await page.addInitScript(()=>localStorage.setItem("astra.language","en"));const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   try{
     await login(page,'citizen');await nav(page,/প্রোফাইল|Profile/i);
-    await page.getByRole('button',{name:'Save profile',exact:true}).click();await page.getByRole('status').filter({hasText:'Profile saved'}).waitFor();
+    await page.getByTestId('profile-tab-present').click();
+    await page.getByTestId('edit-present-btn').click();
+    await page.locator('#present-post-office').fill('সাভার');
+    await page.locator('#present-road-bn').fill('স্থানীয় গ্রাম, স্থানীয় ইউনিয়ন');
+    await page.getByRole('button',{name:'Save changes',exact:true}).click();
+    await page.getByRole('status').filter({hasText:'Present address saved.'}).waitFor();
     await nav(page,/প্রিন্ট|Print/i);
     await page.getByLabel('Find applicant by name or reference').fill('REF-');await page.getByRole('button',{name:'Find applicant',exact:true}).click();
     for(const kind of ['biodata','holding','witness']){

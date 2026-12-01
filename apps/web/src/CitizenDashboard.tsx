@@ -1,35 +1,60 @@
 import React, { useEffect, useState } from "react";
-import {
-  citizenProfileCompleteness,
-  completenessLabels,
-} from "@astra/shared-schemas/web";
 import { api } from "./api.js";
 import { choose, recordName, tx, useLanguage } from "./i18n.js";
-import { ApplicationStatus, RefChip, StatCard } from "./ui/kit.js";
-import { formatDate, localDigits } from "./ui/fmt.js";
-import { NavIcon } from "./ui/nav-icons.js";
+import { CategoryIcon, categoryTintClass } from "./service-categories.js";
+import { localDigits } from "./ui/fmt.js";
 import "./citizen-dashboard.css";
 
 /**
- * Citizen dashboard (Md's approved desktop/mobile demos, 2026-11-26): greeting
- * with name + Asia/Dhaka date, profile-completeness card (ring on desktop,
- * bar on phone), four stat cards, recent applications and quick actions.
- * Counts come from the citizen-scoped GET /applications/counts (WS-A) and the
- * print-requests total; both load async with a "—" fallback so first paint
- * never waits on them. The correction-needed and draft-continue cards keep
- * their previous behaviour.
+ * Prottoyon-parity Citizen Dashboard (`/dashboard`):
+ * - Welcome strip: `ড্যাশবোর্ডে স্বাগতম - [নাম]` (no completeness %, no stat cards)
+ * - Main: `আবেদন করুন` + 47-service icon-card grid (no in-grid search/categories)
+ *   clicking a card opens the `আবেদন করুন` modal with covered office info -> Apply flow
+ * - Right rail: `জরুরী প্রয়োজনে` panel with static national emergency helplines
  */
+const HELPLINES = [
+  {
+    number: "999",
+    bnNumber: "৯৯৯",
+    bnTitle: "জাতীয় জরুরী সেবা",
+    enTitle: "National emergency service",
+    bnDesc: "পুলিশ, ফায়ার সার্ভিস ও অ্যাম্বুলেন্স",
+    enDesc: "Police, fire service and ambulance",
+  },
+  {
+    number: "109",
+    bnNumber: "১০৯",
+    bnTitle: "নারী ও শিশু নির্যাতন প্রতিরোধ",
+    enTitle: "Women and child helpline",
+    bnDesc: "২৪ ঘণ্টা হেল্পলাইন",
+    enDesc: "24-hour helpline",
+  },
+  {
+    number: "333",
+    bnNumber: "৩৩৩",
+    bnTitle: "সরকারি তথ্য ও সেবা",
+    enTitle: "Government info & service",
+    bnDesc: "দুর্যোগ ও নাগরিক সহায়তা",
+    enDesc: "Disaster and citizen support",
+  },
+  {
+    number: "16263",
+    bnNumber: "১৬২৬৩",
+    bnTitle: "স্বাস্থ্য বাতায়ন",
+    enTitle: "Health Batayan",
+    bnDesc: "সরকারি চিকিৎসা পরামর্শ",
+    enDesc: "Government medical advice",
+  },
+] as const;
+
 export function CitizenDashboard({
   citizen,
-  applications,
   catalog,
-  geographyRequired,
   displayName,
-  loaded,
-  displayReference,
+  tenantName,
   onNavigate,
   onOpenTask,
-  onOpenApplication,
+  onStartService,
 }: {
   citizen: any;
   applications: any[];
@@ -37,16 +62,18 @@ export function CitizenDashboard({
   geographyRequired: boolean;
   displayName: string;
   loaded: boolean;
+  tenantName?: { bn: string; en: string };
   displayReference: (a: any) => string;
   onNavigate: (page: string) => void;
   onOpenTask: (state?: string) => void;
   onOpenApplication: (id: string) => void;
+  onStartService: (serviceNo: number) => void;
 }) {
   const [language] = useLanguage();
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
-  const [printTotal, setPrintTotal] = useState<number | null>(null);
-  // Home-office model: which office serves the permanent-address union.
   const [coverage, setCoverage] = useState<any>(null);
+  const [modalService, setModalService] = useState<any | null>(null);
+
   useEffect(() => {
     if (!citizen?.id) return;
     let active = true;
@@ -61,26 +88,20 @@ export function CitizenDashboard({
       active = false;
     };
   }, [citizen?.id]);
+
   useEffect(() => {
     let active = true;
-    (async () => {
-      try {
-        const r = await api("/applications/counts");
+    api("/applications/counts")
+      .then((r) => {
         if (active) setCounts(r?.counts ?? {});
-      } catch {
+      })
+      .catch(() => {
         if (active) setCounts({});
-      }
-      try {
-        const r = await api("/print-requests");
-        if (active) setPrintTotal(typeof r?.total === "number" ? r.total : null);
-      } catch {
-        if (active) setPrintTotal(null);
-      }
-    })();
+      });
     return () => {
       active = false;
     };
-  }, [applications.length]);
+  }, []);
 
   const name =
     (language === "bn" ? citizen?.nameBn : citizen?.nameEn) ||
@@ -88,55 +109,35 @@ export function CitizenDashboard({
     citizen?.nameEn ||
     displayName ||
     "";
-  const today = new Date().toLocaleDateString(
-    language === "bn" ? "bn-BD" : "en-GB",
-    {
-      timeZone: "Asia/Dhaka",
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    },
-  );
-  const completeness = citizenProfileCompleteness(citizen ?? {}, {
-    geographyRequired,
-  });
-  const percent = completeness.percent;
-  const ringR = 34;
-  const ringC = 2 * Math.PI * ringR;
-  const total =
-    counts === null
-      ? null
-      : Object.values(counts).reduce((sum, n) => sum + (n || 0), 0);
-  const pending =
-    counts === null
-      ? null
-      : (counts.SUBMITTED ?? 0) +
-        (counts.UNDER_REVIEW ?? 0) +
-        (counts.RESUBMITTED ?? 0) +
-        (counts.APPROVED ?? 0) +
-        (counts.ISSUANCE_PENDING ?? 0);
-  const num = (v: number | null) =>
-    v === null ? "—" : localDigits(String(v), language);
-  const draft = applications.find((a) => (a.state || a.status) === "DRAFT");
-  const serviceName = (a: any) =>
-    recordName(
-      catalog.find((s) => s.service_no === (a.serviceNo || a.service_no)),
-    );
+
+  const activeOfficeLabel = coverage?.office
+    ? choose({ bn: coverage.office.nameBn, en: coverage.office.nameEn })
+    : tenantName
+      ? choose(tenantName)
+      : choose({ bn: "আপনার ইউনিয়ন পরিষদ", en: "Your union parishad" });
 
   return (
     <section
       className="citizen-dashboard"
-      aria-label={choose({ bn: "আমার ড্যাশবোর্ড", en: "My dashboard" })}
+      aria-label={choose({ bn: "নাগরিক ড্যাশবোর্ড", en: "Citizen dashboard" })}
     >
-      <div className="cd-greeting">
-        <h2>
-          {choose({ bn: "স্বাগতম", en: "Welcome" })}
-          {name ? `, ${name}` : ""}
-        </h2>
-        <p>
-          {choose({ bn: "আজ", en: "Today" })} {tx(today)}
-        </p>
+      <div className="cd-welcome-banner">
+        <div>
+          <h2>
+            {choose({ bn: "ড্যাশবোর্ডে স্বাগতম", en: "Welcome to dashboard" })}
+            {name ? ` - ${name}` : ""}
+          </h2>
+          <p>
+            {choose({
+              bn: "আওতাধীন ইউনিয়ন অফিস থেকে প্রদত্ত ৪৭টি নাগরিক সনদ ও সেবা এখান থেকে আবেদন করুন",
+              en: "Apply for 47 union parishad certificates and civic services from your covered office",
+            })}
+          </p>
+        </div>
+        <div className="cd-office-pill">
+          <span>{choose({ bn: "আওতাধীন অফিস", en: "Covered office" })}</span>
+          <strong>{tx(activeOfficeLabel)}</strong>
+        </div>
       </div>
 
       {coverage?.status === "uncovered" && (
@@ -157,13 +158,14 @@ export function CitizenDashboard({
           </div>
         </div>
       )}
+
       {coverage?.status === "office_mismatch" && coverage.office && (
         <div className="citizen-correction-card" role="status">
           <div>
             <strong>
               {choose({
-                bn: `আপনার স্থায়ী ঠিকানার ইউনিয়ন ${coverage.office.nameBn}-এর আওতায় পড়ে`,
-                en: `Your permanent-address union is served by ${coverage.office.nameEn}`,
+                bn: `আপনার ঠিকানার ইউনিয়ন ${coverage.office.nameBn}-এর আওতায় পড়ে`,
+                en: `Your address union is served by ${coverage.office.nameEn}`,
               })}
             </strong>
             <p>
@@ -191,254 +193,158 @@ export function CitizenDashboard({
               })}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenTask("CORRECTION_REQUIRED")}
-          >
+          <button type="button" onClick={() => onOpenTask("CORRECTION_REQUIRED")}>
             {choose({ bn: "আবেদনগুলো দেখুন", en: "View applications" })}
           </button>
         </div>
       )}
 
-      <div className="cd-completeness" data-testid="dashboard-completeness">
-        <div className="cd-ring" aria-hidden="true">
-          <svg viewBox="0 0 84 84" width="84" height="84">
-            <circle
-              cx="42"
-              cy="42"
-              r={ringR}
-              fill="none"
-              stroke="var(--du-line, #d9e2dc)"
-              strokeWidth="8"
-            />
-            <circle
-              cx="42"
-              cy="42"
-              r={ringR}
-              fill="none"
-              stroke="var(--du-green-600, #0a7a4b)"
-              strokeWidth="8"
-              strokeLinecap="round"
-              strokeDasharray={ringC}
-              strokeDashoffset={ringC - (ringC * percent) / 100}
-              transform="rotate(-90 42 42)"
-            />
-          </svg>
-          <span className="cd-ring-value">
-            {localDigits(String(percent), language)}%
-          </span>
-        </div>
-        <div className="cd-completeness-body">
-          <h3>
-            {completeness.complete
-              ? choose({ bn: "প্রোফাইল সম্পূর্ণ", en: "Profile complete" })
-              : choose({
-                  bn: "প্রোফাইল সম্পূর্ণ করুন",
-                  en: "Complete your profile",
+      <div className="cd-prottoyon-grid">
+        <div className="panel cd-services-panel">
+          <div className="cd-panel-head">
+            <div>
+              <h3>{choose({ bn: "আবেদন করুন", en: "Apply for a certificate" })}</h3>
+              <p className="hint">
+                {choose({
+                  bn: "প্রয়োজনীয় সেবা কার্ডে ক্লিক করে সরাসরি আবেদন শুরু করুন (মোট ৪৭টি সেবা)",
+                  en: "Select a service card below to start your application (47 services)",
                 })}
-          </h3>
-          <p>
-            {choose({
-              bn: `আপনার প্রোফাইল ${localDigits(String(percent), "bn")}% সম্পূর্ণ হয়েছে`,
-              en: `Your profile is ${percent}% complete`,
-            })}
-            {!completeness.complete &&
-              choose({
-                bn: "। বাকি তথ্য পূরণ করে পূর্ণ অ্যাক্সেস পান।",
-                en: ". Fill in the rest to get full access.",
-              })}
-          </p>
-          <div
-            className="cd-bar"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            aria-label={choose({
-              bn: "প্রোফাইলের পূর্ণতা",
-              en: "Profile completeness",
-            })}
-          >
-            <span style={{ width: `${percent}%` }} />
-          </div>
-          {!completeness.complete && (
-            <ul className="cd-missing">
-              {completeness.missing.map((item) => (
-                <li key={item}>{completenessLabels[item][language]}</li>
-              ))}
-            </ul>
-          )}
-        </div>
-        {!completeness.complete && (
-          <button
-            type="button"
-            className="cd-complete-btn"
-            onClick={() => onNavigate("profile")}
-          >
-            {choose({ bn: "সম্পূর্ণ করুন", en: "Complete now" })} →
-          </button>
-        )}
-      </div>
-
-      <div className="cd-stats">
-        <button
-          type="button"
-          className="ax-stat-button"
-          onClick={() => onOpenTask("")}
-        >
-          <StatCard
-            value={num(total)}
-            label={choose({ bn: "মোট আবেদন", en: "Total applications" })}
-            icon={<NavIcon name="applications" />}
-            context={choose({ bn: "সব আবেদন", en: "All applications" })}
-          />
-        </button>
-        <button
-          type="button"
-          className="ax-stat-button"
-          onClick={() => onOpenTask("")}
-        >
-          <StatCard
-            value={num(pending)}
-            label={choose({ bn: "অপেক্ষমাণ", en: "Pending" })}
-            icon={<NavIcon name="pending" />}
-            context={choose({ bn: "অবস্থা দেখুন", en: "Check status" })}
-          />
-        </button>
-        <button
-          type="button"
-          className="ax-stat-button"
-          onClick={() => onOpenTask("ISSUED")}
-        >
-          <StatCard
-            value={num(counts === null ? null : (counts.ISSUED ?? 0))}
-            label={choose({ bn: "ইস্যুকৃত সনদ", en: "Issued certificates" })}
-            icon={<NavIcon name="print-certificate" />}
-            context={choose({ bn: "সনদ ডাউনলোড", en: "Download certificates" })}
-          />
-        </button>
-        <button
-          type="button"
-          className="ax-stat-button"
-          onClick={() => onNavigate("prints")}
-        >
-          <StatCard
-            value={num(printTotal)}
-            label={choose({ bn: "প্রিন্ট অনুরোধ", en: "Print requests" })}
-            icon={<NavIcon name="prints" />}
-            context={choose({ bn: "কপি দেখুন", en: "View copies" })}
-          />
-        </button>
-      </div>
-
-      {draft && (
-        <div className="citizen-draft-card">
-          <div>
-            <strong>
-              {choose({ bn: "খসড়া চালিয়ে যান: ", en: "Continue your draft: " })}
-              {tx(serviceName(draft))}
-            </strong>
-            <RefChip value={draft.reference || draft.id} />
-          </div>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => onOpenApplication(draft.id)}
-          >
-            {choose({ bn: "খুলুন", en: "Open" })}
-          </button>
-        </div>
-      )}
-
-      <div className="cd-main">
-        <div className="cd-recent">
-          <div className="cd-recent-head">
-            <h3>
-              {choose({ bn: "সাম্প্রতিক আবেদনসমূহ", en: "Recent applications" })}
-            </h3>
+              </p>
+            </div>
             <button
               type="button"
-              className="text-button"
+              className="secondary"
               onClick={() => onOpenTask("")}
             >
-              {choose({ bn: "সবগুলো দেখুন", en: "View all" })} →
+              {choose({ bn: "আবেদন সমূহ দেখুন →", en: "View applications →" })}
             </button>
           </div>
-          {!loaded ? (
-            <p role="status" className="hint">
-              {choose({ bn: "লোড হচ্ছে…", en: "Loading…" })}
-            </p>
-          ) : applications.length === 0 ? (
+
+          <div className="cd-service-grid" data-testid="citizen-service-grid">
+            {catalog.map((svc) => (
+              <button
+                key={svc.service_no}
+                type="button"
+                className="cd-svc-card svc-card"
+                data-service={svc.service_no}
+                onClick={() => setModalService(svc)}
+              >
+                <span className={`cd-svc-icon ${categoryTintClass(svc.category_en || "")}`} aria-hidden="true">
+                  <CategoryIcon category={svc.category_en || ""} />
+                </span>
+                <span className="cd-svc-title">{tx(recordName(svc))}</span>
+                <span className="cd-svc-no">
+                  {choose({ bn: "সেবা", en: "Service" })} #
+                  {localDigits(String(svc.service_no), language)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <aside className="panel cd-emergency-rail" aria-label={choose({ bn: "জরুরী প্রয়োজনে", en: "Emergency helplines" })}>
+          <div className="cd-emergency-head">
+            <h3>{choose({ bn: "জরুরী প্রয়োজনে", en: "In case of emergency" })}</h3>
             <p className="hint">
               {choose({
-                bn: "এখনো কোনো আবেদন নেই। নতুন আবেদন শুরু করুন।",
-                en: "No applications yet. Start a new application.",
+                bn: "জাতীয় জরুরী হেল্পলাইন নম্বরসমূহ (২৪/৭)",
+                en: "National emergency helpline numbers (24/7)",
               })}
             </p>
-          ) : (
-            <div className="cd-recent-table" role="table">
-              <div className="cd-recent-row cd-recent-headrow" role="row">
-                <span role="columnheader">
-                  {choose({ bn: "সেবা", en: "Service" })}
-                </span>
-                <span role="columnheader">
-                  {choose({ bn: "রেফারেন্স", en: "Reference" })}
-                </span>
-                <span role="columnheader">
-                  {choose({ bn: "তারিখ", en: "Date" })}
-                </span>
-                <span role="columnheader">
-                  {choose({ bn: "অবস্থা", en: "Status" })}
-                </span>
-                <span role="columnheader" aria-label={choose({ bn: "খুলুন", en: "Open" })} />
-              </div>
-              {applications.slice(0, 5).map((a) => (
-                <div className="cd-recent-row" role="row" key={a.id}>
-                  <span className="cd-recent-service">{tx(serviceName(a))}</span>
-                  <span>
-                    <RefChip value={displayReference(a)} />
-                  </span>
-                  <span>{formatDate(a.createdAt || a.created_at, language)}</span>
-                  <span>
-                    <ApplicationStatus
-                      state={String(a.state || a.status || "")}
-                    />
-                  </span>
-                  <span>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => onOpenApplication(a.id)}
-                    >
-                      {choose({ bn: "খুলুন", en: "Open" })}
-                    </button>
-                  </span>
+          </div>
+          <div className="cd-helpline-list">
+            {HELPLINES.map((h) => (
+              <a key={h.number} className="cd-helpline-item" href={`tel:${h.number}`}>
+                <div>
+                  <strong>{choose({ bn: h.bnTitle, en: h.enTitle })}</strong>
+                  <span>{choose({ bn: h.bnDesc, en: h.enDesc })}</span>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="cd-quick">
-          <h3>{choose({ bn: "দ্রুত ব্যবস্থা", en: "Quick actions" })}</h3>
+                <span className="cd-helpline-badge">
+                  {language === "bn" ? h.bnNumber : h.number}
+                </span>
+              </a>
+            ))}
+          </div>
           <button
             type="button"
-            className="cd-quick-primary"
-            onClick={() => onNavigate("services")}
+            className="secondary cd-emergency-more"
+            onClick={() => onNavigate("emergency")}
           >
-            + {choose({ bn: "নতুন আবেদন", en: "New application" })}
+            {choose({ bn: "সকল জরুরী যোগাযোগ →", en: "All emergency contacts →" })}
           </button>
-          <a className="button secondary cd-quick-link" href="/verify">
-            {choose({ bn: "সনদ যাচাই", en: "Verify certificate" })}
-          </a>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => onNavigate("prints")}
-          >
-            {choose({ bn: "প্রিন্ট অনুরোধ", en: "Print requests" })}
-          </button>
-        </div>
+        </aside>
       </div>
+
+      {modalService && (
+        <div
+          className="cd-modal-backdrop"
+          role="presentation"
+          onClick={() => setModalService(null)}
+        >
+          <div
+            className="cd-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cd-apply-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="cd-modal-head">
+              <h3 id="cd-apply-modal-title">
+                {choose({ bn: "আবেদন করুন", en: "Apply for certificate" })}
+              </h3>
+              <button
+                type="button"
+                className="text-button"
+                aria-label={choose({ bn: "বন্ধ করুন", en: "Close" })}
+                onClick={() => setModalService(null)}
+              >
+                ✕
+              </button>
+            </div>
+            <div className="cd-modal-body">
+              <div className="cd-modal-service-box">
+                <span className={`cd-svc-icon ${categoryTintClass(modalService.category_en || "")}`} aria-hidden="true">
+                  <CategoryIcon category={modalService.category_en || ""} />
+                </span>
+                <div>
+                  <strong>{tx(recordName(modalService))}</strong>
+                  <p className="hint">
+                    {choose({
+                      bn: `সেবা #${localDigits(String(modalService.service_no), "bn")} · বর্তমান ঠিকানার আওতাধীন অফিস: ${tx(activeOfficeLabel)}`,
+                      en: `Service #${modalService.service_no} · Covered current-address office: ${tx(activeOfficeLabel)}`,
+                    })}
+                  </p>
+                </div>
+              </div>
+              <p className="hint">
+                {choose({
+                  bn: "আবেদন ফরমে আপনার প্রোফাইল থেকে তথ্য স্বয়ংক্রিয়ভাবে পূরণ হবে এবং পরবর্তী ধাপে ভাষা ও ফি সারসংক্ষেপ দেখা যাবে।",
+                  en: "Your profile information will prefill the form, followed by language selection and the fee summary step.",
+                })}
+              </p>
+            </div>
+            <div className="cd-modal-foot">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setModalService(null)}
+              >
+                {choose({ bn: "বাতিল", en: "Cancel" })}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const no = Number(modalService.service_no);
+                  setModalService(null);
+                  onStartService(no);
+                }}
+              >
+                {choose({ bn: "আবেদন শুরু করুন →", en: "Proceed to apply →" })}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

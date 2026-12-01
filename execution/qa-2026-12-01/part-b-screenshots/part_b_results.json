@@ -1,0 +1,248 @@
+{
+  "partA_screens": [
+    "A1_employeer_1440.png",
+    "A1_employeer_390.png"
+  ],
+  "partB1": {
+    "profilePatchStatus": 200,
+    "profilePatchBody": {
+      "id": "a7910f5b-5a84-4bea-a630-f5e1ade31438",
+      "email": "citizen@alpha.local.test",
+      "displayName": "Alpha Citizen",
+      "nameBn": "করিম উদ্দিন",
+      "phone": "",
+      "address": "",
+      "approvalAuthorizations": [],
+      "citizenNameBn": "করিম উদ্দিন",
+      "citizenNameEn": "Karim Uddin",
+      "dateOfBirth": "1995-01-01",
+      "permanentAddressBn": "স্থানীয় গ্রাম, স্থানীয় ইউনিয়ন",
+      "permanentAddressEn": "Local village, local union",
+      "villageBn": "সাভার মডেল গ্রাম, সড়ক ২",
+      "villageEn": "Savar Model Village, Road 2",
+      "postOffice": "Savar Bazar",
+      "postCode": "1340",
+      "birthPlaceBn": null,
+      "birthPlaceEn": null,
+      "religion": null,
+      "weightKg": null,
+      "heightCm": null,
+      "contactEmail": null,
+      "presentAddressType": "UNION",
+      "presentPostOffice": "Savar Bazar",
+      "presentPostCode": "1340",
+      "presentOwnershipType": "tenant",
+      "maritalStatus": null,
+      "occupation": null,
+      "geography": null,
+      "presentAddress": {
+        "sameAsPermanent": false,
+        "addressBn": "সাভার মডেল গ্রাম, সড়ক ২",
+        "addressEn": "Savar Model Village, Road 2",
+        "geography": {
+          "divisionCode": "div-05",
+          "districtCode": "dis-25",
+          "upazilaCode": "upa-354",
+          "unionCode": "uni-2393",
+          "wardCode": "uni-2393-w01"
+        }
+      },
+      "officeCoverage": {
+        "status": "legacy_office",
+        "office": {
+          "id": "c776e71e-8f38-42a4-a28e-4d2abeaf60bd",
+          "slug": "alpha",
+          "nameBn": "আলফা ইউনিয়ন",
+          "nameEn": "Alpha Union"
+        },
+        "homeOffice": {
+          "id": "c776e71e-8f38-42a4-a28e-4d2abeaf60bd",
+          "slug": "alpha",
+          "nameBn": "আলফা ইউনিয়ন",
+          "nameEn": "Alpha Union"
+        }
+      }
+    },
+    "services": {
+      "36": {
+        "business_village": "সাভার মডেল গ্রাম, সড়ক ২",
+        "business_village_bn": null,
+        "business_village_en": null,
+        "post_office_id": "Savar Bazar",
+        "business_post_code": "1340"
+      },
+      "41": {
+        "business_village": "সাভার মডেল গ্রাম, সড়ক ২",
+        "business_village_bn": null,
+        "business_village_en": null,
+        "post_office_id": "Savar Bazar",
+        "business_post_code": "1340"
+      },
+      "42": {
+        "business_village": null,
+        "business_village_bn": "সাভার মডেল গ্রাম, সড়ক ২",
+        "business_village_en": "Savar Model Village, Road 2",
+        "post_office_id": "Savar Bazar",
+        "business_post_code": null
+      }
+    }
+  },
+  "partB2": [
+    {
+      "id": "onboard",
+      "selector": ".owner-onboarding",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "inclusion",
+      "selector": ".owner-inclusion",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "recharges",
+      "selector": ".owner-recharges",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "office-detail",
+      "selector": ".owner-office-detail",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "office-users",
+      "selector": ".owner-office-users",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "backup",
+      "selector": ".owner-backup",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "point-prices",
+      "selector": ".owner-point-prices",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "branding",
+      "selector": ".owner-branding",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "support-contact",
+      "selector": ".owner-support-contact",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "witness-types",
+      "selector": ".owner-witness-types",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "gateway-status",
+      "selector": ".owner-gateway-status",
+      "found": true,
+      "visible": true
+    },
+    {
+      "id": "public-purge",
+      "selector": ".owner-public-data-purge",
+      "found": true,
+      "visible": true
+    }
+  ],
+  "partB3": {
+    "dashboardServicesCount": 47,
+    "helplineItemsCount": 4,
+    "sidebarChecks": [
+      {
+        "key": "account",
+        "clicked": true,
+        "heading": "আমার প্রোফাইল"
+      },
+      {
+        "key": "changePassword",
+        "clicked": true,
+        "heading": "অ্যাকাউন্ট সেটিংস"
+      },
+      {
+        "key": "bioDataPrint",
+        "clicked": true,
+        "heading": "প্রিন্ট অনুরোধ"
+      },
+      {
+        "key": "bioDataList",
+        "clicked": true,
+        "heading": "জীবন বৃত্তান্ত প্রিন্টের আবেদন"
+      },
+      {
+        "key": "holding-information",
+        "clicked": true,
+        "heading": "হোল্ডিংয়ের আবেদন"
+      },
+      {
+        "key": "notification",
+        "clicked": true,
+        "heading": "নোটিফিকেশন"
+      },
+      {
+        "key": "application",
+        "clicked": true,
+        "heading": "আবেদন"
+      },
+      {
+        "key": "add-application",
+        "clicked": true,
+        "heading": "সেবার সারসংক্ষেপ"
+      },
+      {
+        "key": "emergency",
+        "clicked": true,
+        "heading": "জরুরী যোগাযোগ"
+      },
+      {
+        "key": "dashboard",
+        "clicked": true,
+        "heading": "সেবার সারসংক্ষেপ"
+      },
+      {
+        "key": "logout",
+        "clicked": true,
+        "url": "http://127.0.0.1:5173/login"
+      }
+    ],
+    "tab1ReadonlyInputs": {
+      "phoneReadOnly": true,
+      "nidReadOnly": true
+    },
+    "educationAddStatus": 201,
+    "educationEditStatus": 200,
+    "educationDeleteStatus": 200,
+    "workAdded": 11,
+    "workPaginationNextEnabled": true,
+    "workPage2Rows": 1,
+    "workEditStatus": 200
+  },
+  "partB4": {
+    "logout": {
+      "bg": "rgb(255, 245, 245)",
+      "color": "rgb(185, 28, 28)",
+      "visible": true
+    },
+    "tabStrip": {
+      "scrollHeight": 46,
+      "clientHeight": 44,
+      "overflowY": "hidden"
+    }
+  }
+}
