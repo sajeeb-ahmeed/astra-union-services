@@ -221,6 +221,16 @@ export async function applicationPaymentState(
       ? ("REVIEW_REQUIRED" as const)
       : ("COLLECTED" as const);
   }
+  // Part B #2: Proshashonik wallet deduction recorded at submit settles the order snapshot.
+  const walletSettled = (
+    await db.query(
+      `SELECT 1 FROM point_ledger l
+       JOIN application_order_snapshots o ON o.tenant_id=l.tenant_id
+       WHERE o.application_id=$1 AND l.idempotency_key=('app_wallet:' || $1) AND (-l.delta_minor) >= o.total_minor`,
+      [applicationId],
+    )
+  ).rowCount;
+  if (walletSettled) return "COLLECTED" as const;
   const pending = (
     await db.query(
       // W-007: a superseded attempt is not a live payment — after an

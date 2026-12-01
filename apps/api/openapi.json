@@ -20243,6 +20243,1253 @@
           "422:VALIDATION_ERROR"
         ]
       }
+    },
+    "/api/v1/services/{no}/fee-preview": {
+      "get": {
+        "summary": "Fee and Proshashonik wallet preview for one service",
+        "description": "Returns configured certificate BN/EN fees, current office order policy components, and office Proshashonik wallet balance when scoped to an office user.",
+        "tags": [
+          "Billing & Orders"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "citizen",
+          "staff",
+          "admin",
+          "reviewer",
+          "approver",
+          "finance"
+        ],
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-b-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/citizens/verify": {
+      "get": {
+        "summary": "Verify and look up a citizen by mobile, NID, birth registration or reference",
+        "description": "Allows Chairman and office staff to verify a citizen record inside their tenant prior to starting an assisted application.",
+        "tags": [
+          "Citizens"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "staff",
+          "admin",
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          },
+          {
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Bounded retry or rate limit."
+          }
+        }
+      }
+    },
+    "/api/v1/wallet/points/topups": {
+      "get": {
+        "summary": "List office Proshashonik wallet recharge requests",
+        "description": "Lists points wallet recharge requests created by the current office.",
+        "tags": [
+          "Points"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "admin",
+          "finance",
+          "approver",
+          "staff"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      },
+      "post": {
+        "summary": "Submit a Proshashonik wallet recharge request",
+        "description": "Creates a pending points wallet top-up request (10 to 500,000 BDT) awaiting platform owner approval.",
+        "tags": [
+          "Points"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "admin",
+          "approver",
+          "staff"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response; persistent mutation where applicable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/owner/wallet-topups": {
+      "get": {
+        "summary": "List pending or decided office wallet top-up requests for platform owner",
+        "description": "Platform owner queue for Proshashonik wallet recharge requests.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by status."
+          },
+          {
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/owner/wallet-topups/{id}/decide": {
+      "post": {
+        "summary": "Approve or reject a Proshashonik wallet recharge request",
+        "description": "Approving credits point_ledger as RECHARGE; rejecting requires a reason.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-b-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND",
+          "409:ALREADY_DECIDED"
+        ]
+      }
+    },
+    "/api/v1/wallet/points/withdrawals": {
+      "get": {
+        "summary": "List office Proshashonik wallet withdrawal requests",
+        "description": "Lists withdrawal requests (> 3,000 BDT) submitted by the current office.",
+        "tags": [
+          "Points"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "admin",
+          "finance",
+          "approver"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      },
+      "post": {
+        "summary": "Submit a Proshashonik wallet withdrawal request (> 3,000 BDT)",
+        "description": "Holds the requested amount in point_ledger and queues it for platform owner payout approval.",
+        "tags": [
+          "Points"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "admin",
+          "approver"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response; persistent mutation where applicable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "409:WALLET_INSUFFICIENT",
+          "422:WITHDRAWAL_MIN_EXCEED_3000"
+        ]
+      }
+    },
+    "/api/v1/owner/wallet-withdrawals": {
+      "get": {
+        "summary": "List office wallet withdrawal requests for platform owner",
+        "description": "Platform owner queue for Proshashonik wallet withdrawal requests.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by status."
+          },
+          {
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/owner/wallet-withdrawals/{id}/decide": {
+      "post": {
+        "summary": "Approve or reject a Proshashonik wallet withdrawal request",
+        "description": "Approving finalizes withdrawal payout; rejecting requires a reason and refunds points into point_ledger.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-b-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND",
+          "409:ALREADY_DECIDED"
+        ]
+      }
+    },
+    "/api/v1/applications/{id}/draft-certificate.pdf": {
+      "get": {
+        "summary": "Render draft certificate preview PDF for an application",
+        "description": "Renders an unverified draft watermarked preview of the certificate layout from application data without minting a certificate.",
+        "tags": [
+          "Applications"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "citizen",
+          "staff",
+          "admin",
+          "reviewer",
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-b-routes.ts)."
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          },
+          {
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/applications/{id}/application-copy.pdf": {
+      "get": {
+        "summary": "Render printable A4 application copy PDF",
+        "description": "Generates a bilingual printable summary of application metadata, applicant identity, and form payload.",
+        "tags": [
+          "Applications"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "citizen",
+          "staff",
+          "admin",
+          "reviewer",
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-b-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/applications/{id}/challan.pdf": {
+      "get": {
+        "summary": "Render printable fee challan PDF for an application",
+        "description": "Generates a bilingual printable fee and payment challan summary for an application.",
+        "tags": [
+          "Applications"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "citizen",
+          "staff",
+          "admin",
+          "reviewer",
+          "approver",
+          "finance"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-b-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/certificates/{id}/revocation-requests": {
+      "post": {
+        "summary": "Request revocation of an issued certificate",
+        "description": "Allows citizen or office user to request certificate revocation (batil) with a reason.",
+        "tags": [
+          "Certificates"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "citizen",
+          "staff",
+          "admin",
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-b-routes.ts)."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response; persistent mutation where applicable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND",
+          "409:ALREADY_REVOKED",
+          "409:REQUEST_ALREADY_PENDING"
+        ]
+      }
+    },
+    "/api/v1/revocation-requests": {
+      "get": {
+        "summary": "List certificate revocation requests",
+        "description": "Lists revocation requests scoped to the citizen's certificates or all requests in the office.",
+        "tags": [
+          "Certificates"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "citizen",
+          "staff",
+          "admin",
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by status."
+          },
+          {
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/revocation-requests/{id}/decide": {
+      "post": {
+        "summary": "Chairman decision on a certificate revocation request",
+        "description": "Approving revokes the certificate atomically; rejecting records a rejection reason and notifies the requester.",
+        "tags": [
+          "Certificates"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-b-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND",
+          "409:ALREADY_DECIDED"
+        ]
+      }
+    },
+    "/api/v1/office/account-requests": {
+      "get": {
+        "summary": "List pending or decided employee account requests for the office",
+        "description": "Allows Chairman and office admin to review employer/staff registration requests scoped to their own office.",
+        "tags": [
+          "Admin"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "admin",
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by status."
+          },
+          {
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/office/account-requests/{id}/decision": {
+      "post": {
+        "summary": "Approve or reject an employee account request in the office",
+        "description": "Activates a pending employee account and grants tenant membership on approval, or rejects with a reason.",
+        "tags": [
+          "Admin"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "admin",
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-b-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND",
+          "409:ALREADY_DECIDED"
+        ]
+      }
+    },
+    "/api/v1/trade-licenses": {
+      "get": {
+        "summary": "List and search Trade License applications and issued licenses",
+        "description": "Returns Service 42 trade license records with business details, certificate numbers, and renewal availability.",
+        "tags": [
+          "Applications"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-b-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "citizen",
+          "staff",
+          "admin",
+          "reviewer",
+          "approver",
+          "finance"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          },
+          {
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-b-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/read-all": {
+      "post": {
+        "summary": "Mark all visible notifications as read",
+        "description": "Records notification_receipts entries for all currently visible unread notifications for the caller.",
+        "tags": [
+          "Applications"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/portal-tools.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "citizen",
+          "staff",
+          "admin",
+          "reviewer",
+          "approver",
+          "finance",
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/portal-tools.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
     }
   },
   "tags": [
@@ -20333,8 +21580,8 @@
     "All other authenticated mutations": "session + CSRF required; no additional global limiter (per-route limiters are listed on the operation)"
   },
   "x-coverage": {
-    "documentedOperations": 261,
-    "documentedPaths": 229,
+    "documentedOperations": 281,
+    "documentedPaths": 247,
     "generatedBy": "scripts/update-batch-c-openapi.mjs (Batch C / A-001)",
     "note": "Counts are spec-side only; live coverage is enforced by scripts/check-openapi-coverage.mjs against the running Express route table."
   }

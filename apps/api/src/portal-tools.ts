@@ -260,7 +260,7 @@ const printInput=z.object({kind:z.enum(["biodata","holding","witness"]),citizenI
 });
 const printSummary=(r:any)=>({...camelRow(r),status:"READY",demo:process.env.ISSUANCE_MODE === "official" ? false : true,pdfUrl:`/api/v1/print-requests/${r.id}/pdf`});
 protectedToolsRouter.get("/print-requests",wrap(async(req,res)=>{
-  const a=scoped(req,["citizen","staff","admin"]);
+  const a=scoped(req,["citizen","staff","admin","approver"]);
   // Phase 6c: optional search by citizen name, reference or mobile, and an inclusive Asia/Dhaka date range.
   const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
   const d=z.object({kind:z.enum(["biodata","holding","witness"]).optional(),page:z.coerce.number().int().min(1).max(10000).default(1),q:z.string().trim().max(100).optional(),from:day.optional(),to:day.optional()}).strict().refine(v=>!v.from||!v.to||v.from<=v.to,{message:"The start date must not be after the end date."}).parse(req.query);
@@ -273,7 +273,7 @@ protectedToolsRouter.get("/print-requests",wrap(async(req,res)=>{
   });res.json(data);
 }));
 protectedToolsRouter.post("/print-requests",wrap(async(req,res)=>{
-  const a=scoped(req,["citizen","staff","admin"]),d=printInput.parse(req.body);
+  const a=scoped(req,["citizen","staff","admin","approver"]),d=printInput.parse(req.body);
   const key=d.requestKey??randomUUID(),hash=digest(JSON.stringify({...d,requestKey:undefined}));
   const prepared=await transaction(a.tenantId,async(db)=>{
     const c=(await db.query("SELECT * FROM citizens WHERE id=$1 AND tenant_id=$2 AND ($3::uuid IS NULL OR user_id=$3)",[d.citizenId,a.tenantId,a.role==="citizen"?a.userId:null])).rows[0];
@@ -299,7 +299,7 @@ protectedToolsRouter.post("/print-requests",wrap(async(req,res)=>{
   res.status(201).json(printSummary(result));
 }));
 protectedToolsRouter.get("/print-requests/:id/pdf",wrap(async(req,res)=>{
-  const a=scoped(req,["citizen","staff","admin"]);
+  const a=scoped(req,["citizen","staff","admin","approver"]);
   const r=await transaction(a.tenantId,async(db)=>(await db.query("SELECT p.pdf FROM print_requests p JOIN citizens c ON c.id=p.citizen_id AND c.tenant_id=p.tenant_id WHERE p.id=$1 AND p.tenant_id=$2 AND ($3::uuid IS NULL OR c.user_id=$3)",[id.parse(req.params.id),a.tenantId,a.role==="citizen"?a.userId:null])).rows[0]);
   if(!r)fail(404,"NOT_FOUND","Print copy not found.");
   res.type("pdf").setHeader("Content-Disposition",'attachment; filename="digitalunion-copy.pdf"');res.send(r.pdf);
@@ -317,8 +317,22 @@ protectedToolsRouter.get("/notifications",wrap(async(req,res)=>{
   // Phase W: the feed carries application events as well as issuance. Submission events
   // (resource_id = application id) are office-facing only; rejection and issuance events
   // reach the citizen who owns the application, and the office feed sees everything.
-  const r=await transaction(a.tenantId,async(db)=>(await db.query("SELECT e.id,e.kind,e.detail,e.created_at,r.read_at,c.number certificate_number,ap.id application_id,ap.service_no FROM outbox_events e LEFT JOIN certificates c ON c.id=e.resource_id AND c.tenant_id=e.tenant_id JOIN applications ap ON ap.tenant_id=e.tenant_id AND ap.id=COALESCE(c.application_id,e.resource_id) JOIN citizens ct ON ct.id=ap.citizen_id AND ct.tenant_id=ap.tenant_id LEFT JOIN notification_receipts r ON r.event_id=e.id AND r.tenant_id=e.tenant_id AND r.user_id=$2 WHERE e.tenant_id=$1 AND (CASE WHEN e.kind IN ('APPLICATION_SUBMITTED','APPLICATION_RESUBMITTED') THEN $3::boolean=false ELSE ($3::boolean=false OR ct.user_id=$2) END) ORDER BY e.created_at DESC LIMIT 100",[a.tenantId,a.userId,a.role==="citizen"])).rows);
+  const r=await transaction(a.tenantId,async(db)=>(await db.query("SELECT e.id,e.kind,e.detail,e.created_at,r.read_at,c.number certificate_number,ap.id application_id,ap.service_no FROM outbox_events e LEFT JOIN certificates c ON c.id=e.resource_id AND c.tenant_id=e.tenant_id JOIN applications ap ON ap.tenant_id=e.tenant_id AND ap.id=COALESCE(c.application_id,e.resource_id) JOIN citizens ct ON ct.id=ap.citizen_id AND ct.tenant_id=ap.tenant_id LEFT JOIN notification_receipts r ON r.event_id=e.id AND r.tenant_id=e.tenant_id AND r.user_id=$2 WHERE e.tenant_id=$1 AND (CASE WHEN e.kind IN ('APPLICATION_SUBMITTED','APPLICATION_RESUBMITTED','REVOCATION_REQUESTED') THEN $3::boolean=false ELSE ($3::boolean=false OR ct.user_id=$2) END) ORDER BY e.created_at DESC LIMIT 100",[a.tenantId,a.userId,a.role==="citizen"])).rows);
   res.json({items:r.map(camelRow),channel:"IN_APP"});
+}));
+protectedToolsRouter.post("/notifications/read-all",wrap(async(req,res)=>{
+  const caller=identity(req);
+  if(!caller.tenantId){
+    if(caller.role!=="owner")fail(403,"ROLE_DENIED","This action is not available to this role.");
+    res.json({ok:true,marked:0});
+    return;
+  }
+  const a=scoped(req);
+  const marked=await transaction(a.tenantId,async(db)=>{
+    const resIns=await db.query("INSERT INTO notification_receipts(tenant_id,event_id,user_id) SELECT e.tenant_id,e.id,$2 FROM outbox_events e LEFT JOIN certificates c ON c.id=e.resource_id AND c.tenant_id=e.tenant_id JOIN applications ap ON ap.tenant_id=e.tenant_id AND ap.id=COALESCE(c.application_id,e.resource_id) JOIN citizens ct ON ct.id=ap.citizen_id AND ct.tenant_id=ap.tenant_id WHERE e.tenant_id=$1 AND (CASE WHEN e.kind IN ('APPLICATION_SUBMITTED','APPLICATION_RESUBMITTED','REVOCATION_REQUESTED') THEN $3::boolean=false ELSE ($3::boolean=false OR ct.user_id=$2) END) ON CONFLICT DO NOTHING",[a.tenantId,a.userId,a.role==="citizen"]);
+    return resIns.rowCount??0;
+  });
+  res.json({ok:true,marked});
 }));
 protectedToolsRouter.post("/notifications/:id/read",wrap(async(req,res)=>{
   const caller=identity(req);
@@ -330,7 +344,7 @@ protectedToolsRouter.post("/notifications/:id/read",wrap(async(req,res)=>{
   }
   const a=scoped(req),eventId=id.parse(req.params.id);
   await transaction(a.tenantId,async(db)=>{
-    const allowed=(await db.query("SELECT e.id FROM outbox_events e LEFT JOIN certificates c ON c.id=e.resource_id AND c.tenant_id=e.tenant_id JOIN applications ap ON ap.tenant_id=e.tenant_id AND ap.id=COALESCE(c.application_id,e.resource_id) JOIN citizens ct ON ct.id=ap.citizen_id AND ct.tenant_id=ap.tenant_id WHERE e.id=$1 AND e.tenant_id=$2 AND (CASE WHEN e.kind IN ('APPLICATION_SUBMITTED','APPLICATION_RESUBMITTED') THEN $3::boolean=false ELSE ($3::boolean=false OR ct.user_id=$4) END)",[eventId,a.tenantId,a.role==="citizen",a.userId])).rowCount;
+    const allowed=(await db.query("SELECT e.id FROM outbox_events e LEFT JOIN certificates c ON c.id=e.resource_id AND c.tenant_id=e.tenant_id JOIN applications ap ON ap.tenant_id=e.tenant_id AND ap.id=COALESCE(c.application_id,e.resource_id) JOIN citizens ct ON ct.id=ap.citizen_id AND ct.tenant_id=ap.tenant_id WHERE e.id=$1 AND e.tenant_id=$2 AND (CASE WHEN e.kind IN ('APPLICATION_SUBMITTED','APPLICATION_RESUBMITTED','REVOCATION_REQUESTED') THEN $3::boolean=false ELSE ($3::boolean=false OR ct.user_id=$4) END)",[eventId,a.tenantId,a.role==="citizen",a.userId])).rowCount;
     if(!allowed)fail(404,"NOT_FOUND","Notification not found.");
     await db.query("INSERT INTO notification_receipts(tenant_id,event_id,user_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",[a.tenantId,eventId,a.userId]);
   });res.json({ok:true});
@@ -338,14 +352,16 @@ protectedToolsRouter.post("/notifications/:id/read",wrap(async(req,res)=>{
 
 const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
 protectedToolsRouter.get("/reports",wrap(async(req,res)=>{
-  const a=scoped(req,["finance","admin"]);
+  const a=scoped(req,["finance","admin","approver"]);
   const d=z.object({from:date.optional(),to:date.optional(),format:z.enum(["json","csv","pdf"]).default("json")}).strict().refine(v=>!v.from||!v.to||v.from<=v.to,{message:"Invalid date interval"}).parse(req.query);
   const report=await transaction(a.tenantId,async(db)=>{
     const ledger=(await db.query("SELECT id,kind,delta,balance_after,created_at FROM credit_ledger WHERE tenant_id=$1 AND ($2::date IS NULL OR created_at>=($2::date::timestamp AT TIME ZONE 'UTC')) AND ($3::date IS NULL OR created_at<(($3::date+1)::timestamp AT TIME ZONE 'UTC')) ORDER BY created_at,id LIMIT 5001",[a.tenantId,d.from??null,d.to??null])).rows;
     if(ledger.length>5000)fail(422,"REPORT_TOO_LARGE","Choose a narrower date interval (maximum 5000 ledger rows).");
     const states=(await db.query("SELECT state,count(*)::int count FROM applications WHERE tenant_id=$1 AND ($2::date IS NULL OR created_at>=($2::date::timestamp AT TIME ZONE 'UTC')) AND ($3::date IS NULL OR created_at<(($3::date+1)::timestamp AT TIME ZONE 'UTC')) GROUP BY state ORDER BY state",[a.tenantId,d.from??null,d.to??null])).rows;
+    const byService=(await db.query("SELECT ap.service_no,s.name_bn,s.name_en,count(*)::int AS total_count,count(*) FILTER (WHERE ap.state='ISSUED')::int AS issued_count,count(*) FILTER (WHERE ap.state='REJECTED')::int AS rejected_count,count(*) FILTER (WHERE ap.state IN ('SUBMITTED','RESUBMITTED','UNDER_REVIEW','APPROVED'))::int AS pending_count FROM applications ap JOIN service_catalog s ON s.service_no=ap.service_no WHERE ap.tenant_id=$1 AND ($2::date IS NULL OR ap.created_at>=($2::date::timestamp AT TIME ZONE 'UTC')) AND ($3::date IS NULL OR ap.created_at<(($3::date+1)::timestamp AT TIME ZONE 'UTC')) GROUP BY ap.service_no,s.name_bn,s.name_en ORDER BY ap.service_no",[a.tenantId,d.from??null,d.to??null])).rows.map(camelRow);
+    const issuedCertificates=(await db.query("SELECT c.id,c.number,c.service_no,s.name_bn AS service_name_bn,s.name_en AS service_name_en,ct.full_name_bn AS citizen_name_bn,ct.full_name_en AS citizen_name_en,c.issued_at,c.status FROM certificates c JOIN applications ap ON ap.id=c.application_id AND ap.tenant_id=c.tenant_id JOIN citizens ct ON ct.id=ap.citizen_id AND ct.tenant_id=ap.tenant_id JOIN service_catalog s ON s.service_no=c.service_no WHERE c.tenant_id=$1 AND ($2::date IS NULL OR c.issued_at>=($2::date::timestamp AT TIME ZONE 'UTC')) AND ($3::date IS NULL OR c.issued_at<(($3::date+1)::timestamp AT TIME ZONE 'UTC')) ORDER BY c.issued_at DESC LIMIT 500",[a.tenantId,d.from??null,d.to??null])).rows.map(camelRow);
     const balance=(await db.query("SELECT balance FROM tenant_wallets WHERE tenant_id=$1",[a.tenantId])).rows[0]?.balance??0;
-    return {ledger:ledger.map(camelRow),states,balance,from:d.from??null,to:d.to??null,demo:process.env.ISSUANCE_MODE === "official" ? false : true,governmentFees:"NOT_CONFIGURED",currency:"BDT",timezone:"UTC"};
+    return {ledger:ledger.map(camelRow),states,byService,issuedCertificates,balance,from:d.from??null,to:d.to??null,demo:process.env.ISSUANCE_MODE === "official" ? false : true,governmentFees:"NOT_CONFIGURED",currency:"BDT",timezone:"UTC"};
   });
   if(d.format==="json"){res.json(report);return;}
   const csvrows=report.ledger.map((r:any)=>[r.id,r.kind,r.delta,r.balanceAfter,new Date(r.createdAt).toISOString()]);

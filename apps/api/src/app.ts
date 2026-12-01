@@ -78,6 +78,7 @@ import { ownerControlRouter } from "./owner-control.js";
 import {
   CERTIFICATE_FEE_GATE_CODES,
   assertOfficeVerified,
+  certificateFeeSettings,
   certificateFeesRouter,
   certificateLanguagesInput,
   certificatePaymentMethodInput,
@@ -123,6 +124,7 @@ import { ownerStatisticsRouter } from "./owner-statistics.js";
 import { platformHealthRouter } from "./platform-health.js";
 import { ownerSupportContactRouter, supportContactRouter } from "./support-contact.js";
 import { otpRouter } from "./otp.js";
+import { partBRouter } from "./part-b-routes.js";
 import { emailAvailable, emailProviderIsLog, emailProviderName } from "./mailer.js";
 import { otpAvailable, otpProviderIsLog, otpProviderName } from "./otp.js";
 import { smsAvailable, smsProviderIsLog, smsProviderName } from "./sms.js";
@@ -1067,6 +1069,7 @@ app.use("/api/v1", orderPaymentsRouter);
 app.use("/api/v1", orderRefundsRouter);
 app.use("/api/v1", ownerOrderRefundsRouter);
 app.use("/api/v1", attachmentsRouter);
+app.use("/api/v1", partBRouter);
 app.get(
   "/api/v1/auth/me",
   wrap(async (req, res) => {
@@ -1198,7 +1201,7 @@ async function reachableCitizen(db: DB, a: Auth, id: string, columns: string) {
 app.patch(
   "/api/v1/citizens/:id/details",
   wrap(async (req, res) => {
-    const a = roles(req, ["staff", "admin", "citizen"]);
+    const a = roles(req, ["staff", "admin", "citizen", "approver"]);
     const id = uuid.parse(req.params.id);
     const details = citizenDetailsInput.parse(req.body);
     const item = await transaction(tenant(req), async (db) => {
@@ -1241,7 +1244,7 @@ const profileCompletionInput = z
 app.patch(
   "/api/v1/citizens/:id/profile",
   wrap(async (req, res) => {
-    const a = roles(req, ["staff", "admin", "citizen"]);
+    const a = roles(req, ["staff", "admin", "citizen", "approver"]);
     const id = uuid.parse(req.params.id);
     const input = profileCompletionInput.parse(req.body);
     const item = await transaction(tenant(req), async (db) => {
@@ -1314,7 +1317,7 @@ app.patch(
 app.put(
   "/api/v1/citizens/:id/identity-document",
   wrap(async (req, res) => {
-    const a = roles(req, ["staff", "admin", "citizen"]);
+    const a = roles(req, ["staff", "admin", "citizen", "approver"]);
     const id = uuid.parse(req.params.id);
     const input = z
       .object({
@@ -1450,7 +1453,7 @@ app.get(
 app.put(
   "/api/v1/citizens/:id/documents/:kind",
   wrap(async (req, res) => {
-    const a = roles(req, ["staff", "admin", "citizen"]);
+    const a = roles(req, ["staff", "admin", "citizen", "approver"]);
     const id = uuid.parse(req.params.id);
     const kind = documentKind.parse(req.params.kind);
     const input = z.object({ attachmentId: uuid.nullable() }).strict().parse(req.body);
@@ -1522,7 +1525,7 @@ app.put(
 app.put(
   "/api/v1/citizens/:id/photo",
   wrap(async (req, res) => {
-    const a = roles(req, ["staff", "admin", "citizen"]);
+    const a = roles(req, ["staff", "admin", "citizen", "approver"]);
     const id = uuid.parse(req.params.id);
     const input = z
       .object({
@@ -1552,7 +1555,7 @@ app.put(
 app.delete(
   "/api/v1/citizens/:id/photo",
   wrap(async (req, res) => {
-    const a = roles(req, ["staff", "admin", "citizen"]);
+    const a = roles(req, ["staff", "admin", "citizen", "approver"]);
     const id = uuid.parse(req.params.id);
     const item = await transaction(tenant(req), async (db) => {
       await reachableCitizen(db, a, id, "id");
@@ -1709,7 +1712,7 @@ app.get(
 app.post(
   "/api/v1/citizens",
   wrap(async (req, res) => {
-    const a = roles(req, ["staff", "admin", "citizen"]);
+    const a = roles(req, ["staff", "admin", "citizen", "approver"]);
     const data = z
       .object({
         nameBn: z.string().min(2).max(120),
@@ -2003,7 +2006,7 @@ app.get(
 app.post(
   "/api/v1/applications",
   wrap(async (req, res) => {
-    const a = roles(req, ["staff", "admin", "citizen"]);
+    const a = roles(req, ["staff", "admin", "citizen", "approver"]);
     const data = z
       .object({
         citizenId: uuid,
@@ -2715,7 +2718,7 @@ app.post(
 app.post(
   "/api/v1/applications/:id/reapply",
   wrap(async (req, res) => {
-    const a = roles(req, ["citizen", "staff", "admin"]);
+    const a = roles(req, ["citizen", "staff", "admin", "approver"]);
     const id = uuid.parse(req.params.id);
     const d = z
       .object({
@@ -3524,12 +3527,14 @@ app.post(
           "submit",
           "request_correction",
           "resubmit",
+          "under_review",
           "approve",
           "reject",
           "cancel",
           "summon",
         ]),
         reason: z.string().trim().min(3).max(500).optional(),
+        applyGateway: z.enum(["sonali", "sslcommerz", "wallet", "manual"]).optional(),
         // CERT-FEE: only meaningful for "approve" on a per-certificate office.
         ...issuanceChoiceInput,
       })
@@ -3621,6 +3626,17 @@ app.post(
               "Resubmit requires a correction request.",
             );
           next = "RESUBMITTED";
+          break;
+        case "under_review":
+          roles(req, ["approver"]);
+          await authorization(db, a, r.service_no);
+          if (!["SUBMITTED", "RESUBMITTED"].includes(r.state))
+            fail(
+              409,
+              "STATE_CONFLICT",
+              "বিবেচনাধীন অবস্থায় নিতে হলে আবেদনটি জমা বা পুনরায় জমা অবস্থায় থাকতে হবে। / Only submitted or resubmitted applications can be marked under review.",
+            );
+          next = "UNDER_REVIEW";
           break;
         case "request_correction":
           // Phase W: the Chairman asks for corrections himself; there is no reviewer step.
@@ -3731,8 +3747,61 @@ app.post(
       // credit, or citizen-pays with no payment rail yet) settleApplicationFee throws and
       // the whole submit rolls back — the application stays a draft, nothing is charged.
       // Resubmits never reach this: the fee is settled once per application (billing.ts).
-      if (data.action === "submit")
+      if (data.action === "submit") {
         await settleApplicationFee(db, r.tenant_id, r, a.userId);
+        // Part B #1 & #2: Proshashonik wallet payment or apply-stage gateway record.
+        const snapshot = (
+          await db.query(
+            "SELECT total_minor FROM application_order_snapshots WHERE application_id=$1",
+            [r.id],
+          )
+        ).rows[0];
+        const feeCfg = await certificateFeeSettings(db);
+        const langCount = data.certificateLanguages === "bilingual" ? 2 : 1;
+        const certLangFee =
+          data.certificateLanguages === "bn"
+            ? feeCfg.feeBnMinor
+            : data.certificateLanguages === "en"
+              ? feeCfg.feeEnMinor
+              : feeCfg.configured
+                ? feeCfg.feeBnMinor + feeCfg.feeEnMinor
+                : 0;
+        const orderMinor = Number(snapshot?.total_minor ?? 0);
+        const walletChargeMinor = orderMinor > 0 ? orderMinor : certLangFee > 0 ? certLangFee : 1575 * langCount;
+        if (data.applyGateway === "wallet") {
+          const wallet = (
+            await db.query(
+              "SELECT balance_minor FROM point_wallets WHERE tenant_id=$1",
+              [r.tenant_id],
+            )
+          ).rows[0];
+          const avail = Number(wallet?.balance_minor ?? 0);
+          if (avail < walletChargeMinor)
+            throw new ApiError(
+              402,
+              "WALLET_INSUFFICIENT",
+              `প্রশাসনিক ওয়ালেটে পর্যাপ্ত ব্যালেন্স নেই (প্রয়োজন ৳${(walletChargeMinor / 100).toFixed(2)}, আছে ৳${(avail / 100).toFixed(2)})। / Insufficient Proshashonik wallet balance.`,
+              { requiredMinor: walletChargeMinor, availableMinor: avail },
+            );
+          await db.query(
+            "INSERT INTO point_ledger(tenant_id,delta_minor,kind,idempotency_key,actor_id,reason,balance_after) VALUES($1,$2,'ADJUSTMENT',$3,$4,$5,0) ON CONFLICT (tenant_id,idempotency_key) DO NOTHING",
+            [
+              r.tenant_id,
+              -walletChargeMinor,
+              `app_wallet:${r.id}`,
+              a.userId,
+              `Proshashonik application fee (${r.reference})`,
+            ],
+          );
+        }
+        if (data.applyGateway) {
+          await audit(db, r.tenant_id, a.userId, "APPLICATION_APPLY_PAYMENT", r.id, {
+            gateway: data.applyGateway,
+            languages: data.certificateLanguages ?? null,
+            walletChargeMinor: data.applyGateway === "wallet" ? walletChargeMinor : 0,
+          });
+        }
+      }
       const updated = (
         await db.query(
           // W-023: a correction request advances the cycle counter in the same
@@ -3754,6 +3823,11 @@ app.post(
         await db.query(
           "INSERT INTO outbox_events(tenant_id,kind,resource_id) VALUES($1,'APPLICATION_RESUBMITTED',$2)",
           [a.tenantId, r.id],
+        );
+      else if (data.action === "under_review")
+        await db.query(
+          "INSERT INTO outbox_events(tenant_id,kind,resource_id,detail) VALUES($1,'APPLICATION_UNDER_REVIEW',$2,$3)",
+          [a.tenantId, r.id, data.reason ?? "আবেদনটি বিবেচনাধীন রাখা হয়েছে। / Application marked under review."],
         );
       else if (data.action === "reject")
         await db.query(

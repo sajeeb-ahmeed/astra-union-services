@@ -347,6 +347,7 @@ export function ServiceFlow({
   // same prefetched options the delivery step uses.
   const [orderPolicyConfigured, setOrderPolicyConfigured] = useState<boolean | null>(null);
   const [orderProbeFailed, setOrderProbeFailed] = useState(false);
+  const [paymentGateway, setPaymentGateway] = useState<"sonali" | "sslcommerz" | "manual" | "wallet" | "">("manual");
   // W-006: the fee outcome of this submit, fetched when the review step is
   // reached so the citizen / responsible office sees it BEFORE committing.
   // The preview is advisory (balances move); the submit stays authoritative.
@@ -645,7 +646,12 @@ export function ServiceFlow({
         return;
       }
       try {
-        await api(`/applications/${id}/transition`, "POST", { action: "submit" });
+        const langChoice = effectiveDeliveryLanguage(payload) || undefined;
+        await api(`/applications/${id}/transition`, "POST", {
+          action: "submit",
+          ...(paymentGateway ? { applyGateway: paymentGateway } : {}),
+          ...(langChoice ? { certificateLanguages: langChoice } : {}),
+        });
         setResult({ id, reference, state: "SUBMITTED" });
         // FULL-UIUX-01 (B20): mark the just-submitted reference so the
         // applications list can surface it at the top with a "new" badge.
@@ -942,6 +948,7 @@ export function ServiceFlow({
                 })
               }
               onChange={setOrder}
+              onGatewayChange={setPaymentGateway}
             />
             <div className="ax-flow-actions">
               <button type="button" className="secondary" onClick={() => go(1)}>

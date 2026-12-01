@@ -133,6 +133,12 @@ const CitizenEmergencyPage = lazyWithRetry(() => import("./CitizenSidebarPages.j
 const CitizenPermanentAddressChangePage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenPermanentAddressChangePage);
 const CitizenBiodataListPage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenBiodataListPage);
 const CitizenHoldingInformationPage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenHoldingInformationPage);
+const CitizenVerifyCard = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.CitizenVerifyCard);
+const ProshashonikWalletPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.ProshashonikWalletPage);
+const OwnerWalletQueues = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.OwnerWalletQueues);
+const TradeLicensesPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.TradeLicensesPage);
+const OfficeUserApprovalsPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.OfficeUserApprovalsPage);
+const CertificatesDownloadsAndRevocation = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.CertificatesDownloadsAndRevocation);
 // W-009: one idempotency key per intended wallet adjustment, keyed by
 // tenant. The adjust form lives inside a tenants.map, so it cannot hold
 // per-form state; the key is minted on first submit, reused on retry (a
@@ -159,6 +165,10 @@ const labels: Record<string, string> = {
   owner: "Platform management",
   admin: "Office administration",
   "fee-policies": "Application fee policies",
+  wallet: "Proshashonik wallet",
+  certificates: "Certificates & downloads",
+  "trade-licenses": "Trade license info",
+  "user-approvals": "User approvals",
   security: "Account settings",
   profile: "My profile",
   prints: "Print requests",
@@ -182,6 +192,10 @@ const localized: Record<string, string> = {
   owner: "প্ল্যাটফর্ম ব্যবস্থাপনা",
   admin: "অফিস ব্যবস্থাপনা",
   "fee-policies": "আবেদন ফি নীতি",
+  wallet: "প্রশাসনিক ওয়ালেট",
+  certificates: "সনদ ডাউনলোড ও বাতিল",
+  "trade-licenses": "ট্রেড লাইসেন্স তথ্য প্রদান",
+  "user-approvals": "ইউজার অনুমোদন",
   security: "অ্যাকাউন্ট সেটিংস",
   profile: "আমার প্রোফাইল",
   prints: "প্রিন্ট অনুরোধ",
@@ -210,7 +224,7 @@ const NAV_GROUPS: { title: { bn: string; en: string }; pages: string[] }[] = [
   },
   {
     title: { bn: "অফিস", en: "Office" },
-    pages: ["citizens", "prints", "payments", "billing", "reports", "admin", "fee-policies"],
+    pages: ["citizens", "prints", "payments", "billing", "wallet", "trade-licenses", "certificates", "user-approvals", "reports", "admin", "fee-policies"],
   },
   {
     title: { bn: "অ্যাকাউন্ট", en: "Account" },
@@ -221,6 +235,7 @@ const actionText: Record<string, string> = {
   submit: "Submit application",
   request_correction: "Request correction",
   resubmit: "Resubmit application",
+  under_review: "Mark under review",
   approve: "Approve and issue certificate",
   reject: "Reject application",
   cancel: "Cancel application",
@@ -235,6 +250,10 @@ const actionDone: Record<string, { bn: string; en: string }> = {
     en: "Correction requested.",
   },
   resubmit: { bn: "আবেদন আবার জমা দেওয়া হয়েছে।", en: "Application resubmitted." },
+  under_review: {
+    bn: "আবেদনটি বিবেচনাধীন রাখা হয়েছে।",
+    en: "Application marked under review.",
+  },
   approve: {
     bn: "অনুমোদন সম্পন্ন — সনদ ইস্যু হয়েছে।",
     en: "Approved — the certificate has been issued.",
@@ -707,6 +726,7 @@ export function WorkspaceApp({
     [wallet, setWallet] = useState<any>(null),
     [billing, setBilling] = useState<any>(null),
     [gatewayAvailability, setGatewayAvailability] = useState<any>(null),
+    [applyGateway, setApplyGateway] = useState<string>("manual"),
     // Phase 3E (§3.7): the office's coupon code for its next order, if any.
     [orderCoupon, setOrderCoupon] = useState(""),
     [tenants, setTenants] = useState<any[]>([]),
@@ -1111,7 +1131,7 @@ export function WorkspaceApp({
     staff = ["staff", "admin"].includes(role),
     approver = role === "approver",
     finance = ["finance", "admin"].includes(role);
-  const canApply = staff || role === "citizen";
+  const canApply = staff || approver || role === "citizen";
   /** FULL-UIUX-01 (UX M14): the signed-in citizen's own record — the
       citizens list is self-scoped for the citizen role, so their record is
       the one whose user matches the session (fallback: the only record). */
@@ -1300,9 +1320,13 @@ export function WorkspaceApp({
           (p !== "fee-policies" || role === "admin") &&
           (p !== "pending" ||
             ["staff", "admin", "reviewer", "approver"].includes(role)) &&
-          (p !== "reports" || finance) &&
-          (p !== "prints" || staff || role === "citizen") &&
+          (p !== "reports" || finance || approver) &&
+          (p !== "prints" || staff || approver || role === "citizen") &&
           (p !== "billing" || finance) &&
+          (p !== "wallet" || ["staff", "admin", "approver", "finance"].includes(role)) &&
+          (p !== "trade-licenses" || ["staff", "admin", "reviewer", "approver", "finance"].includes(role)) &&
+          (p !== "certificates" || ["staff", "admin", "reviewer", "approver"].includes(role)) &&
+          (p !== "user-approvals" || ["admin", "approver"].includes(role)) &&
           (p !== "payments" || ["staff", "admin", "finance"].includes(role)) &&
           (role !== "finance" ||
             [
@@ -1694,13 +1718,14 @@ export function WorkspaceApp({
         }),
       );
     });
-  async function runTransition(action: string, reasonOverride?: string) {
+  async function runTransition(action: string, reasonOverride?: string, gatewayOverride?: string) {
     setActionError("");
     const finalReason = (reasonOverride ?? reason).trim();
     try {
       await api(`/applications/${application.id}/transition`, "POST", {
         action,
         ...(finalReason ? { reason: finalReason } : {}),
+        ...(action === "submit" && gatewayOverride ? { applyGateway: gatewayOverride } : {}),
       });
     } catch (e) {
       // F2 (FULL-LIVE-QA-R5 finding, 21 Nov): a rejected transition —
@@ -2342,7 +2367,7 @@ export function WorkspaceApp({
                       aria-current={page === p ? "page" : undefined}
                       onClick={() => nav(p)}
                     >
-                      <NavIcon name={p} />
+                      <NavIcon name={p === "wallet" ? "billing" : p === "trade-licenses" ? "services" : p === "certificates" ? "applications" : p === "user-approvals" ? "citizens" : p} />
                       <span>{choose({ bn: localized[p], en: labels[p] })}</span>
                       {p === "pending" && pendingBadge ? (
                         <span className="ws-nav-badge">
@@ -2883,7 +2908,7 @@ export function WorkspaceApp({
                       })}
                     </h2>
                   </div>
-                  {staff && canApply && (
+                  {(staff || approver) && canApply && (
                     <button
                       type="button"
                       className="secondary"
@@ -2991,6 +3016,16 @@ export function WorkspaceApp({
         {tx(
           page === "citizens" && (
             <>
+              {(staff || approver) && (
+                <AsyncPanel>
+                  <CitizenVerifyCard
+                    onSelectForApply={(c) => {
+                      setFlowCitizen(c);
+                      nav("services");
+                    }}
+                  />
+                </AsyncPanel>
+              )}
               {returnToIntake && (
                 <section className="panel">
                   <p>
@@ -3205,7 +3240,7 @@ export function WorkspaceApp({
                 ) : null;
               })()}
               {tx(
-                staff && (
+                (staff || approver) && (
                   <section className="panel">
                     <h2>{t("Register citizen")}</h2>
                     <form
@@ -3401,15 +3436,24 @@ export function WorkspaceApp({
             <section className="panel">
               <div className="section-heading">
                 <h2>{t("আবেদনসমূহ")}</h2>
-                {tx(
-                  (staff || role === "citizen") && (
-                    <button
-                      onClick={() => nav("services")}
-                    >
-                      {t("+ New application ")}
-                    </button>
-                  ),
-                )}
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => nav("certificates")}
+                  >
+                    {choose({ bn: "ডাউনলোডযোগ্য সনদসমূহ", en: "Downloadable certificates" })}
+                  </button>
+                  {tx(
+                    (staff || approver || role === "citizen") && (
+                      <button
+                        onClick={() => nav("services")}
+                      >
+                        {t("+ New application ")}
+                      </button>
+                    ),
+                  )}
+                </div>
               </div>
               {/* FULL-UIUX-01 (B20/P1-9): ONE toolbar row — search, status
                   and service together; everything else lives behind the
@@ -4143,7 +4187,7 @@ export function WorkspaceApp({
                 >
                   {(detailSchema) => {
                     const canEditPayload =
-                      (staff || role === "citizen") &&
+                      (staff || approver || role === "citizen") &&
                       ["DRAFT", "CORRECTION_REQUIRED"].includes(application.state);
                     // FULL-UIUX-01 (B18/P1-7): a non-editable payload renders
                     // as the shared read-only summary — never a greyed-out
@@ -4274,7 +4318,7 @@ export function WorkspaceApp({
                       ),
                   )}
                   {tx(
-                    (staff || role === "citizen") &&
+                    (staff || approver || role === "citizen") &&
                       application.state === "REJECTED" && (
                         <button
                           disabled={busy}
@@ -4300,12 +4344,31 @@ export function WorkspaceApp({
                   {tx(
                     (staff || approver || role === "citizen") &&
                       application.state === "DRAFT" && (
-                        <button
-                          disabled={busy}
-                          onClick={() => run(() => transition("submit"))}
-                        >
-                          {choose({ bn: "আবেদন জমা দিন", en: "Submit application" })}
-                        </button>
+                        <>
+                          <div className="field" style={{ minWidth: "220px" }}>
+                            <label htmlFor="detail-apply-gateway">
+                              {choose({ bn: "ফি পরিশোধ মাধ্যম", en: "Payment method" })}
+                            </label>
+                            <select
+                              id="detail-apply-gateway"
+                              value={applyGateway}
+                              onChange={(e) => setApplyGateway(e.target.value)}
+                            >
+                              <option value="manual">{choose({ bn: "ম্যানুয়াল / অফলাইন", en: "Manual / offline" })}</option>
+                              <option value="sonali">{choose({ bn: "সোনালী ব্যাংক", en: "Sonali Bank" })}</option>
+                              <option value="sslcommerz">SSLCommerz</option>
+                              {(staff || approver) && (
+                                <option value="wallet">{choose({ bn: "প্রশাসনিক ওয়ালেট", en: "Proshashonik wallet" })}</option>
+                              )}
+                            </select>
+                          </div>
+                          <button
+                            disabled={busy}
+                            onClick={() => run(() => runTransition("submit", undefined, applyGateway))}
+                          >
+                            {choose({ bn: "আবেদন জমা দিন", en: "Submit application" })}
+                          </button>
+                        </>
                       ),
                   )}
                   {tx(
@@ -4319,6 +4382,32 @@ export function WorkspaceApp({
                         </button>
                       ),
                   )}
+                </div>
+                <div className="actions" data-testid="application-printable-docs" style={{ marginBottom: "0.75rem" }}>
+                  <a
+                    className="button secondary"
+                    href={`/api/v1/applications/${application.id}/draft-certificate.pdf`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {choose({ bn: "খসড়া সনদ দেখুন", en: "Draft certificate PDF" })}
+                  </a>
+                  <a
+                    className="button secondary"
+                    href={`/api/v1/applications/${application.id}/application-copy.pdf`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {choose({ bn: "আবেদন কপি প্রিন্ট", en: "Application copy PDF" })}
+                  </a>
+                  <a
+                    className="button secondary"
+                    href={`/api/v1/applications/${application.id}/challan.pdf`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {choose({ bn: "চালান প্রিন্ট", en: "Payment challan PDF" })}
+                  </a>
                 </div>
                 {tx(
                   certificatePanel(
@@ -4674,6 +4763,19 @@ export function WorkspaceApp({
                             and every click 403'd. */}
                         {detail.canApprove !== false && (
                           <>
+                            {["SUBMITTED", "RESUBMITTED"].includes(application.state) && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                className="secondary"
+                                onClick={() => run(() => transition("under_review"))}
+                              >
+                                {choose({
+                                  bn: "বিবেচনাধীন রাখুন",
+                                  en: "Mark under review",
+                                })}
+                              </button>
+                            )}
                             {/* R19/B7: after 3 correction cycles the API
                                 refuses another correction (409); offer
                                 approve/reject only, with the reason. */}
@@ -4820,6 +4922,35 @@ export function WorkspaceApp({
         {tx(
           page === "pending" && (
             <>
+              <section className="panel" data-testid="chairman-five-lists">
+                <h2>{choose({ bn: "আবেদনের ৫টি তালিকা", en: "Chairman 5-list quick view" })}</h2>
+                <div className="actions">
+                  {[
+                    ["SUBMITTED", { bn: "সাম্প্রতিক", en: "Recent" }],
+                    ["ISSUED", { bn: "অনুমোদিত / ইস্যু", en: "Approved & issued" }],
+                    ["UNDER_REVIEW", { bn: "বিবেচনাধীন", en: "Under review" }],
+                    ["REJECTED", { bn: "অননুমোদিত", en: "Rejected" }],
+                    ["RESUBMITTED", { bn: "পুনরায় জমা", en: "Resubmitted" }],
+                  ].map(([st, lbl]) => {
+                    const stKey = st as string;
+                    const count = pendingCounts?.counts?.[stKey];
+                    return (
+                      <button
+                        key={stKey}
+                        type="button"
+                        className="secondary"
+                        onClick={() => openTask("applications", stKey)}
+                      >
+                        {choose(lbl as any)}
+                        {typeof count === "number" ? ` (${localDigits(String(count), language)})` : ""}
+                      </button>
+                    );
+                  })}
+                  <button type="button" className="secondary" onClick={() => nav("certificates")}>
+                    {choose({ bn: "বাতিল অনুরোধ ও সনদ", en: "Revocations & certificates" })}
+                  </button>
+                </div>
+              </section>
               {/* W-015: the queue-level overdue flag — how many office-waiting
                   applications are past their charter due date. */}
               {pendingCounts && pendingCounts.overdue > 0 && (
@@ -5278,6 +5409,29 @@ export function WorkspaceApp({
           {page === "fee-policies" && role === "admin" && (
             <OrderPolicySettings services={catalog} />
           )}
+          {page === "wallet" && ["staff", "admin", "approver", "finance"].includes(role) && (
+            <AsyncPanel>
+              <ProshashonikWalletPage role={role} />
+            </AsyncPanel>
+          )}
+          {page === "trade-licenses" && (
+            <AsyncPanel>
+              <TradeLicensesPage onOpenApplication={(id) => void run(() => openApplication(id))} />
+            </AsyncPanel>
+          )}
+          {page === "user-approvals" && ["admin", "approver"].includes(role) && (
+            <AsyncPanel>
+              <OfficeUserApprovalsPage />
+            </AsyncPanel>
+          )}
+          {page === "certificates" && (
+            <AsyncPanel>
+              <CertificatesDownloadsAndRevocation
+                role={role}
+                onOpenApplication={(id) => void run(() => openApplication(id))}
+              />
+            </AsyncPanel>
+          )}
           {tx(page === "security" && <AccountSecurity role={role} />)}
           {/* FULL-UIUX-01: the staff guide opens as a themed in-workspace
               page (the accordion), not a trip out to the public shell. */}
@@ -5488,16 +5642,17 @@ export function WorkspaceApp({
                             const box = current.getBoundingClientRect();
                             if (
                               Math.abs(box.top - lastTop) > 2 ||
+                              box.top < 0 ||
                               box.top > window.innerHeight - 40 ||
                               box.bottom < 0
                             ) {
                               align(current, false);
                               lastTop = current.getBoundingClientRect().top;
                             }
-                            if (++checks < 10) window.setTimeout(settle, 80);
+                            if (++checks < 30) window.setTimeout(settle, 100);
                           };
-                          window.setTimeout(settle, 80);
-                        } else if (++tries < 40) window.setTimeout(bring, 50);
+                          window.setTimeout(settle, 100);
+                        } else if (++tries < 100) window.setTimeout(bring, 50);
                       };
                       window.setTimeout(bring, 0);
                     };
@@ -5916,6 +6071,7 @@ export function WorkspaceApp({
                   <h2>{choose({ bn: "সনদ ফি ও অফিস যাচাই", en: "Certificate fees & office verification" })}</h2>
                   <React.Suspense fallback={null}>
                     <OwnerCertificateFees />
+                    <OwnerWalletQueues />
                   </React.Suspense>
                 </section>
                 )}
@@ -6433,7 +6589,7 @@ export function WorkspaceApp({
                     nav(p);
                   }}
                 >
-                  <NavIcon name={p} />
+                  <NavIcon name={p === "wallet" ? "billing" : p === "trade-licenses" ? "services" : p === "certificates" ? "applications" : p === "user-approvals" ? "citizens" : p} />
                   <span>{choose({ bn: localized[p], en: labels[p] })}</span>
                 </button>
               ))}

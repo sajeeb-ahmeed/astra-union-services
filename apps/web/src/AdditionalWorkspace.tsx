@@ -746,6 +746,23 @@ export function AdditionalWorkspace({
                 "Application and certificate updates for your permitted records.",
               )}
             </p>
+            {notifications.some((n) => !n.readAt) && (
+              <div className="actions" style={{ marginBottom: "0.75rem" }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await api("/notifications/read-all", "POST", {});
+                      setNotifications(items(await api("/notifications")));
+                    })
+                  }
+                >
+                  {choose({ bn: "সব পঠিত হিসেবে চিহ্নিত করুন", en: "Mark all as read" })}
+                </button>
+              </div>
+            )}
             {tx(
               notifications.length === 0 ? (
                 <EmptyState title={choose({ bn: "এখনো কোনো আপডেট নেই।", en: "No updates yet." })} hint={choose({ bn: "আবেদন বা সনদের নতুন খবর এলে এখানে দেখা যাবে।", en: "Application and certificate updates will appear here." })} />
@@ -768,9 +785,12 @@ export function AdditionalWorkspace({
                   const knownOutcomes: Record<string, { bn: string; en: string }> = {
                     APPLICATION_SUBMITTED: { bn: "নতুন আবেদন জমা পড়েছে", en: "New application submitted" },
                     APPLICATION_RESUBMITTED: { bn: "আবেদন পুনরায় জমা পড়েছে", en: "Application resubmitted" },
+                    APPLICATION_UNDER_REVIEW: { bn: "আবেদন বিবেচনাধীন রাখা হয়েছে", en: "Application marked under review" },
                     APPLICATION_REJECTED: { bn: "আবেদন প্রত্যাখ্যান করা হয়েছে", en: "Application rejected" },
                     APPLICATION_CORRECTION_REQUIRED: { bn: "আবেদনে সংশোধন প্রয়োজন", en: "Correction requested" },
                     CERTIFICATE_REVOKED: { bn: "সনদ প্রত্যাহার করা হয়েছে", en: "Certificate revoked" },
+                    REVOCATION_REQUESTED: { bn: "সনদ বাতিলের অনুরোধ জমা হয়েছে", en: "Certificate revocation requested" },
+                    REVOCATION_REJECTED: { bn: "সনদ বাতিলের অনুরোধ নামঞ্জুর হয়েছে", en: "Revocation request rejected" },
                     CERTIFICATE_ISSUED: { bn: "সনদ ইস্যু হয়েছে", en: "Certificate issued" },
                     TENANT_CREATED: { bn: "নতুন অফিস তৈরি হয়েছে", en: "Office created" },
                     TENANT_SELF_REGISTERED: { bn: "নতুন ইউনিয়ন নিবন্ধন অনুরোধ", en: "New union registration request" },
@@ -857,7 +877,8 @@ export function AdditionalWorkspace({
                         <button
                           className="secondary"
                           disabled={busy}
-                          onClick={() =>
+                          onClick={(e) => {
+                            e.stopPropagation();
                             void run(async () => {
                               await api(
                                 `/notifications/${n.id}/read`,
@@ -867,8 +888,8 @@ export function AdditionalWorkspace({
                               setNotifications(
                                 items(await api("/notifications")),
                               );
-                            })
-                          }
+                            });
+                          }}
                         >
                           {t("Mark read")}
                         </button>
@@ -1009,6 +1030,66 @@ export function AdditionalWorkspace({
                       </tbody>
                     </table>
                   </div>
+                  {Array.isArray(report.byService) && report.byService.length > 0 && (
+                    <>
+                      <h3>{choose({ bn: "সনদ ভিত্তিক প্রতিবেদন", en: "Service-wise application & issuance report" })}</h3>
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>{choose({ bn: "সেবা / সনদ", en: "Service" })}</th>
+                              <th>{choose({ bn: "মোট", en: "Total" })}</th>
+                              <th>{choose({ bn: "অপেক্ষমাণ", en: "Pending" })}</th>
+                              <th>{choose({ bn: "ইস্যুকৃত", en: "Issued" })}</th>
+                              <th>{choose({ bn: "প্রত্যাখ্যাত", en: "Rejected" })}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {tx(
+                              report.byService.map((s: any) => (
+                                <tr key={s.serviceNo}>
+                                  <td>#{tx(s.serviceNo)} {choose({ bn: s.nameBn, en: s.nameEn })}</td>
+                                  <td>{tx(s.totalCount)}</td>
+                                  <td>{tx(s.pendingCount)}</td>
+                                  <td>{tx(s.issuedCount)}</td>
+                                  <td>{tx(s.rejectedCount)}</td>
+                                </tr>
+                              )),
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                  {Array.isArray(report.issuedCertificates) && report.issuedCertificates.length > 0 && (
+                    <>
+                      <h3>{choose({ bn: "সনদ প্রদান প্রতিবেদন", en: "Issued certificates log" })}</h3>
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>{choose({ bn: "সনদ নম্বর", en: "Certificate #" })}</th>
+                              <th>{choose({ bn: "সেবা", en: "Service" })}</th>
+                              <th>{choose({ bn: "নাগরিক", en: "Citizen" })}</th>
+                              <th>{choose({ bn: "ইস্যুর তারিখ", en: "Issued at" })}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {tx(
+                              report.issuedCertificates.map((c: any) => (
+                                <tr key={c.id}>
+                                  <td><code>{tx(c.number)}</code></td>
+                                  <td>{choose({ bn: c.serviceNameBn, en: c.serviceNameEn })}</td>
+                                  <td>{choose({ bn: c.citizenNameBn, en: c.citizenNameEn })}</td>
+                                  <td>{formatDateTime(c.issuedAt, uiLanguage)}</td>
+                                </tr>
+                              )),
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
                 </>
               ),
             )}
