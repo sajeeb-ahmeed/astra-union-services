@@ -7,6 +7,7 @@ import { digest, hashPassword, isCommonPassword } from "./security.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
 import { mintReference } from "./references.js";
 import type { Auth } from "./app.js";
+import { currentPolicy, policyInput, policyRow, publishServiceOrderPolicy } from "./orders.js";
 
 /**
  * R19 (Md decisions 29 Nov 2026):
@@ -539,5 +540,46 @@ ownerControlRouter.get(
       ).rows.map(camelRow);
     });
     res.json({ items });
+  }),
+);
+
+const serviceNumber = z.coerce.number().int().min(1).max(47);
+ownerControlRouter.get(
+  "/owner/tenants/:id/services/:no/order-options",
+  wrap(async (req, res) => {
+    owner(req);
+    const tenantId = uuid.parse(req.params.id);
+    const serviceNo = serviceNumber.parse(req.params.no);
+    const result = await transaction(tenantId, async (db) => {
+      const tenant = (await db.query("SELECT id FROM tenants WHERE id=$1", [tenantId])).rows[0];
+      if (!tenant) fail(404, "NOT_FOUND", "Office not found.");
+      const policy = await currentPolicy(db, tenantId, serviceNo);
+      return {
+        configured: Boolean(policy),
+        policy: policy ? policyRow(policy) : null,
+      };
+    });
+    res.json(result);
+  }),
+);
+
+ownerControlRouter.post(
+  "/owner/tenants/:id/services/:no/order-policies",
+  wrap(async (req, res) => {
+    const actorId = owner(req).userId;
+    const tenantId = uuid.parse(req.params.id);
+    const serviceNo = serviceNumber.parse(req.params.no);
+    const input = policyInput.parse(req.body);
+    const result = await transaction(tenantId, async (db) => {
+      const tenant = (await db.query("SELECT id FROM tenants WHERE id=$1", [tenantId])).rows[0];
+      if (!tenant) fail(404, "NOT_FOUND", "Office not found.");
+      return publishServiceOrderPolicy(db, {
+        tenantId,
+        serviceNo,
+        actorId,
+        input,
+      });
+    });
+    res.status(201).json(result);
   }),
 );

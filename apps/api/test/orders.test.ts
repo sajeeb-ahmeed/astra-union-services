@@ -397,7 +397,7 @@ test("ORDER-03: server quotes exact paisa components without writing application
       ],
     });
   }
-  for (const role of ["finance", "reviewer", "approver", "owner"])
+  for (const role of ["finance", "reviewer", "owner"])
     assert.equal(
       (await request("POST", "/services/45/order-quote", { preferences }, role))
         .status,

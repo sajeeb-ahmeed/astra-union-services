@@ -306,6 +306,13 @@ protectedToolsRouter.get("/print-requests/:id/pdf",wrap(async(req,res)=>{
 }));
 
 protectedToolsRouter.get("/notifications",wrap(async(req,res)=>{
+  const caller=identity(req);
+  if(!caller.tenantId){
+    if(caller.role!=="owner")fail(403,"ROLE_DENIED","This action is not available to this role.");
+    const rows=(await pool.query("SELECT id,action AS kind,metadata AS detail,created_at,NULL::timestamptz AS read_at,NULL::text AS certificate_number,NULL::uuid AS application_id,NULL::integer AS service_no FROM platform_security_events ORDER BY created_at DESC LIMIT 50")).rows;
+    res.json({items:rows.map(camelRow),channel:"IN_APP"});
+    return;
+  }
   const a=scoped(req);
   // Phase W: the feed carries application events as well as issuance. Submission events
   // (resource_id = application id) are office-facing only; rejection and issuance events
@@ -314,6 +321,13 @@ protectedToolsRouter.get("/notifications",wrap(async(req,res)=>{
   res.json({items:r.map(camelRow),channel:"IN_APP"});
 }));
 protectedToolsRouter.post("/notifications/:id/read",wrap(async(req,res)=>{
+  const caller=identity(req);
+  if(!caller.tenantId){
+    if(caller.role!=="owner")fail(403,"ROLE_DENIED","This action is not available to this role.");
+    id.parse(req.params.id);
+    res.json({ok:true});
+    return;
+  }
   const a=scoped(req),eventId=id.parse(req.params.id);
   await transaction(a.tenantId,async(db)=>{
     const allowed=(await db.query("SELECT e.id FROM outbox_events e LEFT JOIN certificates c ON c.id=e.resource_id AND c.tenant_id=e.tenant_id JOIN applications ap ON ap.tenant_id=e.tenant_id AND ap.id=COALESCE(c.application_id,e.resource_id) JOIN citizens ct ON ct.id=ap.citizen_id AND ct.tenant_id=ap.tenant_id WHERE e.id=$1 AND e.tenant_id=$2 AND (CASE WHEN e.kind IN ('APPLICATION_SUBMITTED','APPLICATION_RESUBMITTED') THEN $3::boolean=false ELSE ($3::boolean=false OR ct.user_id=$4) END)",[eventId,a.tenantId,a.role==="citizen",a.userId])).rowCount;

@@ -765,19 +765,33 @@ export function AdditionalWorkspace({
                   const svcName = svc
                     ? choose({ bn: svc.name_bn, en: svc.name_en })
                     : "";
-                  const outcome =
-                    n.kind === "APPLICATION_SUBMITTED"
-                      ? choose({ bn: "নতুন আবেদন জমা পড়েছে", en: "New application submitted" })
-                      : n.kind === "APPLICATION_RESUBMITTED"
-                        ? choose({ bn: "আবেদন পুনরায় জমা পড়েছে", en: "Application resubmitted" })
-                        : n.kind === "APPLICATION_REJECTED"
-                          ? choose({ bn: "আবেদন প্রত্যাখ্যান করা হয়েছে", en: "Application rejected" })
-                          : /* QA-08: the two new citizen notifications. */
-                            n.kind === "APPLICATION_CORRECTION_REQUIRED"
-                            ? choose({ bn: "আবেদনে সংশোধন প্রয়োজন", en: "Correction requested" })
-                            : n.kind === "CERTIFICATE_REVOKED"
-                              ? choose({ bn: "সনদ প্রত্যাহার করা হয়েছে", en: "Certificate revoked" })
-                              : choose({ bn: "সনদ ইস্যু হয়েছে", en: "Certificate issued" });
+                  const knownOutcomes: Record<string, { bn: string; en: string }> = {
+                    APPLICATION_SUBMITTED: { bn: "নতুন আবেদন জমা পড়েছে", en: "New application submitted" },
+                    APPLICATION_RESUBMITTED: { bn: "আবেদন পুনরায় জমা পড়েছে", en: "Application resubmitted" },
+                    APPLICATION_REJECTED: { bn: "আবেদন প্রত্যাখ্যান করা হয়েছে", en: "Application rejected" },
+                    APPLICATION_CORRECTION_REQUIRED: { bn: "আবেদনে সংশোধন প্রয়োজন", en: "Correction requested" },
+                    CERTIFICATE_REVOKED: { bn: "সনদ প্রত্যাহার করা হয়েছে", en: "Certificate revoked" },
+                    CERTIFICATE_ISSUED: { bn: "সনদ ইস্যু হয়েছে", en: "Certificate issued" },
+                    TENANT_CREATED: { bn: "নতুন অফিস তৈরি হয়েছে", en: "Office created" },
+                    TENANT_SELF_REGISTERED: { bn: "নতুন ইউনিয়ন নিবন্ধন অনুরোধ", en: "New union registration request" },
+                    TENANT_VERIFIED: { bn: "অফিস যাচাই সম্পন্ন হয়েছে", en: "Office verified" },
+                    TENANT_VERIFICATION_REFUSED: { bn: "অফিস যাচাই প্রত্যাখ্যাত হয়েছে", en: "Office verification refused" },
+                    TENANT_BILLING_MODE_CHANGED: { bn: "অফিস বিলিং মোড পরিবর্তিত হয়েছে", en: "Office billing mode updated" },
+                    CERTIFICATE_FEES_CHANGED: { bn: "সনদ ফি হালনাগাদ হয়েছে", en: "Certificate fees updated" },
+                    TENANT_STATUS_UPDATED: { bn: "অফিসের অবস্থা হালনাগাদ হয়েছে", en: "Office status updated" },
+                  };
+                  const outcome = knownOutcomes[n.kind]
+                    ? choose(knownOutcomes[n.kind])
+                    : String(n.kind || "EVENT").replace(/_/g, " ");
+                  const detailText =
+                    typeof n.detail === "string"
+                      ? n.detail
+                      : n.detail && typeof n.detail === "object"
+                        ? Object.entries(n.detail)
+                            .slice(0, 4)
+                            .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+                            .join(" · ")
+                        : "";
                   const officeName = session.tenant
                     ? uiLanguage === "bn"
                       ? (session.tenant.nameBn ?? session.tenant.name_bn ?? "")
@@ -824,10 +838,12 @@ export function AdditionalWorkspace({
                         "APPLICATION_REJECTED",
                         "APPLICATION_CORRECTION_REQUIRED",
                         "CERTIFICATE_REVOKED",
-                      ].includes(n.kind) && n.detail ? (
+                      ].includes(n.kind) && detailText ? (
                         <p>
-                          {choose({ bn: "কারণ", en: "Reason" })}: {n.detail}
+                          {choose({ bn: "কারণ", en: "Reason" })}: {detailText}
                         </p>
+                      ) : !n.applicationId && detailText ? (
+                        <p>{detailText}</p>
                       ) : null,
                     )}
                     <p>

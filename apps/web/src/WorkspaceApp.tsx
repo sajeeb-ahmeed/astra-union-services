@@ -800,7 +800,6 @@ export function WorkspaceApp({
   } | null>(null);
   const [globalFocus, setGlobalFocus] = useState(false);
   const [tabSheet, setTabSheet] = useState(false);
-  const [canManageOrderPolicies, setCanManageOrderPolicies] = useState(false);
 
   useEffect(() => {
     const q = globalQuery.trim();
@@ -1015,7 +1014,6 @@ export function WorkspaceApp({
         billingResult,
         tenantResult,
         gatewayResult,
-        orderPolicyAccessResult,
       ] = await Promise.all([
         guarded("services", api("/services"), { items: [] }),
         // CH-009: the shared register is NOT paginated — the Citizens
@@ -1053,13 +1051,9 @@ export function WorkspaceApp({
         ["admin", "finance"].includes(role)
           ? api("/billing/gateway-availability").catch(() => null)
           : Promise.resolve(null),
-        role === "approver"
-          ? api("/admin/order-policy-access").catch(() => ({ allowed: false }))
-          : Promise.resolve({ allowed: role === "admin" }),
       ]);
       if (epoch !== refreshEpoch.current) return;
       if (!errors.services) setCatalog(items(servicesResult));
-      setCanManageOrderPolicies(Boolean(orderPolicyAccessResult?.allowed));
       // CH-004: null when the list fetch failed (see above) — keep the
       // previously loaded rows and total instead of wiping the list.
       if (applicationResult) {
@@ -1232,7 +1226,6 @@ export function WorkspaceApp({
       setAppTotal(0);
       setFilter("");
       setDetail(null);
-      setCanManageOrderPolicies(false);
       setPage("home");
     });
   }
@@ -1304,7 +1297,7 @@ export function WorkspaceApp({
         : !["owner", "support", "bioDataList", "holding-information", "emergency", "permanent-address-edit"].includes(p) &&
           (p !== "citizens" || role !== "citizen") &&
           (p !== "admin" || role === "admin") &&
-          (p !== "fee-policies" || (role === "approver" && canManageOrderPolicies)) &&
+          (p !== "fee-policies" || role === "admin") &&
           (p !== "pending" ||
             ["staff", "admin", "reviewer", "approver"].includes(role)) &&
           (p !== "reports" || finance) &&
@@ -1969,13 +1962,35 @@ export function WorkspaceApp({
           <ApplicationStatus state={String(a.state || a.status || "")} />
         </td>
         <td>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => run(() => openApplication(a.id))}
-          >
-            {choose({ bn: "খুলুন", en: "Open" })}
-          </button>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => run(() => openApplication(a.id))}
+            >
+              {choose({ bn: "খুলুন", en: "Open" })}
+            </button>
+            {(a.state || a.status) === "ISSUED" &&
+              serviceNo === 42 &&
+              (staff || approver || role === "citizen") && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    run(async () => {
+                      await openApplication(a.id);
+                      window.setTimeout(() => {
+                        document
+                          .getElementById("trade-license-renewal")
+                          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }, 120);
+                    })
+                  }
+                >
+                  {choose({ bn: "নবায়ন", en: "Renew" })}
+                </button>
+              )}
+          </div>
         </td>
       </tr>
     );
@@ -2006,6 +2021,26 @@ export function WorkspaceApp({
         >
           {choose({ bn: "খুলুন", en: "Open" })}
         </button>
+        {(a.state || a.status) === "ISSUED" &&
+          serviceNo === 42 &&
+          (staff || approver || role === "citizen") && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() =>
+                run(async () => {
+                  await openApplication(a.id);
+                  window.setTimeout(() => {
+                    document
+                      .getElementById("trade-license-renewal")
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }, 120);
+                })
+              }
+            >
+              {choose({ bn: "নবায়ন", en: "Renew" })}
+            </button>
+          )}
       </article>
     );
   }
@@ -4263,7 +4298,7 @@ export function WorkspaceApp({
                       ),
                   )}
                   {tx(
-                    (staff || role === "citizen") &&
+                    (staff || approver || role === "citizen") &&
                       application.state === "DRAFT" && (
                         <button
                           disabled={busy}
@@ -4274,7 +4309,7 @@ export function WorkspaceApp({
                       ),
                   )}
                   {tx(
-                    (staff || role === "citizen") &&
+                    (staff || approver || role === "citizen") &&
                       application.state === "CORRECTION_REQUIRED" && (
                         <button
                           disabled={busy}
@@ -4325,9 +4360,9 @@ export function WorkspaceApp({
                   ),
                 )}
                 {tx(
-                  (staff || role === "citizen") &&
+                  (staff || approver || role === "citizen") &&
                     application.state === "ISSUED" && (
-                      <>
+                      <div id="trade-license-renewal">
                         <ApplicationOrder
                           key={`renew:${application.id}`}
                           context={`renew:${application.id}`}
@@ -4394,19 +4429,26 @@ export function WorkspaceApp({
                                 (renewal.application || renewal).id,
                               );
                               setMessage(
-                                "Renewal draft created with linked source certificate.",
+                                choose({
+                                  bn: "পূর্ববর্তী সনদের সাথে সংযুক্ত নবায়নের খসড়া তৈরি হয়েছে।",
+                                  en: "Renewal draft created with linked source certificate.",
+                                }),
                               );
                             })
                           }
                         >
-                          {tx(
-                            (application.serviceNo ||
-                              application.service_no) === 42
-                              ? "Start trade license renewal"
-                              : "Start renewal application",
-                          )}
+                          {(application.serviceNo ||
+                            application.service_no) === 42
+                            ? choose({
+                                bn: "ট্রেড লাইসেন্স নবায়ন শুরু করুন",
+                                en: "Start trade license renewal",
+                              })
+                            : choose({
+                                bn: "নবায়ন আবেদন শুরু করুন",
+                                en: "Start renewal application",
+                              })}
                         </button>
-                      </>
+                      </div>
                     ),
                 )}
               </section>
@@ -5233,10 +5275,9 @@ export function WorkspaceApp({
               <PaymentsWorkspace role={role} />
             )}
           {tx(page === "admin" && role === "admin" && <AdminWorkspace />)}
-          {page === "fee-policies" &&
-            (role === "admin" || (role === "approver" && canManageOrderPolicies)) && (
-              <OrderPolicySettings services={catalog} />
-            )}
+          {page === "fee-policies" && role === "admin" && (
+            <OrderPolicySettings services={catalog} />
+          )}
           {tx(page === "security" && <AccountSecurity role={role} />)}
           {/* FULL-UIUX-01: the staff guide opens as a themed in-workspace
               page (the accordion), not a trip out to the public shell. */}

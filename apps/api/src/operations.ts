@@ -2,6 +2,7 @@ import express from "express";
 import { pool } from "./db.js";
 import { fail } from "./models.js";
 import type { Auth } from "./app.js";
+import { certificateFeeSettings } from "./certificate-fees.js";
 
 /**
  * Owner operations: one view of what needs attention across offices. The summary is counts and times only
@@ -25,6 +26,8 @@ export function operationsAlerts(summary: any, now = Date.now()) {
   if (Number(q.rechargesPending) > 0) alerts.push({ code: "RECHARGES_PENDING", severity: "warning", count: Number(q.rechargesPending) });
   if (Number(q.officeAccountRequestsPending) > 0)
     alerts.push({ code: "ACCOUNT_REQUESTS_PENDING", severity: "warning", count: Number(q.officeAccountRequestsPending) });
+  if (summary.certificateFeesConfigured === false)
+    alerts.push({ code: "CERTIFICATE_FEES_UNSET", severity: "warning" });
   return alerts;
 }
 
@@ -33,7 +36,12 @@ operationsRouter.get("/owner/operations", (req: Req, res, next) => {
   (async () => {
     if (req.auth?.role !== "owner") fail(403, "ROLE_DENIED", "This role is not permitted.");
     const summary = (await pool.query("SELECT owner_operations_summary() s")).rows[0].s;
+    const feeSettings = await certificateFeeSettings(pool);
+    const enriched = {
+      ...summary,
+      certificateFeesConfigured: feeSettings.configured,
+    };
     res.setHeader("Cache-Control", "no-store");
-    res.json({ ...summary, alerts: operationsAlerts(summary) });
+    res.json({ ...enriched, alerts: operationsAlerts(enriched) });
   })().catch(next);
 });

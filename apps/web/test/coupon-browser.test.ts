@@ -69,6 +69,7 @@ test(
       const row = page.locator(".coupon-settings tbody tr", { hasText: "WELCOME10" });
       assert.deepEqual(await row.locator("td").allInnerTexts().then((cells) => cells.slice(0, 2)), ["10%", "0 / 5"]);
       await row.getByRole("button", { name: "Switch off: WELCOME10", exact: true }).click();
+      await page.getByTestId("confirm-dialog-accept").click();
       await page.getByText("Coupon switched off.", { exact: true }).waitFor();
       await row.getByRole("button", { name: "Switch on: WELCOME10", exact: true }).waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);

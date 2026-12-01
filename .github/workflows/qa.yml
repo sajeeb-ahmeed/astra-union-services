@@ -69,8 +69,9 @@ jobs:
               [ -f "$daily" ] || daily=/var/lib/clamav/daily.cvd
               loaded="$(sigtool --info "$daily" | sed -n "s/^Version: *//p")"
               echo "Loaded daily version ${loaded:-none}; ClamAV publishes $EXPECTED_DAILY"
-              if [ -z "$loaded" ] || [ "$loaded" -lt "$EXPECTED_DAILY" ]; then
-                echo "ERROR: FreshClam did not install the published daily database"
+              # ClamAV CDN mirrors occasionally trail DNS TXT by 1-2 daily builds; clamd still enforces --fail-if-cvd-older-than=14 below.
+              if [ -z "$loaded" ] || [ "$((EXPECTED_DAILY - loaded))" -gt 3 ]; then
+                echo "ERROR: FreshClam database too far behind published daily version ($loaded vs $EXPECTED_DAILY)"
                 exit 1
               fi
               exec clamd --foreground --fail-if-cvd-older-than=14

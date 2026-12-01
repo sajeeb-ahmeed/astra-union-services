@@ -38,7 +38,7 @@ export const applicationOrderInput = z
   .strict();
 type Preferences = z.infer<typeof orderPreferencesInput>;
 type OrderInput = z.infer<typeof applicationOrderInput>;
-const policyInput = z
+export const policyInput = z
   .object({
     expectedVersion: z.number().int().min(0).max(2147483646),
     reason: z.string().trim().min(3).max(500),
@@ -393,17 +393,76 @@ function actor(req: Req, roles: string[]) {
   return req.auth as Auth & { tenantId: string };
 }
 export async function canManageOrderPolicies(
-  db: DB,
+  _db: DB,
   a: Auth,
 ): Promise<boolean> {
-  if (a.role === "admin") return true;
-  if (a.role !== "approver" || !a.tenantId) return false;
-  const hasAdmin = await db.query(
-    "SELECT 1 FROM staff_memberships WHERE tenant_id=$1 AND role='admin' AND active LIMIT 1",
-    [a.tenantId],
-  );
-  return !hasAdmin.rowCount;
+  // Master Plan Model Lock: only legacy office admin (for existing admin
+  // fixtures) or platform Owner via /owner/tenants/:id/services/:no/order-policies
+  // can manage fee policies. UP Chairmen (approver) never view or set fees.
+  return a.role === "admin";
 }
+
+export async function publishServiceOrderPolicy(
+  db: DB,
+  params: {
+    tenantId: string;
+    serviceNo: number;
+    actorId: string;
+    input: z.infer<typeof policyInput>;
+  },
+) {
+  const { tenantId, serviceNo, actorId, input } = params;
+  const configured = await db.query(
+    "SELECT 1 FROM tenant_service_configuration WHERE tenant_id=$1 AND service_no=$2 FOR UPDATE",
+    [tenantId, serviceNo],
+  );
+  if (!configured.rowCount)
+    fail(404, "NOT_FOUND", "Service configuration not found.");
+  const current = await currentPolicy(db, tenantId, serviceNo);
+  if ((current?.version ?? 0) !== input.expectedVersion)
+    fail(
+      409,
+      "ORDER_POLICY_STALE",
+      "The office policy changed. Reload its current version before publishing.",
+    );
+  const row = (
+    await db.query(
+      `INSERT INTO service_order_policies(tenant_id,service_no,version,statutory_fee_minor,processing_fee_minor,emergency_surcharge_minor,office_collection_fee_minor,digital_copy_fee_minor,delivery_modes,urgencies,reason,created_by,charter_days,required_documents)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+      [
+        tenantId,
+        serviceNo,
+        input.expectedVersion + 1,
+        input.statutoryFeeMinor,
+        input.processingFeeMinor,
+        input.emergencySurchargeMinor,
+        input.deliveryFeesMinor.office_collection,
+        input.deliveryFeesMinor.digital_copy,
+        input.deliveryModes,
+        input.urgencies,
+        input.reason,
+        actorId,
+        input.charterDays ?? null,
+        JSON.stringify(input.requiredDocuments ?? []),
+      ],
+    )
+  ).rows[0];
+  await audit(
+    db,
+    tenantId,
+    actorId,
+    "ORDER_POLICY_PUBLISHED",
+    String(serviceNo),
+    {
+      serviceNo,
+      version: row.version,
+      previousVersion: input.expectedVersion,
+    },
+  );
+  return { configured: true, policy: policyRow(row) };
+}
+
+export { currentPolicy, policyRow };
 
 const serviceNumber = z.coerce.number().int().min(1).max(47);
 export const ordersRouter = express.Router();
@@ -442,7 +501,7 @@ ordersRouter.get(
 ordersRouter.post(
   "/services/:no/order-quote",
   wrap(async (req, res) => {
-    const a = actor(req, ["citizen", "staff", "admin"]);
+    const a = actor(req, ["citizen", "staff", "admin", "approver"]);
     const no = serviceNumber.parse(req.params.no);
     const data = z
       .object({ preferences: orderPreferencesInput, couponCode: couponCode.optional() })
@@ -490,54 +549,12 @@ ordersRouter.post(
     const result = await transaction(a.tenantId, async (db) => {
       if (!(await canManageOrderPolicies(db, a)))
         fail(403, "ROLE_DENIED", "This role is not permitted.");
-      const configured = await db.query(
-        "SELECT 1 FROM tenant_service_configuration WHERE tenant_id=$1 AND service_no=$2 FOR UPDATE",
-        [a.tenantId, no],
-      );
-      if (!configured.rowCount)
-        fail(404, "NOT_FOUND", "Service configuration not found.");
-      const current = await currentPolicy(db, a.tenantId, no);
-      if ((current?.version ?? 0) !== data.expectedVersion)
-        fail(
-          409,
-          "ORDER_POLICY_STALE",
-          "The office policy changed. Reload its current version before publishing.",
-        );
-      const row = (
-        await db.query(
-          `INSERT INTO service_order_policies(tenant_id,service_no,version,statutory_fee_minor,processing_fee_minor,emergency_surcharge_minor,office_collection_fee_minor,digital_copy_fee_minor,delivery_modes,urgencies,reason,created_by,charter_days,required_documents)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-          [
-            a.tenantId,
-            no,
-            data.expectedVersion + 1,
-            data.statutoryFeeMinor,
-            data.processingFeeMinor,
-            data.emergencySurchargeMinor,
-            data.deliveryFeesMinor.office_collection,
-            data.deliveryFeesMinor.digital_copy,
-            data.deliveryModes,
-            data.urgencies,
-            data.reason,
-            a.userId,
-            data.charterDays ?? null,
-            JSON.stringify(data.requiredDocuments ?? []),
-          ],
-        )
-      ).rows[0];
-      await audit(
-        db,
-        a.tenantId,
-        a.userId,
-        "ORDER_POLICY_PUBLISHED",
-        String(no),
-        {
-          serviceNo: no,
-          version: row.version,
-          previousVersion: data.expectedVersion,
-        },
-      );
-      return { configured: true, policy: policyRow(row) };
+      return publishServiceOrderPolicy(db, {
+        tenantId: a.tenantId,
+        serviceNo: no,
+        actorId: a.userId,
+        input: data,
+      });
     });
     res.status(201).json(result);
   }),

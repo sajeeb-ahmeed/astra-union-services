@@ -199,18 +199,51 @@ test("Part A2/A4: /public/union/register creates union + logo/watermark + single
     assert.equal(opt.body.policy.version, 1);
   }
 
-  // 2) Sole Chairman (Model Lock A4, zero separate admin) can inspect & publish order policies across all 47 services
+  // 2) Master Plan Model Lock: Chairman (approver) NEVER sees or configures fee policies
   const access = await req("GET", "/admin/order-policy-access", undefined, chairmanSession);
   assert.equal(access.status, 200);
-  assert.equal(access.body.allowed, true);
-  const svcList = await req("GET", "/admin/services", undefined, chairmanSession);
-  assert.equal(svcList.status, 200);
-  assert.equal(svcList.body.items.length, 47);
+  assert.equal(access.body.allowed, false);
+  const deniedChair = await req(
+    "POST",
+    "/admin/services/2/order-policies",
+    {
+      expectedVersion: 0,
+      statutoryFeeMinor: 0,
+      processingFeeMinor: 0,
+      emergencySurchargeMinor: 0,
+      deliveryFeesMinor: { office_collection: 0, digital_copy: 0 },
+      deliveryModes: ["digital_copy", "office_collection"],
+      urgencies: ["normal"],
+      charterDays: 3,
+      reason: "Chairman must not set fees",
+    },
+    chairmanSession,
+  );
+  assert.equal(deniedChair.status, 403);
+
+  // 3) Owner signs in, verifies notifications (BUG-3 200, not 403), checks operations fee warning (BUG-2),
+  //    and publishes service fee policies for the wizard-created union via POST /owner/tenants/:id/services/:no/order-policies (BUG-1)
+  const ownerLogin = await req("POST", "/auth/login", { email: "owner@astra.demo.test", password: "Demo-Phase1!" });
+  assert.equal(ownerLogin.status, 200, JSON.stringify(ownerLogin.body));
+  const ownerCookies = ownerLogin.headers.getSetCookie?.() ?? [ownerLogin.headers.get("set-cookie") ?? ""];
+  const ownerSession = {
+    cookie: ownerCookies.map((c) => c.split(";")[0]).filter(Boolean).join("; "),
+    csrf: ownerLogin.body.csrfToken as string,
+  };
+  const ownerNotifs = await req("GET", "/notifications", undefined, ownerSession);
+  assert.equal(ownerNotifs.status, 200, JSON.stringify(ownerNotifs.body));
+  assert.equal(ownerNotifs.body.channel, "IN_APP");
+
+  const ownerOps = await req("GET", "/owner/operations", undefined, ownerSession);
+  assert.equal(ownerOps.status, 200);
+  if (ownerOps.body.certificateFeesConfigured === false) {
+    assert.ok(ownerOps.body.alerts.some((a: any) => a.code === "CERTIFICATE_FEES_UNSET"));
+  }
 
   for (const [serviceNo, expectedVersion] of [[2, 0], [41, 1], [42, 1], [47, 0]] as const) {
     const pub = await req(
       "POST",
-      `/admin/services/${serviceNo}/order-policies`,
+      `/owner/tenants/${created.body.id}/services/${serviceNo}/order-policies`,
       {
         expectedVersion,
         statutoryFeeMinor: 0,
@@ -220,11 +253,19 @@ test("Part A2/A4: /public/union/register creates union + logo/watermark + single
         deliveryModes: ["digital_copy", "office_collection"],
         urgencies: ["normal"],
         charterDays: 3,
-        reason: `Chairman policy publish for service ${serviceNo}`,
+        reason: `Owner policy publish for service ${serviceNo}`,
       },
-      chairmanSession,
+      ownerSession,
     );
     assert.equal(pub.status, 201, `service ${serviceNo}: ${JSON.stringify(pub.body)}`);
     assert.equal(pub.body.policy.version, expectedVersion + 1);
   }
+  const ownerOpt41 = await req(
+    "GET",
+    `/owner/tenants/${created.body.id}/services/41/order-options`,
+    undefined,
+    ownerSession,
+  );
+  assert.equal(ownerOpt41.status, 200);
+  assert.equal(ownerOpt41.body.policy.version, 2);
 });

@@ -71,6 +71,7 @@ test(
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await profile.getByText(eduLabel, { exact: true }).first().waitFor();
       await profile.locator("tr").filter({ hasText: eduLabel }).first().getByRole("button", { name: "Delete", exact: true }).click();
+      await page.getByTestId("confirm-dialog-accept").click();
 
       // Tab 5 Work History: add & delete row
       const workLabel = `Civic Tech Test ${Date.now().toString().slice(-6)}`;
@@ -83,6 +84,7 @@ test(
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await profile.getByText(workLabel, { exact: true }).first().waitFor();
       await profile.locator("tr").filter({ hasText: workLabel }).first().getByRole("button", { name: "Delete", exact: true }).click();
+      await page.getByTestId("confirm-dialog-accept").click();
 
       // Emergency page via sidebar
       await page.locator("aside").getByText("Emergency contacts", { exact: true }).click();

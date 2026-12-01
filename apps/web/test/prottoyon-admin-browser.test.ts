@@ -298,7 +298,7 @@ test("SPARK BUG-1 E2E: fresh /register/union -> Chairman publishes policy for 47
     });
     assert.equal(citSignup.status(), 201, await citSignup.text());
 
-    // 2. Chairman signs in UI -> verifies "Application fee policies" in sidebar -> publishes policy on service 2 (proving all 47 services editable in-product)
+    // 2. Verify Chairman (approver) NEVER sees "Application fee policies", while Owner publishes policy in Office Detail UI
     const chairCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await chairCtx.addInitScript(() => localStorage.setItem("astra.language", "en"));
     const chair = await chairCtx.newPage();
@@ -316,21 +316,43 @@ test("SPARK BUG-1 E2E: fresh /register/union -> Chairman publishes policy for 47
     });
     assert.ok([200, 201].includes(sigRes.status()), await sigRes.text());
 
-    await chair.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Application fee policies", exact: true }).click();
-    await chair.locator("#order-policy-service").waitFor();
-    assert.equal(await chair.locator("#order-policy-service option").count(), 48, "placeholder + all 47 services in Chairman order-policy selector");
-    await chair.locator("#order-policy-service").selectOption("2");
-    await chair.getByRole("button", { name: "Reload latest policy", exact: true }).waitFor();
-    await chair.locator("#order-fee-statutory").fill("0");
-    await chair.locator("#order-fee-processing").fill("0");
-    await chair.locator("#order-fee-emergency").fill("0");
-    await chair.locator("#order-fee-office_collection").fill("0");
-    await chair.locator("#order-fee-digital_copy").fill("0");
-    await chair.locator("#order-mode-digital_copy").check();
-    await chair.locator("#order-urgency-normal").check();
-    await chair.locator("#order-policy-reason").fill("Chairman published policy via UI");
-    await chair.getByRole("button", { name: "Publish fee policy version", exact: true }).click();
-    await chair.getByText("নতুন ফি নীতি প্রকাশিত হয়েছে।", { exact: false }).or(chair.getByText("The new fee policy is published.", { exact: false })).first().waitFor();
+    const chairFeeNav = chair.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Application fee policies", exact: true });
+    assert.equal(await chairFeeNav.count(), 0, "Chairman must NOT see Application fee policies in sidebar");
+
+    // Owner publishes policy for the wizard union via Owner Office Detail UI (BUG-1 + BUG-3 200 notifications)
+    const ownerCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await ownerCtx.addInitScript(() => localStorage.setItem("astra.language", "en"));
+    const ownerPage = await ownerCtx.newPage();
+    const ownerNotifPromise = ownerPage.waitForResponse((r) => r.url().includes("/api/v1/notifications"));
+    await ownerPage.goto(`${origin}/login`);
+    await ownerPage.getByLabel("Email or mobile number", { exact: true }).fill("owner@astra.demo.test");
+    await ownerPage.getByLabel("Password", { exact: true }).fill(pass);
+    await ownerPage.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();
+    await ownerPage.getByRole("button", { name: "Sign out", exact: true }).waitFor();
+    const ownerNotifRes = await ownerNotifPromise;
+    assert.equal(ownerNotifRes.status(), 200, "BUG-3: owner GET /notifications must return 200");
+
+    await ownerPage.getByRole("navigation", { name: "Platform management sections" }).getByRole("link", { name: "Offices", exact: true }).click();
+    const officeDetailPanel = ownerPage.locator(".owner-office-detail");
+    await officeDetailPanel.waitFor();
+    await officeDetailPanel.locator("select").first().selectOption(tenantId);
+    await officeDetailPanel.locator("#order-policy-service").waitFor();
+    assert.equal(await officeDetailPanel.locator("#order-policy-service option").count(), 48, "placeholder + all 47 services in Owner order-policy selector");
+    await officeDetailPanel.locator("#order-policy-service").selectOption("2");
+    await officeDetailPanel.getByRole("button", { name: "Reload latest policy", exact: true }).waitFor();
+    await officeDetailPanel.locator("#order-fee-statutory").fill("0");
+    await officeDetailPanel.locator("#order-fee-processing").fill("0");
+    await officeDetailPanel.locator("#order-fee-emergency").fill("0");
+    await officeDetailPanel.locator("#order-fee-office_collection").fill("0");
+    await officeDetailPanel.locator("#order-fee-digital_copy").fill("0");
+    await officeDetailPanel.locator("#order-mode-digital_copy").check();
+    await officeDetailPanel.locator("#order-urgency-normal").check();
+    await officeDetailPanel.locator("#order-policy-reason").fill("Owner published policy via UI");
+    const ownerPubRes = ownerPage.waitForResponse((r) => r.url().includes(`/api/v1/owner/tenants/${tenantId}/services/2/order-policies`) && r.request().method() === "POST");
+    await officeDetailPanel.getByRole("button", { name: "Publish fee policy version", exact: true }).click();
+    assert.equal((await ownerPubRes).status(), 201);
+    await officeDetailPanel.getByText("The new fee policy is published.", { exact: false }).first().waitFor();
+    await ownerCtx.close();
 
     // Complete citizen profile core fields for issuance + sign in UI
     const citCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -372,6 +394,45 @@ test("SPARK BUG-1 E2E: fresh /register/union -> Chairman publishes policy for 47
     delete p42.trade_fee_new;
     const res42 = await submitAndIssueService(citizen, chair, chairCtx, 42, p42);
     assert.ok(res42.pdfBytes > 5000);
+
+    // 5. Part A #9: Trade License (svc 42) renewal flow end-to-end (Chairman Renew -> Submit -> Approve & Issue -> PDF)
+    await chair.goto(`${origin}/#/applications`);
+    await chair.reload();
+    const row42 = chair.locator("article.ax-card, tr").filter({ hasText: res42.ref }).first();
+    await row42.waitFor();
+    await row42.getByRole("button", { name: "Renew", exact: true }).click();
+    await chair.locator("#trade-license-renewal #order-language").waitFor();
+    await chair.locator("#trade-license-renewal #order-language").selectOption("bn");
+    await chair.locator("#trade-license-renewal").getByRole("button", { name: "Review fees" }).click();
+    await chair.locator("#trade-license-renewal").getByLabel("I have reviewed the certificate options and fee breakdown.", { exact: true }).check();
+    const renewDraftRes = chair.waitForResponse((r) => r.url().includes("/renew") && r.request().method() === "POST");
+    await chair.getByRole("button", { name: "Start trade license renewal", exact: true }).click();
+    assert.equal((await renewDraftRes).status(), 201);
+    await chair.getByText("This is a renewal application.", { exact: false }).waitFor();
+    const renewSubmitRes = chair.waitForResponse((r) => r.url().includes("/transition") && r.request().method() === "POST");
+    await chair.getByRole("button", { name: "Submit application", exact: true }).click();
+    assert.equal((await renewSubmitRes).status(), 200);
+    const walletApproveBtn = chair.getByRole("button", { name: /^Approve, pay .* from the wallet and issue$/ });
+    const plainApproveBtn = chair.getByRole("button", { name: "Approve and issue certificate", exact: true });
+    await walletApproveBtn.or(plainApproveBtn).first().waitFor();
+    const renewIssueRes = chair.waitForResponse(
+      (r) => (r.url().endsWith("/transition") || r.url().endsWith("/approve-and-issue")) && r.request().method() === "POST",
+    );
+    if (await walletApproveBtn.count()) {
+      await walletApproveBtn.click();
+      await chair.getByTestId("confirm-certificate-fee").click();
+    } else {
+      await plainApproveBtn.click();
+      const confirmModal = chair.getByRole("dialog");
+      await confirmModal.waitFor();
+      await confirmModal.getByRole("button", { name: "Confirm approval", exact: true }).click();
+    }
+    const renewIssuedJson = await (await renewIssueRes).json();
+    const renewCert = renewIssuedJson.certificate ?? renewIssuedJson;
+    assert.ok(renewCert?.pdfUrl, "renewed trade license must yield pdfUrl");
+    const renewPdf = await chairCtx.request.get(`${origin}${renewCert.pdfUrl}`);
+    assert.equal(renewPdf.status(), 200);
+    assert.equal((await renewPdf.body()).subarray(0, 4).toString(), "%PDF");
 
     await chairCtx.close();
     await citCtx.close();

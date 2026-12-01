@@ -37,15 +37,38 @@ test(
     const browser = await browserInstance();
     const unique = Date.now();
     const mobile = `015${String(unique).slice(-8)}`;
-    // Target union: the last union of upa-001 — other suites onboard offices
-    // for the first one; no office serves this one, so the gate refuses it.
-    const unions = JSON.parse(fs.readFileSync("data/geo/unions.json", "utf8")).filter(
-      (row: any) => row.upazilaCode === "upa-001",
-    );
-    const target = unions[unions.length - 1];
-    const ward = JSON.parse(fs.readFileSync("data/geo/wards.json", "utf8")).find(
-      (row: any) => row.unionCode === target.code,
-    );
+    // Target union: find a union with no active office yet (so demand capture runs on any DB).
+    const allUnions = JSON.parse(fs.readFileSync("data/geo/unions.json", "utf8")) as any[];
+    const allUpazilas = JSON.parse(fs.readFileSync("data/geo/upazilas.json", "utf8")) as any[];
+    const allDistricts = JSON.parse(fs.readFileSync("data/geo/districts.json", "utf8")) as any[];
+    const allWards = JSON.parse(fs.readFileSync("data/geo/wards.json", "utf8")) as any[];
+    let target: any = null;
+    let targetUpazila: any = null;
+    let targetDistrict: any = null;
+    let ward: any = null;
+    {
+      const probe = await browser.newContext();
+      for (const candidate of [...allUnions].reverse()) {
+        const upa = allUpazilas.find((u) => u.code === candidate.upazilaCode);
+        const dis = allDistricts.find((d) => d.code === upa?.districtCode);
+        const w = allWards.find((row) => row.unionCode === candidate.code);
+        if (!upa || !dis || !w) continue;
+        const res = await (
+          await probe.request.get(
+            `${origin}/api/v1/public/employeer/offices?addressType=UNION&divisionCode=${dis.divisionCode}&districtCode=${dis.code}&localBodyCode=${candidate.code}`,
+          )
+        ).json();
+        if ((res.items ?? []).length === 0) {
+          target = candidate;
+          targetUpazila = upa;
+          targetDistrict = dis;
+          ward = w;
+          break;
+        }
+      }
+      await probe.close();
+    }
+    assert.ok(target && targetUpazila && targetDistrict && ward, "expected an uncovered union");
     let tenantId = "";
     {
       const owner = await browser.newContext();
@@ -98,9 +121,9 @@ test(
           addressBn: "চাহিদা ঠিকানা",
           addressEn: "Demand address",
           geography: {
-            divisionCode: "div-01",
-            districtCode: "dis-01",
-            upazilaCode: "upa-001",
+            divisionCode: targetDistrict.divisionCode,
+            districtCode: targetDistrict.code,
+            upazilaCode: targetUpazila.code,
             unionCode: target.code,
             wardCode: ward.code,
           },

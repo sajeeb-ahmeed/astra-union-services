@@ -704,8 +704,8 @@ export function ProttoyonUnionWizard() {
             </div>
             <p style={{ margin: 0, fontSize: "0.9rem" }}>
               {pick(
-                `চেয়ারম্যানের মোবাইল নম্বর ${chairman.mobile}-এ পাঠানো ৬ ডিজিটের কোড এবং লগইন পাসওয়ার্ড দিন।`,
-                `Enter the 6-digit verification code sent to ${chairman.mobile} and set the Chairman login password.`,
+                `চেয়ারম্যানের মোবাইল নম্বর ${chairman.mobile}-এর জন্য ৬ ডিজিটের যাচাইকরণ কোড এবং লগইন পাসওয়ার্ড দিন।`,
+                `Enter the 6-digit verification code for ${chairman.mobile} and set the Chairman login password.`,
               )}
             </p>
             <div className="pa-field">

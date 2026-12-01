@@ -11,6 +11,7 @@ import {
   type GeographyValue,
 } from "./GeographyFields.js";
 import { formatDate, localDigits } from "./ui/fmt.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 import "./citizen-prottoyon-profile.css";
 
 type ProfileTab = "general" | "present" | "permanent" | "education" | "work";
@@ -96,6 +97,7 @@ export function CitizenProttoyonProfile({
 
   // Tab 1 (General) draft
   const [genDraft, setGenDraft] = useState<any>({});
+  const [confirmDelete, setConfirmDelete] = useState<{ kind: "education" | "work"; id: string; label: string } | null>(null);
   const openGeneralModal = () => {
     setFormErrors({});
     setError("");
@@ -986,7 +988,13 @@ export function CitizenProttoyonProfile({
                               type="button"
                               className="secondary"
                               disabled={busy}
-                              onClick={() => void deleteEducation(row.id)}
+                              onClick={() =>
+                                setConfirmDelete({
+                                  kind: "education",
+                                  id: row.id,
+                                  label: row.examName || "",
+                                })
+                              }
                             >
                               {choose({ bn: "মুছুন", en: "Delete" })}
                             </button>
@@ -1110,7 +1118,13 @@ export function CitizenProttoyonProfile({
                               type="button"
                               className="secondary"
                               disabled={busy}
-                              onClick={() => void deleteWork(row.id)}
+                              onClick={() =>
+                                setConfirmDelete({
+                                  kind: "work",
+                                  id: row.id,
+                                  label: row.organizationName || "",
+                                })
+                              }
                             >
                               {choose({ bn: "মুছুন", en: "Delete" })}
                             </button>
@@ -1741,6 +1755,28 @@ export function CitizenProttoyonProfile({
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        danger
+        busy={busy}
+        title={{
+          bn: confirmDelete?.kind === "education" ? "শিক্ষাগত তথ্য মুছবেন?" : "কর্মক্ষেত্রের তথ্য মুছবেন?",
+          en: confirmDelete?.kind === "education" ? "Delete education record?" : "Delete work history record?",
+        }}
+        message={{
+          bn: `আপনি কি নিশ্চিতভাবে "${confirmDelete?.label ?? ""}" তথ্যটি মুছে ফেলতে চান?`,
+          en: `Are you sure you want to permanently remove "${confirmDelete?.label ?? ""}"?`,
+        }}
+        confirmLabel={{ bn: "হ্যাঁ, মুছুন", en: "Delete" }}
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => {
+          const target = confirmDelete;
+          setConfirmDelete(null);
+          if (!target) return;
+          if (target.kind === "education") void deleteEducation(target.id);
+          else void deleteWork(target.id);
+        }}
+      />
     </div>
   );
 }

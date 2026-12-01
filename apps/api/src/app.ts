@@ -2385,7 +2385,7 @@ app.get(
 app.post(
   "/api/v1/applications/:id/renew",
   wrap(async (req, res) => {
-    const a = roles(req, ["citizen", "staff", "admin"]),
+    const a = roles(req, ["citizen", "staff", "admin", "approver"]),
       id = uuid.parse(req.params.id),
       d = z
         .object({
@@ -2878,7 +2878,7 @@ app.post(
 app.patch(
   "/api/v1/applications/:id",
   wrap(async (req, res) => {
-    const a = roles(req, ["staff", "admin", "citizen"]);
+    const a = roles(req, ["staff", "admin", "citizen", "approver"]);
     const data = z
       .object({
         payload: z.record(z.string(), z.unknown()),
@@ -3607,13 +3607,13 @@ app.post(
       }
       switch (data.action) {
         case "submit":
-          roles(req, ["citizen", "staff", "admin"]);
+          roles(req, ["citizen", "staff", "admin", "approver"]);
           if (r.state !== "DRAFT")
             fail(409, "STATE_CONFLICT", "Submit requires a draft.");
           next = "SUBMITTED";
           break;
         case "resubmit":
-          roles(req, ["citizen", "staff", "admin"]);
+          roles(req, ["citizen", "staff", "admin", "approver"]);
           if (r.state !== "CORRECTION_REQUIRED")
             fail(
               409,

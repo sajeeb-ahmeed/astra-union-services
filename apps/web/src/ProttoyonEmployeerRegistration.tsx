@@ -479,7 +479,7 @@ export function ProttoyonEmployeerRegistration() {
 
           <div className="pa-actions">
             <span className="pa-opt">
-              {pick("তথ্য জমা দেওয়ার পর আপনার মোবাইলে একটি যাচাইকরণ কোড প্রেরণ করা হবে।", "A verification code will be sent to your mobile after submission.")}
+              {pick("তথ্য জমা দেওয়ার পর ৬ ডিজিটের যাচাইকরণ কোড ও পাসওয়ার্ড সেট করে আবেদন সম্পন্ন করতে হবে।", "You will complete the submission on the next step by entering the 6-digit verification code and password.")}
             </span>
             <button type="submit" className="pa-btn-primary" disabled={busy}>
               {busy ? pick("অপেক্ষা করুন…", "Please wait…") : pick("নিবন্ধন করুন", "Register")}
@@ -497,7 +497,7 @@ export function ProttoyonEmployeerRegistration() {
             <li>মোবাইল নম্বর অবশ্যই <strong>১১ ডিজিট</strong> হতে হবে (01XXXXXXXXX)।</li>
             <li>জাতীয় পরিচয়পত্র নম্বর <strong>১০, ১৩ বা ১৭ ডিজিট</strong> হতে হবে।</li>
             <li>অনবোর্ডকৃত সক্রিয় অফিস থাকলে ঠিকানার চেইন অনুযায়ী অফিস তালিকায় প্রদর্শিত হবে।</li>
-            <li><strong>তথ্য জমা দেওয়ার পর আপনার মোবাইলে একটি যাচাইকরণ কোড প্রেরণ করা হবে।</strong> কোড যাচাইয়ের পর একাউন্ট ব্যবহারযোগ্য হবে।</li>
+            <li><strong>তথ্য জমা দেওয়ার পর যাচাইকরণ কোড দিয়ে আবেদন সম্পন্ন করুন।</strong> এসএমএস সেবা চালু থাকলে কোড ফোনে যাবে; যাচাই ও অনুমোদনের পর একাউন্ট ব্যবহারযোগ্য হবে।</li>
           </ul>
         </aside>
       </div>
@@ -510,8 +510,8 @@ export function ProttoyonEmployeerRegistration() {
             </div>
             <p style={{ margin: 0, fontSize: "0.9rem" }}>
               {pick(
-                `মোবাইল নম্বর ${form.mobile}-এ পাঠানো ৬ ডিজিটের যাচাইকরণ কোড এবং লগইন পাসওয়ার্ড দিন।`,
-                `Enter the 6-digit code sent to ${form.mobile} and set your password.`,
+                `মোবাইল নম্বর ${form.mobile}-এর জন্য ইস্যুকৃত ৬ ডিজিটের যাচাইকরণ কোড এবং লগইন পাসওয়ার্ড দিন।`,
+                `Enter the 6-digit verification code issued for ${form.mobile} and set your password.`,
               )}
             </p>
             <div className="pa-field">
