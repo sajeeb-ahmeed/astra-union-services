@@ -61,26 +61,28 @@ test(
       await profile.waitFor();
 
       // Tab 4 Education: add & delete row
+      const eduLabel = `HSC Test ${Date.now().toString().slice(-6)}`;
       await profile.getByTestId("profile-tab-education").click();
       await profile.getByTestId("add-education-btn").click();
-      await page.locator("#edu-exam").fill("HSC Test");
+      await page.locator("#edu-exam").fill(eduLabel);
       await page.locator("#edu-board").fill("Dhaka");
       await page.locator("#edu-year").fill("2013");
       await page.locator("#edu-result").fill("GPA 5.00");
       await page.getByRole("button", { name: "Save", exact: true }).click();
-      await profile.getByText("HSC Test", { exact: true }).waitFor();
-      await profile.getByRole("button", { name: "Delete", exact: true }).first().click();
+      await profile.getByText(eduLabel, { exact: true }).first().waitFor();
+      await profile.locator("tr").filter({ hasText: eduLabel }).first().getByRole("button", { name: "Delete", exact: true }).click();
 
       // Tab 5 Work History: add & delete row
+      const workLabel = `Civic Tech Test ${Date.now().toString().slice(-6)}`;
       await profile.getByTestId("profile-tab-work").click();
       await profile.getByTestId("add-work-btn").click();
-      await page.locator("#work-org").fill("Civic Tech Test");
+      await page.locator("#work-org").fill(workLabel);
       await page.locator("#work-designation").fill("Clerk");
       await page.locator("#work-joining").fill("2020-01-15");
       await page.locator("#work-status").fill("Active");
       await page.getByRole("button", { name: "Save", exact: true }).click();
-      await profile.getByText("Civic Tech Test", { exact: true }).waitFor();
-      await profile.getByRole("button", { name: "Delete", exact: true }).first().click();
+      await profile.getByText(workLabel, { exact: true }).first().waitFor();
+      await profile.locator("tr").filter({ hasText: workLabel }).first().getByRole("button", { name: "Delete", exact: true }).click();
 
       // Emergency page via sidebar
       await page.locator("aside").getByText("Emergency contacts", { exact: true }).click();

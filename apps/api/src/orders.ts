@@ -392,8 +392,31 @@ function actor(req: Req, roles: string[]) {
     fail(403, "TENANT_REQUIRED", "An active tenant membership is required.");
   return req.auth as Auth & { tenantId: string };
 }
+export async function canManageOrderPolicies(
+  db: DB,
+  a: Auth,
+): Promise<boolean> {
+  if (a.role === "admin") return true;
+  if (a.role !== "approver" || !a.tenantId) return false;
+  const hasAdmin = await db.query(
+    "SELECT 1 FROM staff_memberships WHERE tenant_id=$1 AND role='admin' AND active LIMIT 1",
+    [a.tenantId],
+  );
+  return !hasAdmin.rowCount;
+}
+
 const serviceNumber = z.coerce.number().int().min(1).max(47);
 export const ordersRouter = express.Router();
+ordersRouter.get(
+  "/admin/order-policy-access",
+  wrap(async (req, res) => {
+    const a = actor(req, ["admin", "approver"]);
+    const allowed = await transaction(a.tenantId, (db) =>
+      canManageOrderPolicies(db, a),
+    );
+    res.json({ allowed });
+  }),
+);
 ordersRouter.get(
   "/services/:no/order-options",
   wrap(async (req, res) => {
@@ -461,10 +484,12 @@ ordersRouter.post(
 ordersRouter.post(
   "/admin/services/:no/order-policies",
   wrap(async (req, res) => {
-    const a = actor(req, ["admin"]);
+    const a = actor(req, ["admin", "approver"]);
     const no = serviceNumber.parse(req.params.no);
     const data = policyInput.parse(req.body);
     const result = await transaction(a.tenantId, async (db) => {
+      if (!(await canManageOrderPolicies(db, a)))
+        fail(403, "ROLE_DENIED", "This role is not permitted.");
       const configured = await db.query(
         "SELECT 1 FROM tenant_service_configuration WHERE tenant_id=$1 AND service_no=$2 FOR UPDATE",
         [a.tenantId, no],

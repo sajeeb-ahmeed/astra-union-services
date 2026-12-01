@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
@@ -8,11 +9,11 @@ const repoDir = "C:\\Users\\USER\\.gemini\\antigravity\\scratch\\astra-union-ser
 const require = createRequire(path.join(repoDir, "package.json"));
 const { chromium } = require("playwright");
 const pg = require("pg");
-const { demoPayloads, serviceCatalog } = await import(
+const { demoPayloads, serviceCatalog, effectiveDeliveryLanguage } = await import(
   pathToFileURL(path.join(repoDir, "packages/shared-schemas/src/index.ts")).href
 );
 
-const outDir = "C:\\Users\\USER\\.gemini\\antigravity\\brain\\0d80a5f4-cdbc-4cc0-9163-540a83cf9d4f\\scratch\\qa_part_c_proof";
+const outDir = path.join(repoDir, "execution/qa-2026-12-01/part-c-screenshots");
 fs.mkdirSync(outDir, { recursive: true });
 
 const origin = "http://127.0.0.1:5173";
@@ -105,16 +106,64 @@ async function getVerifiedOtpToken(mobile) {
 }
 
 function buildPayload(no) {
-  const base = structuredClone(demoPayloads[no] ?? {});
-  if (no === 10 && !base.last_occupation_en) base.last_occupation_en = "Sample occupation";
-  if (no === 41 && !base.premises_fee_licence && !base.premises_fee_vat) {
-    base.premises_fee_licence = "100";
-    base.premises_fee_vat = "15";
+  return structuredClone(demoPayloads[no] ?? {});
+}
+
+async function uploadAndScanCleanPdf(citizenId, citSession) {
+  const scannerSecret = process.env.ATTACHMENT_SCANNER_SECRET;
+  const pdfBuf = Buffer.from(
+    `%PDF-1.4\n% part-c synthetic evidence ${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}\n` +
+      "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+      "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>\nendobj\n" +
+      "trailer\n<< /Root 1 0 R >>\n%%EOF\n",
+  );
+  const upRes = await apiJson(
+    "/attachments",
+    "POST",
+    { citizenId, mimeType: "application/pdf", base64: pdfBuf.toString("base64") },
+    citSession,
+  );
+  if (![200, 201].includes(upRes.status)) {
+    throw new Error(`Attachment upload failed: ${upRes.status} ${JSON.stringify(upRes.body)}`);
   }
-  if (no === 42 && !base.trade_fee_new) {
-    base.trade_fee_new = "500";
+  const att = upRes.body.attachment ?? upRes.body;
+  if (scannerSecret) {
+    const digest = crypto.createHash("sha256").update(pdfBuf).digest("hex");
+    const identity = {
+      workerId: "part-c-fixture-scanner",
+      engineVersion: "ClamAV test",
+      signatureVersion: "synthetic-1",
+      signatureUpdatedAt: new Date().toISOString(),
+    };
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${scannerSecret}` };
+    for (let attempt = 0; attempt < 500; attempt++) {
+      const claimRes = await fetch(`${origin}/api/v1/internal/attachment-scans/claim`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(identity),
+      });
+      if (claimRes.status !== 200) break;
+      const { job } = await claimRes.json();
+      if (!job) break;
+      const { workerId: _w, ...versions } = identity;
+      await fetch(`${origin}/api/v1/internal/attachment-scans/finish`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          ...versions,
+          attachmentId: job.attachmentId,
+          tenantId: job.tenantId,
+          leaseToken: job.leaseToken,
+          sha256: job.sha256,
+          verdict: "CLEAN",
+          reasonCode: "OK",
+        }),
+      });
+      if (job.sha256 === digest) break;
+    }
   }
-  return base;
+  return { attachmentId: att.attachmentId, mimeType: att.mimeType, byteLength: att.byteLength };
 }
 
 const report = {
@@ -151,7 +200,8 @@ const unionGeoRows = (
        JOIN geo_upazilas u ON u.code = n.parent_code
        JOIN geo_districts di ON di.code = u.parent_code
        JOIN geo_divisions d ON d.code = di.parent_code
-      WHERE NOT EXISTS (
+      WHERE u.code <> 'upa-001'
+        AND NOT EXISTS (
         SELECT 1 FROM tenants t WHERE t.union_code = n.code AND t.status='ACTIVE'
       )
       ORDER BY di.code, u.code, n.code
@@ -496,16 +546,22 @@ try {
       const no = svc.service_no;
       report.summary.applicationsAttempted++;
       const payload = buildPayload(no);
+      for (const [k, v] of Object.entries(payload)) {
+        if (v && typeof v === "object" && "attachmentId" in v) {
+          payload[k] = await uploadAndScanCleanPdf(cit.citizenId, cit.session);
+        }
+      }
 
-      // Check if office has an order policy (e.g. Service 1)
+      // Check if office has an order policy (e.g. Services 1, 41, 42)
       let orderObj = undefined;
-      const polRes = await apiJson(`/services/${no}/order-policy`, "GET", undefined, cit.session);
-      if (polRes.status === 200 && polRes.body?.policy) {
+      const polRes = await apiJson(`/services/${no}/order-options`, "GET", undefined, cit.session);
+      if (polRes.status === 200 && polRes.body?.configured && polRes.body?.policy) {
+        const deliveryLang = effectiveDeliveryLanguage(payload) || "bn";
         orderObj = {
           policyVersion: polRes.body.policy.version,
           preferences: {
             addressBasis: "registered_profile",
-            certificateLanguage: "bn",
+            certificateLanguage: deliveryLang,
             deliveryMode: "digital_copy",
             urgency: "normal",
           },

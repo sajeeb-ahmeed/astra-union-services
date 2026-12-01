@@ -35,6 +35,7 @@ import {
 import { citizenReferenceExists, mintReference } from "./references.js";
 import { recordRegistrationDemand } from "./demand.js";
 import type { Auth } from "./app.js";
+import { canManageOrderPolicies } from "./orders.js";
 import {
   lockAccount,
   accountTransaction,
@@ -1521,15 +1522,17 @@ managementRouter.put(
 managementRouter.get(
   "/admin/services",
   wrap(async (req, res) => {
-    const a = role(req, ["admin"]);
+    const a = role(req, ["admin", "approver"]);
     res.json({
-      items: await transaction(a.tenantId!, async (db) =>
-        (
+      items: await transaction(a.tenantId!, async (db) => {
+        if (!(await canManageOrderPolicies(db, a)))
+          fail(403, "ROLE_DENIED", "This role is not permitted.");
+        return (
           await db.query(
             "SELECT c.*,s.name_bn,s.name_en FROM tenant_service_configuration c JOIN service_catalog s USING(service_no) ORDER BY service_no",
           )
-        ).rows.map(camelRow),
-      ),
+        ).rows.map(camelRow);
+      }),
     });
   }),
 );

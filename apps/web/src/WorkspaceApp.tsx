@@ -86,6 +86,7 @@ import {
   readGeography,
 } from "./GeographyFields.js";
 const AdminWorkspace = lazyWithRetry(() => import("./AdminWorkspace.js"), (m) => m.AdminWorkspace);
+const OrderPolicySettings = lazyWithRetry(() => import("./OrderPolicySettings.js"), (m) => m.OrderPolicySettings);
 // UIUX-FIX-01 #15: owner-only and finance-only panels are lazy chunks, so
 // citizens/chairmen never download platform-management or finance code.
 const OwnerOperations = lazyWithRetry(() => import("./OwnerOperations.js"), (m) => m.OwnerOperations);
@@ -157,6 +158,7 @@ const labels: Record<string, string> = {
   payments: "Payments and receipts",
   owner: "Platform management",
   admin: "Office administration",
+  "fee-policies": "Application fee policies",
   security: "Account settings",
   profile: "My profile",
   prints: "Print requests",
@@ -179,6 +181,7 @@ const localized: Record<string, string> = {
   payments: "পেমেন্ট ও রসিদ",
   owner: "প্ল্যাটফর্ম ব্যবস্থাপনা",
   admin: "অফিস ব্যবস্থাপনা",
+  "fee-policies": "আবেদন ফি নীতি",
   security: "অ্যাকাউন্ট সেটিংস",
   profile: "আমার প্রোফাইল",
   prints: "প্রিন্ট অনুরোধ",
@@ -207,7 +210,7 @@ const NAV_GROUPS: { title: { bn: string; en: string }; pages: string[] }[] = [
   },
   {
     title: { bn: "অফিস", en: "Office" },
-    pages: ["citizens", "prints", "payments", "billing", "reports", "admin"],
+    pages: ["citizens", "prints", "payments", "billing", "reports", "admin", "fee-policies"],
   },
   {
     title: { bn: "অ্যাকাউন্ট", en: "Account" },
@@ -797,6 +800,7 @@ export function WorkspaceApp({
   } | null>(null);
   const [globalFocus, setGlobalFocus] = useState(false);
   const [tabSheet, setTabSheet] = useState(false);
+  const [canManageOrderPolicies, setCanManageOrderPolicies] = useState(false);
 
   useEffect(() => {
     const q = globalQuery.trim();
@@ -1011,6 +1015,7 @@ export function WorkspaceApp({
         billingResult,
         tenantResult,
         gatewayResult,
+        orderPolicyAccessResult,
       ] = await Promise.all([
         guarded("services", api("/services"), { items: [] }),
         // CH-009: the shared register is NOT paginated — the Citizens
@@ -1048,9 +1053,13 @@ export function WorkspaceApp({
         ["admin", "finance"].includes(role)
           ? api("/billing/gateway-availability").catch(() => null)
           : Promise.resolve(null),
+        role === "approver"
+          ? api("/admin/order-policy-access").catch(() => ({ allowed: false }))
+          : Promise.resolve({ allowed: role === "admin" }),
       ]);
       if (epoch !== refreshEpoch.current) return;
       if (!errors.services) setCatalog(items(servicesResult));
+      setCanManageOrderPolicies(Boolean(orderPolicyAccessResult?.allowed));
       // CH-004: null when the list fetch failed (see above) — keep the
       // previously loaded rows and total instead of wiping the list.
       if (applicationResult) {
@@ -1223,6 +1232,7 @@ export function WorkspaceApp({
       setAppTotal(0);
       setFilter("");
       setDetail(null);
+      setCanManageOrderPolicies(false);
       setPage("home");
     });
   }
@@ -1294,6 +1304,7 @@ export function WorkspaceApp({
         : !["owner", "support", "bioDataList", "holding-information", "emergency", "permanent-address-edit"].includes(p) &&
           (p !== "citizens" || role !== "citizen") &&
           (p !== "admin" || role === "admin") &&
+          (p !== "fee-policies" || (role === "approver" && canManageOrderPolicies)) &&
           (p !== "pending" ||
             ["staff", "admin", "reviewer", "approver"].includes(role)) &&
           (p !== "reports" || finance) &&
@@ -5222,6 +5233,10 @@ export function WorkspaceApp({
               <PaymentsWorkspace role={role} />
             )}
           {tx(page === "admin" && role === "admin" && <AdminWorkspace />)}
+          {page === "fee-policies" &&
+            (role === "admin" || (role === "approver" && canManageOrderPolicies)) && (
+              <OrderPolicySettings services={catalog} />
+            )}
           {tx(page === "security" && <AccountSecurity role={role} />)}
           {/* FULL-UIUX-01: the staff guide opens as a themed in-workspace
               page (the accordion), not a trip out to the public shell. */}

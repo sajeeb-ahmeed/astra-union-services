@@ -111,7 +111,7 @@ async function scanAttachmentClean(pdf: Buffer): Promise<void> {
     signatureVersion: "synthetic-1",
     signatureUpdatedAt: new Date().toISOString(),
   };
-  for (let attempt = 0; attempt < 25; attempt++) {
+  for (let attempt = 0; attempt < 500; attempt++) {
     const claimResponse = await fetch(
       `${api}/internal/attachment-scans/claim`,
       { method: "POST", headers, body: JSON.stringify(identity) },

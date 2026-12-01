@@ -184,4 +184,47 @@ test("Part A2/A4: /public/union/register creates union + logo/watermark + single
   assert.equal(login.status, 200, JSON.stringify(login.body));
   assert.equal(login.body.user.role, "approver");
   assert.equal(login.body.tenant.id, created.body.id);
+
+  // SPARK E2E BUG-1 verification:
+  // 1) Initial order policies exist automatically for money services [1, 41, 42]
+  const rawSetCookie = login.headers.getSetCookie?.() ?? [login.headers.get("set-cookie") ?? ""];
+  const chairmanSession = {
+    cookie: rawSetCookie.map((c) => c.split(";")[0]).filter(Boolean).join("; "),
+    csrf: login.body.csrfToken as string,
+  };
+  for (const no of [1, 41, 42]) {
+    const opt = await req("GET", `/services/${no}/order-options`, undefined, chairmanSession);
+    assert.equal(opt.status, 200, JSON.stringify(opt.body));
+    assert.equal(opt.body.configured, true, `service ${no} must have initial order policy`);
+    assert.equal(opt.body.policy.version, 1);
+  }
+
+  // 2) Sole Chairman (Model Lock A4, zero separate admin) can inspect & publish order policies across all 47 services
+  const access = await req("GET", "/admin/order-policy-access", undefined, chairmanSession);
+  assert.equal(access.status, 200);
+  assert.equal(access.body.allowed, true);
+  const svcList = await req("GET", "/admin/services", undefined, chairmanSession);
+  assert.equal(svcList.status, 200);
+  assert.equal(svcList.body.items.length, 47);
+
+  for (const [serviceNo, expectedVersion] of [[2, 0], [41, 1], [42, 1], [47, 0]] as const) {
+    const pub = await req(
+      "POST",
+      `/admin/services/${serviceNo}/order-policies`,
+      {
+        expectedVersion,
+        statutoryFeeMinor: 0,
+        processingFeeMinor: 0,
+        emergencySurchargeMinor: 0,
+        deliveryFeesMinor: { office_collection: 0, digital_copy: 0 },
+        deliveryModes: ["digital_copy", "office_collection"],
+        urgencies: ["normal"],
+        charterDays: 3,
+        reason: `Chairman policy publish for service ${serviceNo}`,
+      },
+      chairmanSession,
+    );
+    assert.equal(pub.status, 201, `service ${serviceNo}: ${JSON.stringify(pub.body)}`);
+    assert.equal(pub.body.policy.version, expectedVersion + 1);
+  }
 });

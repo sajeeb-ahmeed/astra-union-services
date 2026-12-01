@@ -149,6 +149,12 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M9.5 11.5h5M12 9v5" />
     </>
   ),
+  "fee-policies": (
+    <>
+      <rect x="3.5" y="6" width="17" height="12" rx="2" />
+      <path d="M3.5 10h17M7 14.5h4" />
+    </>
+  ),
   security: (
     <>
       <path d="M12 4 5 7v5c0 4.5 3 7.2 7 8.5 4-1.3 7-4 7-8.5V7Z" />

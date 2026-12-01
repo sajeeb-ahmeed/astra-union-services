@@ -541,16 +541,20 @@ publicProttoyonAdminRouter.post(
         );
       }
 
-      // Service 1 requires an order policy row for issuance (AMOUNTS_REQUIRED gate); create a zero-total policy with charter days.
-      const svc1 = byServiceNo.get(1);
-      if (svc1?.enabled) {
+      // Money services (#1 holding tax, #41 premises licence, #42 trade licence) require an order policy row
+      // on issuance (AMOUNTS_REQUIRED gate); seed an initial zero-total policy with Step 3 charter days so
+      // newly created unions immediately support citizen submissions and certificate issuance before gateway setup.
+      for (const moneyServiceNo of [1, 41, 42]) {
+        const svcCfg = byServiceNo.get(moneyServiceNo);
+        if (!svcCfg?.enabled) continue;
+        const charter = svcCfg.charterDays >= 1 ? Math.min(365, svcCfg.charterDays) : 3;
         await db.query(
           `INSERT INTO service_order_policies(
              tenant_id, service_no, version, statutory_fee_minor, processing_fee_minor,
              emergency_surcharge_minor, office_collection_fee_minor, digital_copy_fee_minor,
              delivery_modes, urgencies, charter_days, reason, created_by
-           ) VALUES($1,1,1,0,0,0,0,0,ARRAY['digital_copy','office_collection']::text[],ARRAY['normal']::text[],$2,'Initial union onboarding holding-tax policy',$3)`,
-          [tenantId, svc1.charterDays >= 1 ? svc1.charterDays : 3, chairmanId],
+           ) VALUES($1,$2,1,0,0,0,0,0,ARRAY['digital_copy','office_collection']::text[],ARRAY['normal']::text[],$3,'Initial union onboarding fee policy',$4)`,
+          [tenantId, moneyServiceNo, charter, chairmanId],
         );
       }
 
