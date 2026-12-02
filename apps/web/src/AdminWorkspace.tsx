@@ -8,12 +8,18 @@ import { CouponSettings } from "./CouponSettings.js";
 import { BkashMerchantSettings, PaymentMerchantSettings } from "./PaymentMerchantSettings.js";
 import { AccountSessions } from "./AccountSessions.js";
 import { AccountMfa } from "./AccountMfa.js";
+import { lazyWithRetry } from "./AsyncPanel.js";
 import {
   GeographyFields,
   geographyPayload,
   emptyGeography,
   readGeography,
 } from "./GeographyFields.js";
+
+const AdminTicketsPanel = lazyWithRetry(
+  () => import("./PartCImprovements.js"),
+  (m) => m.AdminTicketsPanel,
+);
 
 const read = (o: any, a: string, b: string) => o?.[a] ?? o?.[b] ?? "";
 export function AccountSecurity({ role }: { role?: string }) {
@@ -868,6 +874,9 @@ export function AdminWorkspace() {
           </>
         ),
       )}
+      <React.Suspense fallback={null}>
+        <AdminTicketsPanel />
+      </React.Suspense>
     </>
   );
 }

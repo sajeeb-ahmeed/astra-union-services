@@ -58,14 +58,22 @@ export function ShortSignupForm({
   const [pageError, setPageError] = useState("");
   const [taken, setTaken] = useState<"email" | "mobile" | null>(null);
   const [working, setWorking] = useState(false);
-  // S-001: a short signup without a verified code creates the account with the
-  // mobile PENDING — mobile sign-in stays blocked until the holder proves the
-  // number with a code. The panel below completes that proof, then signs the
-  // citizen straight in with the mobile they just verified.
-  const [pending, setPending] = useState<{ mobile: string; password: string; result: ShortSignupResult } | null>(null);
+  // R23 OTP-FIRST REGISTRATION: for BOTH mobile-only AND email+mobile paths,
+  // validate inputs via /auth/signup/precheck, send a 6-digit code via
+  // /auth/otp/signup, verify the code via /auth/otp/verify, and ONLY THEN
+  // create the account with POST /auth/signup carrying the verified otpToken.
+  const [pending, setPending] = useState<{
+    name: string;
+    mobile: string;
+    password: string;
+    email?: string;
+    photo?: { mimeType: Photo["mimeType"]; base64: string };
+    result: ShortSignupResult;
+  } | null>(null);
   const [otpChallenge, setOtpChallenge] = useState<string | null>(null);
   const [otpCode, setOtpCode] = useState("");
   const [otpMessage, setOtpMessage] = useState("");
+  const [otpError, setOtpError] = useState("");
   const [otpBusy, setOtpBusy] = useState(false);
   const [otpWaitUntil, setOtpWaitUntil] = useState(0);
   const [otpNow, setOtpNow] = useState(Date.now());
@@ -125,48 +133,34 @@ export function ShortSignupForm({
     setPageError("");
     setErrors({});
     setTaken(null);
-    const mobile = asciiDigits(form.mobile.trim());
+    const mobileInput = asciiDigits(form.mobile.trim());
+    const emailInput = form.email.trim();
+    const payloadDraft = {
+      name: form.name.trim(),
+      mobile: mobileInput,
+      password: form.password,
+      ...(emailInput ? { email: emailInput } : {}),
+      ...(photo ? { photo: { mimeType: photo.mimeType, base64: photo.base64 } } : {}),
+    };
     try {
-      const created: any = await api("/auth/signup", "POST", {
-        name: form.name.trim(),
-        mobile,
-        password: form.password,
-        ...(form.email.trim() ? { email: form.email.trim() } : {}),
-        ...(photo ? { photo: { mimeType: photo.mimeType, base64: photo.base64 } } : {}),
-      });
-      const result: ShortSignupResult = form.email.trim()
-        ? { signInWith: "email", identifier: form.email.trim().toLowerCase() }
-        : { signInWith: "mobile", identifier: mobile };
-      // S-001: the mobile is pending until a code proves it. Email sign-in
-      // still works, so an account WITH an email signs straight in below;
-      // a mobile-only account stops here for the one-code proof instead of
-      // failing a sign-in it cannot pass yet.
-      if (result.signInWith === "mobile" && created?.mobileVerification === "pending") {
-        setPending({ mobile, password: form.password, result });
-        return;
-      }
-      // PORTAL-B: no second form — sign the new citizen in with the
-      // password they just typed and open their workspace. Anything
-      // unexpected (rate limit, a second factor) falls back to the
-      // "Account created → sign in" screen, so the account is never lost.
-      try {
-        const session: any = await api(
-          "/auth/login",
-          "POST",
-          result.signInWith === "email"
-            ? { email: result.identifier, password: form.password }
-            : { identifierType: "mobile", identifier: result.identifier, password: form.password },
-        );
-        if (session?.user?.id && !session.mfaRequired) {
-          adoptSession(session);
-          history.replaceState({}, "", "/");
-          window.dispatchEvent(new CustomEvent("astra:session-changed"));
-          return;
-        }
-      } catch {
-        // Fall through to the manual sign-in hand-over below.
-      }
-      onRegistered(result);
+      const check: any = await api("/auth/signup/precheck", "POST", payloadDraft);
+      const canonicalMobile = String(check?.mobile || mobileInput);
+      const otpRes: any = await api("/auth/otp/signup", "POST", { mobile: canonicalMobile });
+      const result: ShortSignupResult = emailInput
+        ? { signInWith: "email", identifier: emailInput.toLowerCase() }
+        : { signInWith: "mobile", identifier: canonicalMobile };
+      setPending({ ...payloadDraft, mobile: canonicalMobile, result });
+      setOtpChallenge(String(otpRes.challengeToken));
+      setOtpCode("");
+      setOtpError("");
+      setOtpMessage(
+        choose({
+          bn: "আপনার মোবাইলে ৬ অঙ্কের যাচাইকরণ কোড পাঠানো হয়েছে।",
+          en: "A 6-digit verification code has been sent to your mobile.",
+        }),
+      );
+      setOtpWaitUntil(Date.now() + (otpRes.resendAfterSeconds ?? 60) * 1000);
+      setOtpNow(Date.now());
     } catch (error) {
       const mapped = fieldErrors(error);
       const code = errorCode(error);
@@ -182,10 +176,7 @@ export function ShortSignupForm({
     }
   }
 
-  // S-001: pending-mobile verification — one code sent to the handset, then
-  // the mobile becomes a trusted sign-in identifier and the citizen is signed
-  // straight in. "Verify later" hands over to the normal sign-in screen; the
-  // account already exists and the number can be verified from settings.
+  // R23 OTP-FIRST: verify code first; only create account when OTP succeeds.
   if (pending) {
     const otpWait = Math.max(0, Math.ceil((otpWaitUntil - otpNow) / 1000));
     return (
@@ -193,8 +184,8 @@ export function ShortSignupForm({
         <h2 id="signup-verify-title">{choose({ bn: "মোবাইল নম্বর যাচাই করুন", en: "Verify your mobile number" })}</h2>
         <p>
           {choose({
-            bn: "আপনার অ্যাকাউন্ট তৈরি হয়েছে। মোবাইল দিয়ে সাইন ইন করার আগে নম্বরটি যাচাই করতে হবে — নিচের বোতামে চাপ দিয়ে ৬ ডিজিটের যাচাইকরণ কোড সংগ্রহ করুন (বা পরে লগইন করে যাচাই করুন)।",
-            en: "Your account is created. Before you can sign in with your mobile, verify the number using the button below (or verify after signing in).",
+            bn: "অ্যাকাউন্ট তৈরি সম্পন্ন করতে আপনার মোবাইল নম্বরে পাঠানো ৬ অঙ্কের যাচাইকরণ কোড দিন। কোড যাচাই ছাড়া অ্যাকাউন্ট তৈরি হবে না।",
+            en: "Enter the 6-digit verification code sent to your mobile number to complete registration. No account is created until the code is verified.",
           })}
         </p>
         <p className="hint">
@@ -208,15 +199,16 @@ export function ShortSignupForm({
             disabled={otpBusy || otpWait > 0}
             onClick={async () => {
               setOtpBusy(true);
+              setOtpError("");
               setOtpMessage("");
               try {
                 const r: any = await api("/auth/otp/signup", "POST", { mobile: pending.mobile });
                 setOtpChallenge(r.challengeToken);
                 setOtpWaitUntil(Date.now() + (r.resendAfterSeconds ?? 60) * 1000);
                 setOtpNow(Date.now());
-                setOtpMessage(choose({ bn: "কোড পাঠানো হয়েছে।", en: "Code sent." }));
+                setOtpMessage(choose({ bn: "নতুন কোড পাঠানো হয়েছে।", en: "New code sent." }));
               } catch (error) {
-                setOtpMessage((error as Error).message);
+                setOtpError((error as Error).message);
               } finally {
                 setOtpBusy(false);
               }
@@ -224,9 +216,7 @@ export function ShortSignupForm({
           >
             {otpWait > 0
               ? choose({ bn: `আবার পাঠান (${otpWait} সে.)`, en: `Resend (${otpWait}s)` })
-              : otpChallenge
-                ? choose({ bn: "আবার কোড পাঠান", en: "Resend code" })
-                : choose({ bn: "কোড পাঠান", en: "Send code" })}
+              : choose({ bn: "আবার কোড পাঠান", en: "Resend code" })}
           </button>
         </div>
         {otpChallenge && (
@@ -239,7 +229,10 @@ export function ShortSignupForm({
                 autoComplete="one-time-code"
                 maxLength={6}
                 value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                onChange={(e) => {
+                  setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                  if (otpError) setOtpError("");
+                }}
               />
             </label>
             <div className="actions">
@@ -249,19 +242,29 @@ export function ShortSignupForm({
                 disabled={otpBusy || otpCode.length !== 6}
                 onClick={async () => {
                   setOtpBusy(true);
+                  setOtpError("");
                   setOtpMessage("");
                   try {
-                    await api("/auth/otp/verify-mobile", "POST", {
+                    await api("/auth/otp/verify", "POST", {
                       challengeToken: otpChallenge,
                       code: otpCode,
+                    });
+                    await api("/auth/signup", "POST", {
+                      name: pending.name,
                       mobile: pending.mobile,
+                      password: pending.password,
+                      ...(pending.email ? { email: pending.email } : {}),
+                      ...(pending.photo ? { photo: pending.photo } : {}),
+                      otpToken: otpChallenge,
                     });
                     try {
-                      const session: any = await api("/auth/login", "POST", {
-                        identifierType: "mobile",
-                        identifier: pending.mobile,
-                        password: pending.password,
-                      });
+                      const session: any = await api(
+                        "/auth/login",
+                        "POST",
+                        pending.result.signInWith === "email"
+                          ? { email: pending.result.identifier, password: pending.password }
+                          : { identifierType: "mobile", identifier: pending.mobile, password: pending.password },
+                      );
                       if (session?.user?.id && !session.mfaRequired) {
                         adoptSession(session);
                         history.replaceState({}, "", "/");
@@ -273,21 +276,36 @@ export function ShortSignupForm({
                     }
                     onRegistered(pending.result);
                   } catch (error) {
-                    setOtpMessage((error as Error).message);
+                    setOtpError((error as Error).message);
                   } finally {
                     setOtpBusy(false);
                   }
                 }}
               >
-                {choose({ bn: "যাচাই করুন ও সাইন ইন করুন", en: "Verify and sign in" })}
+                {choose({ bn: "যাচাই করুন ও অ্যাকাউন্ট তৈরি করুন", en: "Verify and create account" })}
               </button>
             </div>
           </>
         )}
+        {otpError && (
+          <p role="alert" className="du-field-error" data-testid="signup-otp-error">
+            {otpError}
+          </p>
+        )}
         {otpMessage && <p role="status">{otpMessage}</p>}
         <p>
-          <button type="button" className="text-button" onClick={() => onRegistered(pending.result)}>
-            {choose({ bn: "পরে যাচাই করব — সাইন ইন পাতায় যান", en: "Verify later — go to the sign-in page" })}
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setPending(null);
+              setOtpChallenge(null);
+              setOtpCode("");
+              setOtpError("");
+              setOtpMessage("");
+            }}
+          >
+            {choose({ bn: "তথ্য পরিবর্তন করুন", en: "Back to edit details" })}
           </button>
         </p>
       </section>

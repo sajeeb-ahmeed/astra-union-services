@@ -186,6 +186,16 @@ function CertificateVerification({
                             ],
                           ]
                         : []),
+                      [
+                        choose({ bn: "ডিজিটাল প্রমাণ", en: "Digital authenticity" }),
+                        choose(
+                          String(verification.status ?? "") === "REVOKED"
+                            ? { bn: "বাতিলকৃত সনদ", en: "Revoked Certificate" }
+                            : verification.demo
+                              ? { bn: "নমুনা সনদ (যাচাইকৃত)", en: "Demo Record (Verified)" }
+                              : { bn: "ডিজিটাল QR যাচাইকৃত ও বৈধ", en: "Digitally QR-Verified & Authentic" },
+                        ),
+                      ],
                     ].map(([label, content]) => (
                       <React.Fragment key={label}>
                         <dt>{label}</dt>
@@ -952,6 +962,10 @@ function App() {
   ) : (
     <SessionApp />
   );
+}
+
+if (typeof navigator !== "undefined" && typeof location !== "undefined" && location.protocol === "https:" && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
 
 createRoot(document.getElementById("root")!).render(

@@ -29,6 +29,10 @@ import { ProfileCompletionCard, profileGapsFor } from "./ProfileCompletion.js";
 import { citizenFormDefaults } from "./citizen-prefill.js";
 import "./service-flow.css";
 
+const ServiceFlowAssistBar = React.lazy(() =>
+  import("./PartCImprovements.js").then((m) => ({ default: m.ServiceFlowAssistBar })),
+);
+
 const steps = [
   { bn: "নাগরিক", en: "Citizen" },
   { bn: "আবেদনের তথ্য", en: "Application form" },
@@ -329,6 +333,17 @@ export function ServiceFlow({
   const [searchFailed, setSearchFailed] = useState(false);
   const [citizen, setCitizen] = useState<any>(initialCitizen);
   const [payload, setPayload] = useState<Record<string, any>>({});
+  const offlineDraftKey = `astra.draft.${serviceNo}`;
+  const [restorableDraft, setRestorableDraft] = useState<Record<string, any> | null>(() => {
+    try {
+      const raw = localStorage.getItem(`astra.draft.${serviceNo}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" && Object.keys(parsed).length > 0 ? parsed : null;
+    } catch {
+      return null;
+    }
+  });
   const [issues, setIssues] = useState<readonly ValidationIssue[]>([]);
   const [order, setOrder] = useState<IntakeOrderState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -385,6 +400,16 @@ export function ServiceFlow({
       setStep(3);
     }
   }, [feeStepEmpty, step]);
+
+  useEffect(() => {
+    if (step === 1 && Object.keys(payload).length > 0) {
+      try {
+        localStorage.setItem(offlineDraftKey, JSON.stringify(payload));
+      } catch {
+        // ignore quota errors in private mode
+      }
+    }
+  }, [step, payload, offlineDraftKey]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -659,6 +684,12 @@ export function ServiceFlow({
           ...(langChoice ? { certificateLanguages: langChoice } : {}),
         });
         setResult({ id, reference, state: "SUBMITTED" });
+        setRestorableDraft(null);
+        try {
+          localStorage.removeItem(offlineDraftKey);
+        } catch {
+          // ignore
+        }
         // FULL-UIUX-01 (B20): mark the just-submitted reference so the
         // applications list can surface it at the top with a "new" badge.
         try {
@@ -837,6 +868,57 @@ export function ServiceFlow({
               {choose({ bn: "আবেদনকারী: ", en: "Applicant: " })}
               <strong>{citizenName(citizen)}</strong>
             </p>
+            {restorableDraft && (
+              <div
+                data-testid="offline-draft-banner"
+                style={{
+                  marginBottom: "0.65rem",
+                  padding: "0.55rem 0.75rem",
+                  background: "#fffbeb",
+                  border: "1px solid #f59e0b",
+                  borderRadius: 8,
+                  display: "flex",
+                  gap: "0.5rem",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                }}
+              >
+                <span>{choose({ bn: "পূর্বে সংরক্ষিত অফলাইন খসড়া পাওয়া গেছে।", en: "Saved offline draft found." })}</span>
+                <button
+                  type="button"
+                  data-testid="restore-offline-draft-btn"
+                  onClick={() => {
+                    setPayload((cur) => ({ ...cur, ...restorableDraft }));
+                    setRestorableDraft(null);
+                  }}
+                >
+                  {choose({ bn: "পুনরুদ্ধার করুন", en: "Restore draft" })}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setRestorableDraft(null);
+                    try {
+                      localStorage.removeItem(offlineDraftKey);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                >
+                  {choose({ bn: "বাদ দিন", en: "Discard" })}
+                </button>
+              </div>
+            )}
+            <React.Suspense fallback={null}>
+              <ServiceFlowAssistBar
+                serviceNo={serviceNo}
+                serviceTitle={title}
+                fieldIds={formSchema.sections.flatMap((s) => s.fields.map((f) => f.id))}
+                currentPayload={payload}
+                onApplyParsed={(patch) => setPayload((cur) => ({ ...cur, ...patch }))}
+              />
+            </React.Suspense>
             {issues.length > 0 && (
               <div role="alert" className="error-summary" tabIndex={-1}>
                 <strong>{choose({ bn: "নিচের ঘরগুলো সংশোধন করুন", en: "Correct these fields" })}</strong>

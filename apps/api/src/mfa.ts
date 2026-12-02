@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import QRCode from "qrcode";
 import type { Auth } from "./app.js";
 import { pool, setActingUser, type DB } from "./db.js";
+import { enforceMaxSessionsOnLogin } from "./part-c-phase2-routes.js";
 import { ApiError, camelRow, fail } from "./models.js";
 import { checkPassword, digest, hashPassword, randomToken } from "./security.js";
 import { pendingReviewStatus } from "./office-registration.js";
@@ -182,6 +183,7 @@ async function createSession(db: DB, user: any, membership: any) {
   // A-013: the new session is inserted as the user signing in (migration 082
   // WITH CHECK user_id = astra.user_id).
   await setActingUser(db, user.id);
+  await enforceMaxSessionsOnLogin(db, user.id);
   await db.query(
     "INSERT INTO sessions(token_hash,user_id,tenant_id,csrf_token,expires_at) VALUES($1,$2,$3,$4,clock_timestamp()+interval '8 hours')",
     [digest(token), user.id, membership?.tenant_id ?? null, csrfToken],

@@ -177,6 +177,7 @@ function head({ title, description, canonicalPath, jsonLd = [], robots = "index,
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preload" href="/fonts/noto-sans-bengali-bengali-400-normal.woff2" as="font" type="font/woff2" crossorigin />
     ${jsonLd.map(jsonLdScript).join("\n    ")}
     ${styleTags.join("\n    ")}`;

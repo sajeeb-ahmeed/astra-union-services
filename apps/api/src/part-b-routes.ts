@@ -18,6 +18,7 @@ import {
 } from "./pdf.js";
 import { resolveCertificateAssets } from "./certificate-assets.js";
 import { certificateFeeSettings } from "./certificate-fees.js";
+import { calculateApplyBreakdown, resolveServiceFeeSchedule } from "./part-c-phase1-routes.js";
 import {
   citizenDataAvailable,
   decryptNumber,
@@ -143,6 +144,7 @@ partBRouter.get(
     const no = serviceNumber.parse(req.params.no);
     const data = await transaction(a.tenantId, async (db) => {
       const feeSettings = await certificateFeeSettings(db);
+      const schedule = await resolveServiceFeeSchedule(db, no);
       const policy = (
         await db.query(
           "SELECT version,statutory_fee_minor,processing_fee_minor,emergency_surcharge_minor,office_collection_fee_minor,digital_copy_fee_minor,charter_days,required_documents FROM service_order_policies WHERE tenant_id=$1 AND service_no=$2 ORDER BY version DESC LIMIT 1",
@@ -156,6 +158,12 @@ partBRouter.get(
       return {
         serviceNo: no,
         certificateFee: feeSettings,
+        serviceFeeSchedule: schedule,
+        breakdowns: {
+          bn: calculateApplyBreakdown(schedule, "bn"),
+          en: calculateApplyBreakdown(schedule, "en"),
+          bilingual: calculateApplyBreakdown(schedule, "bilingual"),
+        },
         orderPolicyConfigured: Boolean(policy),
         orderPolicy: policy ? camelRow(policy) : null,
         walletBalanceMinor: wallet ? Number(wallet.balance_minor) : null,
@@ -648,17 +656,20 @@ partBRouter.get(
         await db.query("SELECT * FROM certificate_fees WHERE tenant_id=$1 AND application_id=$2 AND status<>'CANCELLED' ORDER BY created_at DESC LIMIT 1", [a.tenantId, r.id])
       ).rows[0];
       const feeConfig = await certificateFeeSettings(db);
-      return { r, citizen: citizenRow(citizen)!, service, tenantRow, orderRow, certFee, feeConfig };
+      const applyPayment = (
+        await db.query("SELECT * FROM application_apply_payments WHERE tenant_id=$1 AND application_id=$2", [a.tenantId, r.id])
+      ).rows[0];
+      return { r, citizen: citizenRow(citizen)!, service, tenantRow, orderRow, certFee, feeConfig, applyPayment };
     });
-    const statutory = Number(info.orderRow?.statutory_fee_minor ?? 0);
-    const processing = Number(info.orderRow?.processing_fee_minor ?? 0);
+    const statutory = Number(info.orderRow?.statutory_fee_minor ?? info.applyPayment?.base_fee_minor ?? 0);
+    const processing = Number(info.orderRow?.processing_fee_minor ?? info.applyPayment?.facilitation_minor ?? 0);
     const urgent = Number(info.orderRow?.emergency_surcharge_minor ?? 0);
-    const delivery = Number(info.orderRow?.delivery_fee_minor ?? 0);
+    const delivery = Number(info.orderRow?.delivery_fee_minor ?? info.applyPayment?.extra_minor ?? 0);
     const certFeeMinor = Number(info.certFee?.amount_minor ?? 0);
     const grandTotal = statutory + processing + urgent + delivery + certFeeMinor;
     const paidLabel =
-      info.certFee?.status === "PAID" || ["SUBMITTED", "RESUBMITTED", "UNDER_REVIEW", "APPROVED", "ISSUED"].includes(info.r.state)
-        ? "পরিশোধিত / RECORDED AT SUBMIT"
+      info.certFee?.status === "PAID" || info.applyPayment?.status === "PAID" || ["SUBMITTED", "RESUBMITTED", "UNDER_REVIEW", "APPROVED", "ISSUED"].includes(info.r.state)
+        ? `পরিশোধিত (${info.applyPayment?.gateway ?? info.certFee?.payment_method ?? "RECORDED"}) / PAID`
         : "অপরিশোধিত / PENDING";
     const body = `
       <div class="meta">

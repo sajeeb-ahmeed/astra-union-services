@@ -2898,12 +2898,91 @@ function qrWithEmblem(qrDataUrl: string, emblemUrl: string | null, qrClass: stri
     : `<img class="${qrClass}" alt="" src="${escape(qrDataUrl)}">`;
 }
 
+function resolveCustomToken(key: string, ctx: DocContext): string {
+  const { input, bn } = ctx;
+  const standard: Record<string, unknown> = {
+    applicantName: bn ? input.citizen.full_name_bn : input.citizen.full_name_en,
+    fatherName: bn
+      ? input.citizen.father_name_bn || input.citizen.father_name_en
+      : input.citizen.father_name_en || input.citizen.father_name_bn,
+    motherName: bn
+      ? input.citizen.mother_name_bn || input.citizen.mother_name_en
+      : input.citizen.mother_name_en || input.citizen.mother_name_bn,
+    spouseName: bn
+      ? input.citizen.spouse_name_bn || input.citizen.spouse_name_en
+      : input.citizen.spouse_name_en || input.citizen.spouse_name_bn,
+    nid: bn ? bnDigits(text(input.identity?.nid)) : text(input.identity?.nid),
+    birthReg: bn ? bnDigits(text(input.identity?.birthReg)) : text(input.identity?.birthReg),
+    dateOfBirth: bn ? bnDigits(text(input.citizen.date_of_birth)) : text(input.citizen.date_of_birth),
+    address: bn ? input.citizen.address_bn : input.citizen.address_en,
+    presentAddress: bn
+      ? input.citizen.present_address_bn || input.citizen.address_bn
+      : input.citizen.present_address_en || input.citizen.address_en,
+    officeName: ctx.officeName,
+    officeAddress: ctx.officeAddressLine,
+    certificateNo: ctx.numberDisplay,
+    issueDate: ordDate(ctx.issued, bn),
+    serviceName: bn ? input.service.name_bn : input.service.name_en,
+  };
+  if (key in standard) return text(standard[key]);
+  const geo = input.geographyNames?.[key]?.[bn ? "bn" : "en"];
+  if (present(geo)) return text(geo);
+  const raw = input.payload?.[key];
+  if (typeof raw === "boolean") return bn ? (raw ? "হ্যাঁ" : "না") : raw ? "Yes" : "No";
+  if (Array.isArray(raw)) return String(raw.length);
+  return text(raw);
+}
+
+function renderSelectedTemplateFields(selectedFields: readonly string[], ctx: DocContext): string {
+  if (!selectedFields.length) return "";
+  const { input, bn } = ctx;
+  const stdLabels: Record<string, { bn: string; en: string }> = {
+    applicantName: { bn: "আবেদনকারীর নাম", en: "Applicant Name" },
+    fatherName: { bn: "পিতার নাম", en: "Father's Name" },
+    motherName: { bn: "মাতার নাম", en: "Mother's Name" },
+    spouseName: { bn: "স্বামী/স্ত্রীর নাম", en: "Spouse Name" },
+    nid: { bn: "জাতীয় পরিচয়পত্র নং", en: "NID No" },
+    birthReg: { bn: "জন্ম নিবন্ধন নং", en: "Birth Reg No" },
+    dateOfBirth: { bn: "জন্ম তারিখ", en: "Date of Birth" },
+    address: { bn: "স্থায়ী ঠিকানা", en: "Permanent Address" },
+    presentAddress: { bn: "বর্তমান ঠিকানা", en: "Present Address" },
+  };
+  const schemaMap = new Map(
+    (input.schema?.sections.flatMap((s) => s.fields) ?? []).map((f) => [f.id, f.label]),
+  );
+  const rows = selectedFields
+    .map((key) => {
+      const value = resolveCustomToken(key, ctx);
+      if (!value) return "";
+      const labelObj = stdLabels[key] ?? schemaMap.get(key);
+      const label = labelObj ? (bn ? labelObj.bn : labelObj.en) : key;
+      return `<tr><td class="fl">${escape(label)}</td><td class="fv">: ${escape(value)}</td></tr>`;
+    })
+    .filter(Boolean)
+    .join("");
+  return rows ? `<table class="fields custom-selected-fields">${rows}</table>` : "";
+}
+
+function renderCustomTemplateBody(
+  templateText: string,
+  ctx: DocContext,
+  selectedFields: readonly string[],
+): string {
+  const rendered = templateText
+    .replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, key: string) => resolveCustomToken(key, ctx) || "—")
+    .split(/\n{2,}/)
+    .map((para) => `<p>${escape(para.trim()).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+  return `<div class="custom-body">${rendered}</div>${renderSelectedTemplateFields(selectedFields, ctx)}`;
+}
+
 /* ---------- document assembly ---------- */
 export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): string {
   const official = process.env.ISSUANCE_MODE === "official";
   const bn = effectiveDeliveryLanguage(rawInput.payload) !== "en"; // samples are single-language; bilingual renders Bangla (flagged)
   const serviceNo = rawInput.service.service_no ?? 0;
   const input: PdfInput = { ...rawInput, payload: refMatchAliases(serviceNo, rawInput.payload, rawInput.schema, bn) };
+  const tpl = input.customTemplate && input.customTemplate.enabled !== false ? input.customTemplate : undefined;
   const format = certificatePageFormat(serviceNo);
   const issued = input.issuedAt ? new Date(input.issuedAt) : new Date();
   const origin = (() => {
@@ -2920,8 +2999,8 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
     official,
     origin,
     numberDisplay: bn ? bnDigits(input.number) : latinDigits(input.number),
-    officeName: bn ? input.tenant.name_bn : input.tenant.name_en,
-    officeAddressLine: officeLine(input, bn),
+    officeName: text(bn ? tpl?.headerBn : tpl?.headerEn) || (bn ? input.tenant.name_bn : input.tenant.name_en),
+    officeAddressLine: text(bn ? tpl?.addressBn : tpl?.addressEn) || officeLine(input, bn),
   };
   // CERT-REFINE-01 (A6): the printed URL carries Latin digits in BOTH
   // languages, and the QR payload is this same URL (pdf.ts encodes it).
@@ -2948,7 +3027,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
   const emblem = emblemUrl
     ? `<img class="emblem${format.orientation === "landscape" ? " emblem-l" : ""}" alt="" src="${emblemUrl}">`
     : "";
-  const title =
+  const defaultTitle =
     serviceNo === 47
       ? text(bn ? input.payload.certificate_type_bn : input.payload.certificate_type_en) ||
         (bn ? input.service.name_bn : input.service.name_en)
@@ -2985,6 +3064,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
               : bn
                 ? input.service.name_bn
                 : input.service.name_en;
+  const title = text(bn ? tpl?.titleBn : tpl?.titleEn) || defaultTitle;
   const isTrade = serviceNo === 42;
   // Prottoyon reference header (Md's order 25 Nov 2026): emblem → office
   // name → address → title. No government line, no office logo — neither
@@ -3002,19 +3082,27 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
   // 25 Nov 2026 15:21).
   const headerQr = qrDataUrl ? qrWithEmblem(qrDataUrl, emblemUrl, "qr") : "";
   const formHeader = `<div class="head-row"><div class="head-side">${headerQr}</div><header class="up-head">${emblem}<h1>${escape(ctx.officeName)}</h1><div class="office-address">${escape(ctx.officeAddressLine)}</div><h2 class="doc-title">${escape(title)}</h2></header><div class="head-side head-side-r">${citizenPhotoHtml(input)}</div></div>`;
-  const body = FORM_SERVICES.has(serviceNo)
+  const customBodyText = text(bn ? tpl?.bodyBn : tpl?.bodyEn);
+  const customFooterText = text(bn ? tpl?.footerBn : tpl?.footerEn);
+  const customFooterHtml = customFooterText ? `<p class="custom-footer">${escape(customFooterText)}</p>` : "";
+  const selectedFieldKeys = tpl?.selectedFields ?? [];
+  const body = customBodyText
+    ? `${formHeader}
+       <div class="numline"><span class="numline-no">${bn ? "সনদ নং:-" : "Certificate No:-"} ${plainNumberHtml(input.number, bn)}</span><span>${bn ? "ইস্যুর তারিখ:-" : "Date of Issue:-"} ${escape(ordDate(issued, bn))}</span></div>
+       ${renderCustomTemplateBody(customBodyText, ctx, selectedFieldKeys)}${customFooterHtml}`
+    : FORM_SERVICES.has(serviceNo)
     ? isTrade
-      ? tradeLicenceBody(ctx, emblem, qrDataUrl, emblemUrl)
+      ? `${tradeLicenceBody(ctx, emblem, qrDataUrl, emblemUrl)}${customFooterHtml}`
       : serviceNo === 1
-        ? `${formHeader}${taxReceiptBody(ctx)}`
+        ? `${formHeader}${taxReceiptBody(ctx)}${customFooterHtml}`
         : serviceNo === 41
-          ? `${formHeader}${premisesLicenceBody(ctx)}`
+          ? `${formHeader}${premisesLicenceBody(ctx)}${customFooterHtml}`
           : serviceNo === 46
             ? transportCardBody(ctx, qrDataUrl, emblemUrl)
-            : `${formHeader}${genericFormBody(ctx)}`
+            : `${formHeader}${genericFormBody(ctx)}${renderSelectedTemplateFields(selectedFieldKeys, ctx)}${customFooterHtml}`
     : `${formHeader}
        <div class="numline"><span class="numline-no">${bn ? "সনদ নং:-" : "Certificate No:-"} ${plainNumberHtml(input.number, bn)}</span><span>${bn ? "ইস্যুর তারিখ:-" : "Date of Issue:-"} ${escape(ordDate(issued, bn))}</span></div>
-       ${paragraphBody(ctx, serviceNo)}`;
+       ${paragraphBody(ctx, serviceNo)}${renderSelectedTemplateFields(selectedFieldKeys, ctx)}${customFooterHtml}`;
   const issuerName = bn
     ? bundle.chairmanNameBn || bundle.chairmanNameEn || ""
     : bundle.chairmanNameEn || bundle.chairmanNameBn || "";
@@ -3288,5 +3376,9 @@ td.subpair>div span:last-child{flex:1;min-width:16mm;overflow-wrap:normal}
 .tl-sign-row{display:flex;justify-content:space-between;align-items:flex-start;margin-top:3mm}
 .tl-sign-row .sign-block{margin-top:0}
 .tl-admin{margin:0}
+.custom-body{margin-top:4mm;line-height:1.85;text-align:justify}
+.custom-body p{margin:0 0 2.5mm}
+.custom-selected-fields{margin-top:3mm}
+.custom-footer{margin-top:3mm;font-size:12.5px;color:#222}
 </style></head><body><div class="frame"></div><div class="frame-inner"></div>${sealImg}${bannerBits}<main data-template="7" data-delivery-language="${bn ? "bn" : "en"}"${isTrade ? ' class="tl-doc anchor-t"' : serviceNo === 46 ? ' class="card-doc"' : format.orientation === "landscape" ? ' class="anchor-l"' : ' class="anchor-p"'}><div class="body-wrap">${body}</div><div class="foot-wrap">${foot}</div>${honesty}</main></body></html>`;
 }

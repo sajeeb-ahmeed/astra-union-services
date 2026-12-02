@@ -136,6 +136,8 @@ test(
       await signIn(owner, "owner@astra.demo.test");
       await owner.goto(`${origin}/#/owner/certificate-fees`);
       await owner.getByTestId("owner-wallet-queues").waitFor();
+      await owner.getByTestId("owner-service-fees-matrix").waitFor();
+      await owner.screenshot({ path: path.join(proofDir, "owner-service-fees-matrix-1440.png"), fullPage: true });
       const approveBtn = owner.getByTestId("owner-wallet-queues").getByRole("button", { name: "Approve", exact: true }).first();
       if (await approveBtn.count()) {
         await approveBtn.click();

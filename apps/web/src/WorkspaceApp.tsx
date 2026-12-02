@@ -103,6 +103,10 @@ const PointsWallet = lazyWithRetry(() => import("./PointsWallet.js"), (m) => m.P
 const OwnerPricing = lazyWithRetry(() => import("./OwnerPricing.js"), (m) => m.OwnerPricing);
 const CertificateFeeDecision = lazyWithRetry(() => import("./CertificateFee.js"), (m) => m.CertificateFeeDecision);
 const OwnerCertificateFees = lazyWithRetry(() => import("./OwnerCertificateFees.js"), (m) => m.OwnerCertificateFees);
+const PartCCertificateBuilder = lazyWithRetry(() => import("./PartCCertificateBuilder.js"), (m) => m.PartCCertificateBuilder);
+const OwnerAnalyticsCharts = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.OwnerAnalyticsCharts);
+const HelpdeskPanel = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.HelpdeskPanel);
+const AdminTicketsPanel = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.AdminTicketsPanel);
 const OwnerPlans = lazyWithRetry(() => import("./OwnerPlans.js"), (m) => m.OwnerPlans);
 const OwnerBranding = lazyWithRetry(() => import("./OwnerBranding.js"), (m) => m.OwnerBranding);
 const OwnerSupportContact = lazyWithRetry(() => import("./OwnerSupportContact.js"), (m) => m.OwnerSupportContact);
@@ -139,6 +143,13 @@ const OwnerWalletQueues = lazyWithRetry(() => import("./PartBWorkspace.js"), (m)
 const TradeLicensesPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.TradeLicensesPage);
 const OfficeUserApprovalsPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.OfficeUserApprovalsPage);
 const CertificatesDownloadsAndRevocation = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.CertificatesDownloadsAndRevocation);
+const OwnerServiceFeesPanel = lazyWithRetry(() => import("./PartCOwnerFees.js"), (m) => m.OwnerServiceFeesPanel);
+const OwnerCommandHub = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerCommandHub);
+const OwnerServiceControlPanel = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerServiceControlPanel);
+const OwnerUserControlPanel = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerUserControlPanel);
+const OwnerAuditExplorer = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerAuditExplorer);
+const OwnerPlatformControlSettings = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerPlatformControlSettings);
+const AiAssistantWidget = lazyWithRetry(() => import("./AiAssistantWidget.js"), (m) => m.AiAssistantWidget);
 // W-009: one idempotency key per intended wallet adjustment, keyed by
 // tenant. The adjust form lives inside a tenants.map, so it cannot hold
 // per-form state; the key is minted on first submit, reused on retry (a
@@ -4357,6 +4368,9 @@ export function WorkspaceApp({
                               <option value="manual">{choose({ bn: "ম্যানুয়াল / অফলাইন", en: "Manual / offline" })}</option>
                               <option value="sonali">{choose({ bn: "সোনালী ব্যাংক", en: "Sonali Bank" })}</option>
                               <option value="sslcommerz">SSLCommerz</option>
+                              <option value="bkash">{choose({ bn: "বিকাশ (bKash)", en: "bKash" })}</option>
+                              <option value="nagad">{choose({ bn: "নগদ (Nagad)", en: "Nagad" })}</option>
+                              <option value="card">{choose({ bn: "কার্ড (Card)", en: "Card" })}</option>
                               {(staff || approver) && (
                                 <option value="wallet">{choose({ bn: "প্রশাসনিক ওয়ালেট", en: "Proshashonik wallet" })}</option>
                               )}
@@ -5464,6 +5478,10 @@ export function WorkspaceApp({
             page === "emergency" && (
               <AsyncPanel>
                 <CitizenEmergencyPage />
+                <React.Suspense fallback={null}>
+                  {["admin", "approver"].includes(role) && <AdminTicketsPanel />}
+                  <HelpdeskPanel />
+                </React.Suspense>
               </AsyncPanel>
             ),
           )}
@@ -5649,10 +5667,10 @@ export function WorkspaceApp({
                               align(current, false);
                               lastTop = current.getBoundingClientRect().top;
                             }
-                            if (++checks < 30) window.setTimeout(settle, 100);
+                            if (++checks < 50) window.setTimeout(settle, 100);
                           };
                           window.setTimeout(settle, 100);
-                        } else if (++tries < 100) window.setTimeout(bring, 50);
+                        } else if (++tries < 400) window.setTimeout(bring, 50);
                       };
                       window.setTimeout(bring, 0);
                     };
@@ -5807,6 +5825,10 @@ export function WorkspaceApp({
                   {/* W-012: global citizens / applications / certificates
                       totals, by state and by office. */}
                   <OwnerStatistics tenants={tenants} />
+                  <React.Suspense fallback={null}>
+                    <OwnerCommandHub />
+                    <OwnerAnalyticsCharts />
+                  </React.Suspense>
                 </section>
                 )}
                 {ownerSection === "health" && (
@@ -6038,6 +6060,9 @@ export function WorkspaceApp({
                   <OwnerOfficeDetail tenants={tenants} />
                   <OwnerOfficeUsers tenants={tenants} />
                   <OwnerBackup tenants={tenants} />
+                  <React.Suspense fallback={null}>
+                    <OwnerServiceControlPanel tenants={tenants} />
+                  </React.Suspense>
                 </section>
                 )}
                 {ownerSection === "demand" && (
@@ -6071,6 +6096,8 @@ export function WorkspaceApp({
                   <h2>{choose({ bn: "সনদ ফি ও অফিস যাচাই", en: "Certificate fees & office verification" })}</h2>
                   <React.Suspense fallback={null}>
                     <OwnerCertificateFees />
+                    <PartCCertificateBuilder />
+                    <OwnerServiceFeesPanel />
                     <OwnerWalletQueues />
                   </React.Suspense>
                 </section>
@@ -6091,12 +6118,18 @@ export function WorkspaceApp({
                 <section className="owner-section" id="owner-permissions">
                   <h2>{choose({ bn: "অনুমতি", en: "Permissions" })}</h2>
                   <OwnerAccountRequests />
+                  <React.Suspense fallback={null}>
+                    <OwnerUserControlPanel tenants={tenants} />
+                  </React.Suspense>
                 </section>
                 )}
                 {ownerSection === "audit" && (
                 <section className="owner-section" id="owner-audit">
                   <h2>{choose({ bn: "অডিট", en: "Audit" })}</h2>
                   <OwnerAudit />
+                  <React.Suspense fallback={null}>
+                    <OwnerAuditExplorer />
+                  </React.Suspense>
                 </section>
                 )}
                 {ownerSection === "settings" && (
@@ -6108,6 +6141,9 @@ export function WorkspaceApp({
                   <OwnerPublicDataPurge />
                   <OwnerGatewayStatus />
                   <AccountSessions />
+                  <React.Suspense fallback={null}>
+                    <OwnerPlatformControlSettings />
+                  </React.Suspense>
                 </section>
                 )}
                 </div>
@@ -6658,6 +6694,16 @@ export function WorkspaceApp({
           </nav>
         </>
       )}
+      <React.Suspense fallback={null}>
+        <AiAssistantWidget
+          authenticated={true}
+          role={role}
+          surface="workspace"
+          serviceNo={page === "flow" ? (flowService ?? undefined) : undefined}
+          currentPath={page}
+          onNavigatePage={(p) => nav(p)}
+        />
+      </React.Suspense>
     </div>
   );
 }

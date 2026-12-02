@@ -428,17 +428,26 @@ export function ApplicationOrder({
               <li>{label("জাতীয় পরিচয়পত্র / জন্ম নিবন্ধন ও প্রযোজ্য প্রমাণপত্র", "NID / Birth registration and supporting documents")}</li>
             )}
           </ul>
-          {feePreview?.certificateFee && (
-            <p className="hint">
-              {label(
-                `প্ল্যাটফর্ম সনদ ফি — বাংলা: ৳${money(feePreview.certificateFee.feeBnMinor)}, ইংরেজী: ৳${money(feePreview.certificateFee.feeEnMinor)}`,
-                `Certificate fee — Bangla: ৳${money(feePreview.certificateFee.feeBnMinor)}, English: ৳${money(feePreview.certificateFee.feeEnMinor)}`,
-              )}
-              {feePreview.walletBalanceMinor != null && (
-                <> · {label(`প্রশাসনিক ওয়ালেট: ৳${money(feePreview.walletBalanceMinor)}`, `Wallet: ৳${money(feePreview.walletBalanceMinor)}`)}</>
-              )}
-            </p>
-          )}
+          {(feePreview?.breakdowns || feePreview?.certificateFee) && (() => {
+            const activeLang = (certificateLanguage === "en" || certificateLanguage === "bilingual" ? certificateLanguage : "bn") as "bn" | "en" | "bilingual";
+            const b = feePreview?.breakdowns?.[activeLang];
+            return (
+              <p className="hint">
+                {b
+                  ? label(
+                      `ফি বিবরণ — অফিস ফি: ৳${money(b.baseFeeMinor)}, সহজীকরণ ফি: ৳${money(b.facilitationTotalMinor)}, সংযোজিত: ৳${money(b.extraMinor)}, মোট: ৳${money(b.totalMinor)}`,
+                      `Fee breakdown — Office fee: ৳${money(b.baseFeeMinor)}, Facilitation: ৳${money(b.facilitationTotalMinor)}, Extra: ৳${money(b.extraMinor)}, Total: ৳${money(b.totalMinor)}`,
+                    )
+                  : label(
+                      `প্ল্যাটফর্ম সনদ ফি — বাংলা: ৳${money(feePreview.certificateFee.feeBnMinor)}, ইংরেজী: ৳${money(feePreview.certificateFee.feeEnMinor)}`,
+                      `Certificate fee — Bangla: ৳${money(feePreview.certificateFee.feeBnMinor)}, English: ৳${money(feePreview.certificateFee.feeEnMinor)}`,
+                    )}
+                {feePreview.walletBalanceMinor != null && (
+                  <> · {label(`প্রশাসনিক ওয়ালেট: ৳${money(feePreview.walletBalanceMinor)}`, `Wallet: ৳${money(feePreview.walletBalanceMinor)}`)}</>
+                )}
+              </p>
+            );
+          })()}
         </div>
       )}
       <div className="field coupon-field">
@@ -469,6 +478,9 @@ export function ApplicationOrder({
           <option value="manual">{label("ম্যানুয়াল / অফলাইন পরিশোধ", "Manual / offline payment")}</option>
           <option value="sonali">{label("সোনালী ব্যাংক (Sonali Bank)", "Sonali Bank")}</option>
           <option value="sslcommerz">SSLCommerz</option>
+          <option value="bkash">{label("বিকাশ (bKash)", "bKash")}</option>
+          <option value="nagad">{label("নগদ (Nagad)", "Nagad")}</option>
+          <option value="card">{label("কার্ড (Visa / MasterCard)", "Card")}</option>
           <option value="wallet">{label("প্রশাসনিক ওয়ালেট (অফিস)", "Proshashonik wallet (office)")}</option>
         </select>
       </div>

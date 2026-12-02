@@ -1,5 +1,11 @@
 import React from "react";
 import { choose, useLanguage } from "./i18n.js";
+import { lazyWithRetry } from "./AsyncPanel.js";
+
+const GuideVideosPanel = lazyWithRetry(
+  () => import("./PartCImprovements.js"),
+  (m) => m.GuideVideosPanel,
+);
 
 type Text = { bn: string; en: string };
 type Section = { id: string; title: Text; who: Text; steps: Text[] };
@@ -137,6 +143,9 @@ export function UserGuide() {
           </details>
         ))}
       </div>
+      <React.Suspense fallback={null}>
+        <GuideVideosPanel />
+      </React.Suspense>
     </article>
   );
 }
