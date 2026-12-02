@@ -780,6 +780,50 @@ publicManagementRouter.get(
     });
   }),
 );
+async function validateShortSignupAvailability(short: z.infer<typeof shortSignupInput>) {
+  const mobile = normalizeIdentifier("mobile", short.mobile);
+  if (!mobile)
+    fieldFail(
+      422,
+      "IDENTIFIER_INVALID",
+      "০১ দিয়ে শুরু ১১ সংখ্যার মোবাইল নম্বর দিন। / Enter an 11-digit Bangladeshi mobile number starting with 01.",
+      "mobile",
+    );
+  if (!short.email && !identifiersAvailable())
+    fieldFail(
+      422,
+      "EMAIL_REQUIRED",
+      "এই সার্ভারে শুধু মোবাইল দিয়ে সাইন ইন চালু নেই — একটি ইমেইল দিন। / Mobile sign-in is not configured on this server — please add an email.",
+      "email",
+    );
+  if (short.photo) decodeUpload(short.photo);
+  if (
+    short.email &&
+    (await pool.query("SELECT auth_email_taken($1) AS taken", [short.email])).rows[0]?.taken
+  )
+    emailTaken();
+  const mobileDigest = identifierDigest("mobile", mobile);
+  if (
+    (
+      await pool.query(
+        "SELECT 1 FROM account_identifiers WHERE kind='mobile' AND digest=$1",
+        [mobileDigest],
+      )
+    ).rowCount
+  )
+    mobileTaken();
+  return mobile;
+}
+
+publicManagementRouter.post(
+  "/auth/signup/precheck",
+  wrap(async (req, res) => {
+    const short = shortSignupInput.parse(req.body);
+    const mobile = await validateShortSignupAvailability(short);
+    res.json({ ok: true, mobile });
+  }),
+);
+
 publicManagementRouter.post(
   "/auth/signup",
   wrap(async (req, res) => {

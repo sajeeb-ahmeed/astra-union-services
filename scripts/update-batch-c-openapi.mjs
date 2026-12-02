@@ -7036,6 +7036,28 @@ const ROUTES = [
     "hasBodyParse": false
   },
   {
+    "method": "post",
+    "path": "/api/v1/auth/signup/precheck",
+    "summary": "Validate citizen short-signup inputs and availability before sending OTP",
+    "description": "Validates name, mobile, password strength, optional email/photo, and identifier uniqueness without creating an account.",
+    "tag": "Auth",
+    "visibility": "public",
+    "source": "management.ts",
+    "roles": [],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": false,
+    "usesAuth": false,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [200],
+    "errorCodes": ["409:EMAIL_TAKEN", "409:IDENTIFIER_TAKEN", "422:IDENTIFIER_INVALID"],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
     "method": "get",
     "path": "/api/v1/public/guide-videos",
     "summary": "List bilingual tutorial guide videos",

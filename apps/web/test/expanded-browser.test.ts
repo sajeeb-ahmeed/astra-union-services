@@ -13,6 +13,7 @@ import {
   publishZeroFeePolicy,
 } from "./fixtures/issuance-fixtures.js";
 import { readRecoveryLink } from "./fixtures/email-outbox.js";
+import { readOtpCode } from "./fixtures/otp-outbox.js";
 const origin = "http://127.0.0.1:5173";
 async function browserInstance(): Promise<Browser> {
   const local = path.join(process.env.LOCALAPPDATA || "", "ms-playwright");
@@ -565,12 +566,17 @@ test(
       // legacy office with no declared geography) and applies there.
       await page.goto(`${origin}/register`);
       assert.equal(await page.locator("#signup-office").count(), 0, "no office picker at registration");
+      const regMobile = `015${String(unique).slice(-8)}`;
       await page.locator("#signup-name").fill("Browser Citizen");
-      await page.locator("#signup-mobile").fill(`015${String(unique).slice(-8)}`);
+      await page.locator("#signup-mobile").fill(regMobile);
       await page.locator("#signup-password").fill(password);
       await page.locator("#signup-email").fill(email);
+      const sentAt = Date.now();
       await page.getByRole("button", { name: "Create account", exact: true }).click();
-      // PORTAL-B: signup signs the new citizen straight in.
+      await page.locator("#signup-verify-title").waitFor();
+      await page.locator("#signup-verify-code").fill(await readOtpCode(regMobile.slice(-8), sentAt));
+      await page.getByRole("button", { name: "Verify and create account", exact: true }).click();
+      // PORTAL-B: verified OTP creates account and signs the new citizen straight in.
       await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
       await nav(page, /Service catalog|সেবার তালিকা/);
       await page

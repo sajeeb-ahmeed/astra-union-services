@@ -24237,6 +24237,45 @@
           "404:NOT_FOUND"
         ]
       }
+    },
+    "/api/v1/auth/signup/precheck": {
+      "post": {
+        "summary": "Validate citizen short-signup inputs and availability before sending OTP",
+        "description": "Validates name, mobile, password strength, optional email/photo, and identifier uniqueness without creating an account.",
+        "tags": [
+          "Auth"
+        ],
+        "x-visibility": "public",
+        "x-source": "apps/api/src/management.ts",
+        "security": [],
+        "x-rate-limit": "60 requests/min (mutationLimiter, http-hardening.ts)",
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/management.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "409:EMAIL_TAKEN",
+          "409:IDENTIFIER_TAKEN",
+          "422:IDENTIFIER_INVALID"
+        ]
+      }
     }
   },
   "tags": [
@@ -24327,8 +24366,8 @@
     "All other authenticated mutations": "session + CSRF required; no additional global limiter (per-route limiters are listed on the operation)"
   },
   "x-coverage": {
-    "documentedOperations": 329,
-    "documentedPaths": 289,
+    "documentedOperations": 330,
+    "documentedPaths": 290,
     "generatedBy": "scripts/update-batch-c-openapi.mjs (Batch C / A-001)",
     "note": "Counts are spec-side only; live coverage is enforced by scripts/check-openapi-coverage.mjs against the running Express route table."
   }

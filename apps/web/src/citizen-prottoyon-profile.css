@@ -190,13 +190,22 @@
 
 .cp-modal {
   width: min(860px, 100%);
-  max-height: min(92vh, 880px);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
   background: var(--du-surface, #fff);
   border-radius: 14px;
   border: 1px solid var(--du-line, #d9e2dc);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+}
+
+.cp-modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -228,7 +237,10 @@
 
 .cp-modal-body {
   padding: 18px 20px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 14px;
 }

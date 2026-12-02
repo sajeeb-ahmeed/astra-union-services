@@ -53,8 +53,12 @@ export function ConfirmDialog({
           boxShadow: "0 18px 40px rgba(0,0,0,0.22)",
           maxWidth: "440px",
           width: "100%",
+          maxHeight: "calc(100vh - 32px)",
+          overflowY: "auto",
+          overscrollBehavior: "contain",
           padding: "20px",
-          display: "grid",
+          display: "flex",
+          flexDirection: "column",
           gap: "12px",
         }}
       >

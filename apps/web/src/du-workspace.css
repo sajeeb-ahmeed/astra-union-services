@@ -847,7 +847,7 @@ tr.ax-row-new td {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 16px;
 }
 .ws-confirm {
   background: var(--du-surface);
@@ -856,6 +856,12 @@ tr.ax-row-new td {
   box-shadow: var(--du-shadow-raised);
   max-width: 440px;
   width: 100%;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 24px;
 }
 .ws-confirm h2 {
