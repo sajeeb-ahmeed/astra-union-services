@@ -31,6 +31,7 @@ async function browserInstance(): Promise<Browser> {
 }
 async function login(page: Page, email: string, password = "Demo-Phase1!") {
   await page.goto(`${origin}/login`);
+  await page.locator(`input[name="login-account-type"][value="${(/citizen|^signup-/i.test(String(email)) ? "citizen" : "administrative")}"]`).click();
   await page.getByLabel("Email or mobile number", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();

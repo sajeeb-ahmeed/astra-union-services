@@ -323,6 +323,7 @@ test("language browser: preference persists across public pages and authenticate
       assert.doesNotMatch(await page.locator("#public-content").getByRole("heading").first().innerText({ timeout: 5000 }), /Page not found|পৃষ্ঠা পাওয়া যায়নি/, route);
     }
     await page.goto(`${origin}/login`);
+    await page.locator('input[name="login-account-type"][value="administrative"]').click();
     await page.locator('#email').fill("admin@alpha.local.test");
     await page.locator('#password').fill("Demo-Phase1!");
     await page.getByRole("button", { name: /প্রবেশ করুন|সাইন ইন/ }).click();

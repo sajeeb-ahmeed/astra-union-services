@@ -55,6 +55,7 @@ async function browserInstance(): Promise<Browser> {
 }
 async function login(page: Page) {
   await page.goto(`${origin}/login`);
+  await page.locator('input[name="login-account-type"][value="citizen"]').click();
   await page
     .getByLabel("Email or mobile number", { exact: true })
     .fill("citizen@alpha.local.test");

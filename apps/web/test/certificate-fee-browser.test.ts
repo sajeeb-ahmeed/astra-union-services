@@ -86,6 +86,7 @@ test("CERT-FEE: the Chairman chooses English only, sees the fee, pays from the w
     const chair = await chairContext.newPage();
     chair.on("pageerror", (e) => errors.push(e.message));
     await chair.goto(`${origin}/login`);
+    await chair.locator('input[name="login-account-type"][value="administrative"]').click();
     await chair.getByLabel("Email or mobile number", { exact: true }).fill("approver@alpha.local.test");
     await chair.getByLabel("Password", { exact: true }).fill(seedPassword);
     await chair.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();

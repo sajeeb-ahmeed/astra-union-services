@@ -33,6 +33,7 @@ test("operations browser: the owner sees scanner health and pending queues first
     // panel showing the stale "All clear" state (see consoles).
     await ensurePendingScan(origin);
     await page.goto(`${origin}/login`);
+    await page.locator('input[name="login-account-type"][value="administrative"]').click();
     await page.getByLabel("Email or mobile number", { exact: true }).fill("owner@astra.demo.test");
     await page.getByLabel("Password", { exact: true }).fill("Demo-Phase1!");
     await page.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();

@@ -303,6 +303,7 @@ test("SPARK BUG-1 E2E: fresh /register/union -> Chairman publishes policy for 47
     await chairCtx.addInitScript(() => localStorage.setItem("astra.language", "en"));
     const chair = await chairCtx.newPage();
     await chair.goto(`${origin}/login`);
+    await chair.locator(`input[name="login-account-type"][value="${(/citizen/i.test(String(chairMobile)) ? "citizen" : "administrative")}"]`).click();
     await chair.getByLabel("Email or mobile number", { exact: true }).fill(chairMobile);
     await chair.getByLabel("Password", { exact: true }).fill(pass);
     await chair.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();
@@ -325,6 +326,7 @@ test("SPARK BUG-1 E2E: fresh /register/union -> Chairman publishes policy for 47
     const ownerPage = await ownerCtx.newPage();
     const ownerNotifPromise = ownerPage.waitForResponse((r) => r.url().includes("/api/v1/notifications"));
     await ownerPage.goto(`${origin}/login`);
+    await ownerPage.locator('input[name="login-account-type"][value="administrative"]').click();
     await ownerPage.getByLabel("Email or mobile number", { exact: true }).fill("owner@astra.demo.test");
     await ownerPage.getByLabel("Password", { exact: true }).fill(pass);
     await ownerPage.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();
@@ -359,6 +361,7 @@ test("SPARK BUG-1 E2E: fresh /register/union -> Chairman publishes policy for 47
     await citCtx.addInitScript(() => localStorage.setItem("astra.language", "en"));
     const citizen = await citCtx.newPage();
     await citizen.goto(`${origin}/login`);
+    await citizen.locator('input[name="login-account-type"][value="citizen"]').click();
     await citizen.getByLabel("Email or mobile number", { exact: true }).fill(citizenMobile);
     await citizen.getByLabel("Password", { exact: true }).fill(pass);
     await citizen.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();

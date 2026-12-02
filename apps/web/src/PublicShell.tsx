@@ -52,6 +52,8 @@ const DRAWER_EXTRA = [
   { href: "/privacy", bn: "গোপনীয়তা নীতি", en: "Privacy policy" },
   { href: "/terms", bn: "ব্যবহারের শর্তাবলী", en: "Terms of use" },
   { href: "/register-office", bn: "অফিস অ্যাকাউন্ট খুলুন", en: "Open an office account" },
+  // R21 (Md, 1 Dec 2026): the phone drawer carries the union-inclusion door too.
+  { href: "/register/union", bn: "ইউনিয়ন অন্তর্ভুক্তি", en: "Union inclusion" },
 ] as const;
 
 /** Pages outside the citizen portal's page set (and the home page's step
@@ -228,6 +230,16 @@ export function SiteHeader({
                 >
                   <ShellIcon name="building" />
                   {choose({ bn: "অফিস অ্যাকাউন্ট", en: "Office account" })}
+                </NavLink>
+                {/* R21 (Md, 1 Dec 2026): the top menu also carries the
+                    new-union inclusion door, beside login + registration. */}
+                <NavLink
+                  href="/register/union"
+                  onNavigate={onNavigate}
+                  className="du-btn du-btn-text du-btn-office"
+                >
+                  <ShellIcon name="building" />
+                  {choose({ bn: "ইউনিয়ন অন্তর্ভুক্তি", en: "Union inclusion" })}
                 </NavLink>
                 <NavLink href="/register" onNavigate={onNavigate} className="du-btn du-btn-ghost">
                   <ShellIcon name="user" />

@@ -860,12 +860,17 @@ app.post(
         "Too many sign-in attempts. Try again in one minute.",
       );
     // Phase 2b: email (as before) or { identifierType, identifier } for mobile, NID or birth registration.
+    // R21 (Md, 1 Dec 2026): the login corner carries a citizen/administrative
+    // account-type select (Prottoyon pattern). accountType is optional for
+    // older clients; when present, passwordLogin refuses a correct password
+    // presented at the wrong door (403 ACCOUNT_TYPE_MISMATCH).
     const data = z
       .union([
         z
           .object({
             email: z.string().email().max(150),
             password: z.string().min(1).max(200),
+            accountType: z.enum(["citizen", "administrative"]).optional(),
           })
           .strict(),
         z
@@ -873,6 +878,7 @@ app.post(
             identifierType: z.enum(["email", "mobile", "nid", "birth_reg"]),
             identifier: z.string().min(1).max(150),
             password: z.string().min(1).max(200),
+            accountType: z.enum(["citizen", "administrative"]).optional(),
           })
           .strict(),
       ])
@@ -941,7 +947,11 @@ app.post(
     let result: Awaited<ReturnType<typeof passwordLogin>>;
     try {
       // An unknown or malformed identifier takes the same path as a wrong password.
-      result = await passwordLogin(email || "unknown@invalid.invalid", data.password);
+      result = await passwordLogin(
+        email || "unknown@invalid.invalid",
+        data.password,
+        data.accountType,
+      );
     } catch (error) {
       if (error instanceof ApiError && error.code === "INVALID_LOGIN") {
         await loginIdBudget.recordFailure(identifierKey);

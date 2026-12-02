@@ -284,6 +284,7 @@ test(
     page.on("pageerror", (error) => errors.push(error.message));
     await mockApi(page);
     await page.goto(origin + "/login");
+    await page.locator('input[name="login-account-type"][value="administrative"]').click();
     await page
       .getByLabel("Email or mobile number", { exact: true })
       .fill("performance@example.test");

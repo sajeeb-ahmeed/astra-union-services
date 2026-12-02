@@ -7,22 +7,22 @@
     {
       "language": "bn",
       "artifact": "execution/resident-bn-demo.pdf",
-      "certificateId": "a363ec34-12ba-447a-a98e-d0eab93b0920",
-      "applicationId": "86cdb869-3b37-4b5d-9f57-00e76a18b323",
+      "certificateId": "843d67e7-38aa-4875-8725-b0dc93c1c099",
+      "applicationId": "591aa850-5c32-45b2-94f9-ec1b749f862d",
       "templateVersion": 7
     },
     {
       "language": "en",
       "artifact": "execution/resident-en-demo.pdf",
-      "certificateId": "47dfe7b5-00bb-496a-bc91-a207e2946768",
-      "applicationId": "ffbe660e-c9f2-4abd-8492-148e10490608",
+      "certificateId": "47091608-d0d4-4bd9-b5fc-b7aa3777282d",
+      "applicationId": "5eb249c4-5123-4be0-af28-34fa9d4b7a6b",
       "templateVersion": 7
     },
     {
       "language": "bilingual",
       "artifact": "execution/resident-bilingual-demo.pdf",
-      "certificateId": "39121025-d2ca-4f7e-b64f-10c48b25b2be",
-      "applicationId": "5938dd0a-da3a-4ff8-b164-15b55f073d1e",
+      "certificateId": "f0eb40cb-7a02-4dd2-9f39-cd6d72a57fb0",
+      "applicationId": "3bfb1304-f0e8-432d-8720-bb9ac08e38fd",
       "templateVersion": 7
     }
   ]

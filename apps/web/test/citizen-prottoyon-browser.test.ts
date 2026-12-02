@@ -36,6 +36,7 @@ test(
     page.on("pageerror", (e) => errors.push(e.message));
     try {
       await page.goto(`${origin}/login`);
+      await page.locator('input[name="login-account-type"][value="citizen"]').click();
       await page.getByLabel("Email or mobile number", { exact: true }).fill("citizen@alpha.local.test");
       await page.getByLabel("Password", { exact: true }).fill("Demo-Phase1!");
       await page.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();

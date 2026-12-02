@@ -30,6 +30,7 @@ async function signIn(api: APIRequestContext, email: string, password: string) {
 }
 async function loginUi(page: Page, email: string, password: string) {
   await page.goto(`${origin}/login`);
+  await page.locator(`input[name="login-account-type"][value="${(/citizen/i.test(String(email)) ? "citizen" : "administrative")}"]`).click();
   await page.getByLabel("Email or mobile number", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();

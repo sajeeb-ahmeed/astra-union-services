@@ -106,6 +106,7 @@ test(
       await page.goto(`${origin}/login`);
       assert.equal(await page.locator("#login-identifier-type").inputValue(), "email");
       const bengali = mobile.replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
+      await page.locator('input[name="login-account-type"][value="citizen"]').click();
       await page.getByLabel("Email or mobile number", { exact: true }).fill(`+88 ${bengali}`);
       await page.getByLabel("Password", { exact: true }).fill(password);
       await page.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();

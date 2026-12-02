@@ -36,6 +36,7 @@ async function login(page: Page, role: string, tenant = "alpha") {
   // starts on the split-screen /login page — the same entry every other
   // browser suite uses.
   await page.goto(`${origin}/login`);
+  await page.locator(`input[name="login-account-type"][value="${(/citizen/i.test(String(role === "owner" ? "owner@astra.demo.test" : `${role}@${tenant}.local.test`)) ? "citizen" : "administrative")}"]`).click();
   await page
     .getByLabel("Email or mobile number", { exact: true })
     .fill(

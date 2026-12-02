@@ -1,7 +1,7 @@
 import { t, tx, choose } from "./i18n.js";
 import { SignInIdentifiers } from "./SignInIdentifiers.js";
 import React, { useEffect, useState } from "react";
-import { api, items } from "./api.js";
+import { api, fieldErrors, items } from "./api.js";
 import { OrderPolicySettings } from "./OrderPolicySettings.js";
 import { CertificateAssetsSettings } from "./CertificateAssets.js";
 import { CouponSettings } from "./CouponSettings.js";
@@ -934,9 +934,25 @@ export function OwnerOnboarding({ onSaved }: { onSaved: () => Promise<void> }) {
             form.reset();
             setGeography(emptyGeography());
             setOfficeType("UNION");
-            setMessage("Office and initial administrator created.");
+            // Bilingual like every other notice: tx() keeps the half for the
+            // current UI language (an English-only string showed English in
+            // the Bangla UI — R21 item 2).
+            setMessage("অফিস ও প্রধান প্রশাসক তৈরি হয়েছে। / Office and initial administrator created.");
           } catch (e) {
-            setErrorMessage((e as Error).message);
+            // R21-B2 (1 Dec 2026): the API returns per-field issues with a
+            // validation refusal (QA-17) — show them, so "check the marked
+            // fields" names the actual field instead of a bare generic line.
+            const perField = Object.entries(fieldErrors(e))
+              .map(([field, msg]) => `${field}: ${msg}`)
+              .join(" ");
+            // The detail goes FIRST: t() keeps only the current-language half
+            // of a bilingual "BN / EN" message, so a trailing "(field: ...)"
+            // after the English half would be dropped in the Bangla UI.
+            setErrorMessage(
+              perField
+                ? `${perField} — ${(e as Error).message}`
+                : (e as Error).message,
+            );
           } finally {
             setBusy(false);
           }

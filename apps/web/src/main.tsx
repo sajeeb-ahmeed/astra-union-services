@@ -314,6 +314,10 @@ function SignedOutPortal({
   const [identifierType, setIdentifierType] = useState<"email" | "mobile" | "nid" | "birth_reg">(
     loginPrefill?.type ?? "email",
   );
+  // R21 (Md, 1 Dec 2026): Prottoyon-style লগইন কর্ণার — the visitor first picks
+  // the account kind (নাগরিক / প্রশাসনিক); the identifier options follow the
+  // pick, and the API refuses a correct password presented at the wrong door.
+  const [accountType, setAccountType] = useState<"citizen" | "administrative">("citizen");
   const [challenge, setChallenge] = useState<MfaLoginChallenge | null>(null);
   const loginAttempt = useRef(0);
   const clearLoginSecrets = useCallback(() => {
@@ -369,10 +373,10 @@ function SignedOutPortal({
                       "/auth/login",
                       "POST",
                       mobile
-                        ? { identifierType: "mobile", identifier: mobile, password }
+                        ? { identifierType: "mobile", identifier: mobile, password, accountType }
                         : identifierType === "email"
-                          ? { email: email.trim(), password }
-                          : { identifierType, identifier: email, password },
+                          ? { email: email.trim(), password, accountType }
+                          : { identifierType, identifier: email, password, accountType },
                     );
                     setPassword("");
                     if (attempt !== loginAttempt.current) return;
@@ -395,6 +399,40 @@ function SignedOutPortal({
                   });
                 }}
               >
+                {/* R21: Prottoyon লগইন কর্ণার pattern — pick the account kind
+                    first; the form below follows the pick. */}
+                <fieldset className="login-account-type">
+                  <legend>{choose({ bn: "লগইন কর্ণার", en: "Login corner" })}</legend>
+                  <label className="radio-label">
+                    <input
+                      type="radio"
+                      name="login-account-type"
+                      value="citizen"
+                      checked={accountType === "citizen"}
+                      onChange={() => setAccountType("citizen")}
+                    />{" "}
+                    {choose({ bn: "নাগরিক", en: "Citizen" })}
+                  </label>
+                  <label className="radio-label">
+                    <input
+                      type="radio"
+                      name="login-account-type"
+                      value="administrative"
+                      checked={accountType === "administrative"}
+                      onChange={() => {
+                        setAccountType("administrative");
+                        // NID / birth-registration identifiers resolve through
+                        // the citizen record — administrative accounts sign in
+                        // with email or mobile.
+                        if (identifierType === "nid" || identifierType === "birth_reg") {
+                          setIdentifierType("email");
+                          setEmail("");
+                        }
+                      }}
+                    />{" "}
+                    {choose({ bn: "প্রশাসনিক", en: "Administrative" })}
+                  </label>
+                </fieldset>
                 <label htmlFor="login-identifier-type">
                   {choose({ bn: "যা দিয়ে লগইন করবেন", en: "Sign in with" })}
                 </label>
@@ -408,8 +446,12 @@ function SignedOutPortal({
                 >
                   <option value="email">{choose({ bn: "ইমেইল বা মোবাইল", en: "Email or mobile" })}</option>
                   <option value="mobile">{choose({ bn: "মোবাইল নম্বর", en: "Mobile number" })}</option>
-                  <option value="nid">{choose({ bn: "জাতীয় পরিচয়পত্র (NID)", en: "National ID (NID)" })}</option>
-                  <option value="birth_reg">{choose({ bn: "জন্ম নিবন্ধন নম্বর", en: "Birth registration number" })}</option>
+                  {accountType === "citizen" && (
+                    <>
+                      <option value="nid">{choose({ bn: "জাতীয় পরিচয়পত্র (NID)", en: "National ID (NID)" })}</option>
+                      <option value="birth_reg">{choose({ bn: "জন্ম নিবন্ধন নম্বর", en: "Birth registration number" })}</option>
+                    </>
+                  )}
                 </select>
                 <label htmlFor="email">
                   {identifierType === "email"

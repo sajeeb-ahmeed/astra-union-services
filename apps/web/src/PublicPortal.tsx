@@ -36,6 +36,12 @@ import React, { Suspense, useEffect, useRef, useState } from "react";
 // Phase 4c: the witness generator loads only on /witness, keeping the public start-up bundle small.
 const UserGuide = lazyWithRetry(() => import("./UserGuide.js"), (m) => m.UserGuide);
 const WitnessGenerator = lazyWithRetry(() => import("./WitnessGenerator.js"), (m) => m.WitnessGenerator);
+// R21 (Md, 1 Dec 2026): /register carries the account-type select — the
+// administrative branch shows the existing Prottoyon employeer form in place.
+const EmployeerRegistration = lazyWithRetry(
+  () => import("./ProttoyonEmployeerRegistration.js"),
+  (m) => m.ProttoyonEmployeerRegistration,
+);
 import "./public-usability.css";
 import "./public-portal.css";
 // Public pages need names only; canonical metadata parity is checked by the web tests.
@@ -562,6 +568,11 @@ export function PublicPortal({
   // asks for an office — the citizen's office is the union in their
   // permanent address, resolved server-side.
   const [registeredAs, setRegisteredAs] = useState<ShortSignupResult | null>(null);
+  // R21: registration account-type select (নাগরিক / প্রশাসনিক) — same pattern
+  // as the login corner; the fields below follow the pick.
+  const [registerAccountType, setRegisterAccountType] = useState<"citizen" | "administrative">(
+    "citizen",
+  );
   function rememberLoginPrefill(type: "email" | "mobile", identifier: string) {
     try {
       sessionStorage.setItem("du.loginPrefill", JSON.stringify({ type, identifier }));
@@ -1959,16 +1970,69 @@ export function PublicPortal({
                 page === "register" && (
                   <section className="panel registration-panel du-short-registration">
                     <header className="registration-heading">
-                      <span className="eyebrow">{choose({ bn: "নাগরিক অ্যাকাউন্ট", en: "CITIZEN ACCOUNT" })}</span>
-                      <h1>{choose({ bn: "নাগরিক নিবন্ধন", en: "Create your account" })}</h1>
+                      <span className="eyebrow">
+                        {registerAccountType === "citizen"
+                          ? choose({ bn: "নাগরিক অ্যাকাউন্ট", en: "CITIZEN ACCOUNT" })
+                          : choose({ bn: "প্রশাসনিক অ্যাকাউন্ট", en: "ADMINISTRATIVE ACCOUNT" })}
+                      </span>
+                      <h1>
+                        {registerAccountType === "citizen"
+                          ? choose({ bn: "নাগরিক নিবন্ধন", en: "Create your account" })
+                          : choose({ bn: "প্রশাসনিক নিবন্ধন", en: "Administrative registration" })}
+                      </h1>
                       <p>
-                        {choose({
-                          bn: "নাম, মোবাইল নম্বর ও একটি পাসওয়ার্ড — এক মিনিটেই অ্যাকাউন্ট।",
-                          en: "Your name, mobile number and a password — an account in under a minute.",
-                        })}
+                        {registerAccountType === "citizen"
+                          ? choose({
+                              bn: "নাম, মোবাইল নম্বর ও একটি পাসওয়ার্ড — এক মিনিটেই অ্যাকাউন্ট।",
+                              en: "Your name, mobile number and a password — an account in under a minute.",
+                            })
+                          : choose({
+                              bn: "ইউনিয়ন পরিষদ / পৌরসভা / সিটি কর্পোরেশনের প্রশাসনিক পদের জন্য নিবন্ধন করুন।",
+                              en: "Register for an administrative post at a union parishad, municipality or city corporation.",
+                            })}
                       </p>
                     </header>
-                    {registeredAs ? (
+                    {/* R21 (Md, 1 Dec 2026): account-type select — citizen
+                        fields for citizen, administrative fields for admin. */}
+                    <fieldset className="login-account-type">
+                      <legend>{choose({ bn: "অ্যাকাউন্টের ধরন", en: "Account type" })}</legend>
+                      <label className="radio-label">
+                        <input
+                          type="radio"
+                          name="register-account-type"
+                          value="citizen"
+                          checked={registerAccountType === "citizen"}
+                          onChange={() => setRegisterAccountType("citizen")}
+                        />{" "}
+                        {choose({ bn: "নাগরিক অ্যাকাউন্ট", en: "Citizen account" })}
+                      </label>
+                      <label className="radio-label">
+                        <input
+                          type="radio"
+                          name="register-account-type"
+                          value="administrative"
+                          checked={registerAccountType === "administrative"}
+                          onChange={() => setRegisterAccountType("administrative")}
+                        />{" "}
+                        {choose({ bn: "প্রশাসনিক অ্যাকাউন্ট", en: "Administrative account" })}
+                      </label>
+                    </fieldset>
+                    {registerAccountType === "administrative" ? (
+                      <>
+                        <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+                          <EmployeerRegistration />
+                        </Suspense>
+                        <p className="hint">
+                          {choose({
+                            bn: "নতুন ইউনিয়ন অন্তর্ভুক্ত করতে চাইলে ইউনিয়ন অন্তর্ভুক্তি ফর্মটি পূরণ করুন।",
+                            en: "To include a new union, complete the union inclusion form.",
+                          })}{" "}
+                          <a href="/register/union">
+                            {choose({ bn: "ইউনিয়ন অন্তর্ভুক্তি", en: "Union inclusion" })}
+                          </a>
+                        </p>
+                      </>
+                    ) : registeredAs ? (
                       <div role="status" className="registration-success">
                         <h2>{choose({ bn: "নিবন্ধন সম্পন্ন", en: "Account created" })}</h2>
                         <p>

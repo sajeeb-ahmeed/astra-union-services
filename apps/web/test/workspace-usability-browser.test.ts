@@ -21,6 +21,7 @@ async function launch() {
 }
 async function login(page: Page, role = "staff") {
   await page.goto(`${base}/login`);
+  await page.locator(`input[name="login-account-type"][value="${(/citizen/i.test(String(`${role}@alpha.local.test`)) ? "citizen" : "administrative")}"]`).click();
   await page
     .getByLabel("Email or mobile number", { exact: true })
     .fill(`${role}@alpha.local.test`);

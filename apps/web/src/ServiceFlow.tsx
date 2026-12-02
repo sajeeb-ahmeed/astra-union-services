@@ -489,6 +489,12 @@ export function ServiceFlow({
   // certificate-language boxes ticked. Seed them for every flow (staff
   // intake included — citizenFormDefaults only runs for self-applying
   // citizens), under anything already chosen.
+  // R21-B1 (1 Dec 2026): chooseCitizen() and "Another application" wipe the
+  // payload with setPayload({}) — with only [schema] deps this effect never
+  // re-ran, so the apply-on-behalf form opened with both boxes unticked and
+  // the anyOfTrue validation blocked the next step. Re-seed on citizen/step
+  // changes too; the guard still preserves any deliberate choice (unticking
+  // leaves the keys present as false).
   useEffect(() => {
     const asksLanguage = schema.sections.some((section) =>
       section.fields.some((field) => field.id === "language_bn"),
@@ -499,7 +505,7 @@ export function ServiceFlow({
         ? current
         : { language_bn: true, language_en: true, ...current },
     );
-  }, [schema]);
+  }, [schema, step, citizen?.id]);
   // WS-C (Md's decision): NID autofill for the applicant's OWN record
   // only. The full number never rides the citizen list/detail payload —
   // it is fetched here through the existing audited reveal endpoint
