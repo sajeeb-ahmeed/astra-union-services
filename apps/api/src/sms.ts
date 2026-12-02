@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { identifierHint } from "./identifiers.js";
 import { sendSmsViaHttp, smsHttpConfigured } from "./sms-http.js";
 import { sendSmsViaSimlink, simlinkConfigured } from "./sms-simlink.js";
+import { isNotificationChannelEnabled } from "./part-c-phase2-routes.js";
 
 /**
  * Phase X: status SMS for application events (certificate issued, application rejected),
@@ -77,6 +78,7 @@ export const smsProviderIsLog = () => provider === logSmsProvider;
 /** Deliver one status message. Never throws; returns whether it was sent. */
 export async function sendStatusSms(message: SmsMessage): Promise<boolean> {
   if (!provider) return false;
+  if (!(await isNotificationChannelEnabled("sms"))) return false;
   try {
     await provider.send(message);
     return true;

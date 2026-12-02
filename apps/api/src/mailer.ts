@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import nodemailer from "nodemailer";
+import { isNotificationChannelEnabled } from "./part-c-phase2-routes.js";
 
 /**
  * Phase X: outbound email, closing the E2E QA gaps "email verification absent" and
@@ -112,6 +113,7 @@ export const isPlaceholderEmail = (address: string | null | undefined) =>
 export async function sendEmail(message: MailMessage): Promise<boolean> {
   if (!provider) return false;
   if (isPlaceholderEmail(message.to)) return false;
+  if (!(await isNotificationChannelEnabled("email"))) return false;
   try {
     await provider.send(message);
     return true;

@@ -140,6 +140,11 @@ const TradeLicensesPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m)
 const OfficeUserApprovalsPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.OfficeUserApprovalsPage);
 const CertificatesDownloadsAndRevocation = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.CertificatesDownloadsAndRevocation);
 const OwnerServiceFeesPanel = lazyWithRetry(() => import("./PartCOwnerFees.js"), (m) => m.OwnerServiceFeesPanel);
+const OwnerCommandHub = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerCommandHub);
+const OwnerServiceControlPanel = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerServiceControlPanel);
+const OwnerUserControlPanel = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerUserControlPanel);
+const OwnerAuditExplorer = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerAuditExplorer);
+const OwnerPlatformControlSettings = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerPlatformControlSettings);
 // W-009: one idempotency key per intended wallet adjustment, keyed by
 // tenant. The adjust form lives inside a tenants.map, so it cannot hold
 // per-form state; the key is minted on first submit, reused on retry (a
@@ -5653,10 +5658,10 @@ export function WorkspaceApp({
                               align(current, false);
                               lastTop = current.getBoundingClientRect().top;
                             }
-                            if (++checks < 30) window.setTimeout(settle, 100);
+                            if (++checks < 50) window.setTimeout(settle, 100);
                           };
                           window.setTimeout(settle, 100);
-                        } else if (++tries < 100) window.setTimeout(bring, 50);
+                        } else if (++tries < 400) window.setTimeout(bring, 50);
                       };
                       window.setTimeout(bring, 0);
                     };
@@ -5811,6 +5816,9 @@ export function WorkspaceApp({
                   {/* W-012: global citizens / applications / certificates
                       totals, by state and by office. */}
                   <OwnerStatistics tenants={tenants} />
+                  <React.Suspense fallback={null}>
+                    <OwnerCommandHub />
+                  </React.Suspense>
                 </section>
                 )}
                 {ownerSection === "health" && (
@@ -6042,6 +6050,9 @@ export function WorkspaceApp({
                   <OwnerOfficeDetail tenants={tenants} />
                   <OwnerOfficeUsers tenants={tenants} />
                   <OwnerBackup tenants={tenants} />
+                  <React.Suspense fallback={null}>
+                    <OwnerServiceControlPanel tenants={tenants} />
+                  </React.Suspense>
                 </section>
                 )}
                 {ownerSection === "demand" && (
@@ -6096,12 +6107,18 @@ export function WorkspaceApp({
                 <section className="owner-section" id="owner-permissions">
                   <h2>{choose({ bn: "অনুমতি", en: "Permissions" })}</h2>
                   <OwnerAccountRequests />
+                  <React.Suspense fallback={null}>
+                    <OwnerUserControlPanel tenants={tenants} />
+                  </React.Suspense>
                 </section>
                 )}
                 {ownerSection === "audit" && (
                 <section className="owner-section" id="owner-audit">
                   <h2>{choose({ bn: "অডিট", en: "Audit" })}</h2>
                   <OwnerAudit />
+                  <React.Suspense fallback={null}>
+                    <OwnerAuditExplorer />
+                  </React.Suspense>
                 </section>
                 )}
                 {ownerSection === "settings" && (
@@ -6113,6 +6130,9 @@ export function WorkspaceApp({
                   <OwnerPublicDataPurge />
                   <OwnerGatewayStatus />
                   <AccountSessions />
+                  <React.Suspense fallback={null}>
+                    <OwnerPlatformControlSettings />
+                  </React.Suspense>
                 </section>
                 )}
                 </div>

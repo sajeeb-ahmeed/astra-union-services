@@ -6,6 +6,7 @@ import { operationsAlerts } from "./operations.js";
 import { emailAvailable, emailProviderIsLog, emailProviderName } from "./mailer.js";
 import { otpAvailable, otpProviderIsLog, otpProviderName } from "./otp.js";
 import { smsAvailable, smsProviderIsLog, smsProviderName } from "./sms.js";
+import { getMaintenanceState } from "./part-c-phase2-routes.js";
 import type { Auth } from "./app.js";
 
 /**
@@ -84,6 +85,7 @@ platformHealthRouter.get(
       alerts.push({ code: "SMS_LOG_ONLY", severity: "warning" });
     if (!otp.available)
       alerts.push({ code: "OTP_UNAVAILABLE", severity: "warning" });
+    const maint = await getMaintenanceState();
     res.setHeader("Cache-Control", "no-store");
     res.json({
       checkedAt: new Date().toISOString(),
@@ -133,11 +135,12 @@ platformHealthRouter.get(
       },
       backup: {
         configured: false,
-        note: "Backups are operator-run database dumps; the product holds no backup record, so no backup status is shown as healthy.",
+        inProductAvailable: true,
+        note: "Backups are operator-run database dumps; in-product full JSON backup and restore is available in Settings.",
       },
       maintenance: {
-        enabled: false,
-        note: "No maintenance mode exists in the product; there is no toggle to show.",
+        enabled: maint.enabled,
+        note: maint.enabled ? maint.messageEn : "Maintenance mode is off.",
       },
       alerts,
     });

@@ -129,6 +129,13 @@ import {
   partCPhase1Router,
   resolveServiceFeeSchedule,
 } from "./part-c-phase1-routes.js";
+import {
+  ipBlockMiddleware,
+  isServiceEnabledForApply,
+  maintenanceMiddleware,
+  partCPhase2Router,
+  publicPartCPhase2Router,
+} from "./part-c-phase2-routes.js";
 import { emailAvailable, emailProviderIsLog, emailProviderName } from "./mailer.js";
 import { otpAvailable, otpProviderIsLog, otpProviderName } from "./otp.js";
 import { smsAvailable, smsProviderIsLog, smsProviderName } from "./sms.js";
@@ -217,6 +224,8 @@ app.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
 });
+app.use("/api/v1", ipBlockMiddleware);
+app.use("/api/v1", maintenanceMiddleware);
 const wrap =
   (fn: (req: Req, res: express.Response) => Promise<unknown>) =>
   (req: Req, res: express.Response, next: express.NextFunction) => {
@@ -645,6 +654,7 @@ app.use("/api/v1", publicPaymentsRouter);
 app.use("/api/v1", publicOrderPaymentsRouter);
 app.use("/api/v1", publicInclusionRouter);
 app.use("/api/v1", publicWitnessRouter);
+app.use("/api/v1", publicPartCPhase2Router);
 app.get(
   "/api/v1/health",
   wrap(async (_req, res) => {
@@ -691,12 +701,36 @@ app.get(
     });
   }),
 );
-app.get("/api/v1/services", (_req, res) =>
-  res.json({
-    items: serviceCatalog.map((s) => ({
-      ...s,
-      stage: "operational_demo",
-    })),
+app.get(
+  "/api/v1/services",
+  wrap(async (_req, res) => {
+    let ctrlMap = new Map<number, { enabled: boolean; charterDays: number }>();
+    try {
+      const rows = (
+        await pool.query(
+          "SELECT service_no, enabled, default_charter_days FROM service_global_controls",
+        )
+      ).rows;
+      ctrlMap = new Map(
+        rows.map((r) => [
+          Number(r.service_no),
+          { enabled: Boolean(r.enabled), charterDays: Number(r.default_charter_days ?? 7) },
+        ]),
+      );
+    } catch {
+      // Fallback safely when table is absent in isolated scripts.
+    }
+    res.json({
+      items: serviceCatalog.map((s) => {
+        const ctrl = ctrlMap.get(Number(s.service_no));
+        return {
+          ...s,
+          stage: "operational_demo",
+          enabled: ctrl ? ctrl.enabled : true,
+          defaultCharterDays: ctrl ? ctrl.charterDays : 7,
+        };
+      }),
+    });
   }),
 );
 app.get(
@@ -1085,6 +1119,7 @@ app.use("/api/v1", ownerOrderRefundsRouter);
 app.use("/api/v1", attachmentsRouter);
 app.use("/api/v1", partBRouter);
 app.use("/api/v1", partCPhase1Router);
+app.use("/api/v1", partCPhase2Router);
 app.get(
   "/api/v1/auth/me",
   wrap(async (req, res) => {
@@ -2083,6 +2118,16 @@ app.post(
             );
         }
       }
+    }
+    const svcState = await isServiceEnabledForApply(effectiveTenantId, data.serviceNo);
+    if (!svcState.enabled) {
+      fail(
+        409,
+        "SERVICE_DISABLED",
+        svcState.scope === "global"
+          ? "এই সেবাটি সাময়িকভাবে বন্ধ আছে। / This service is temporarily disabled by platform administrator."
+          : "এই অফিসে এই সেবাটি বর্তমানে বন্ধ আছে। / This service is currently disabled for this office.",
+      );
     }
     const { application, replayed } = await transaction(
       effectiveTenantId,
