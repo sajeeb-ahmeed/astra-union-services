@@ -5,7 +5,7 @@ import pg from "pg";
 import { app } from "../src/app.js";
 import { pool, adminConnectionString } from "../src/db.js";
 import { hashPassword } from "../src/security.js";
-import { identifierDigest, identifierHint, normalizeIdentifier } from "../src/identifiers.js";
+import { identifierHint, normalizeIdentifier } from "../src/identifiers.js";
 import { logOtpProvider, setOtpProvider } from "../src/otp.js";
 
 const db = new pg.Pool({ connectionString: adminConnectionString });
@@ -136,22 +136,15 @@ test("Phase 2b: an account holder sets identifiers with the current password; on
   }
   const events = (await db.query("SELECT count(*)::int n FROM account_security_events e JOIN platform_users u ON u.id=e.user_id WHERE u.email=$1 AND e.action='SIGN_IN_IDENTIFIER_SET'", [email])).rows[0].n;
   assert.equal(events, 3);
-  // Another account cannot claim the same number — even with a code proven
-  // for it, the duplicate check refuses before the identifier is written.
+  // Another account cannot claim the same number. OTP-FIRST fail-fast: the
+  // code request itself is refused for a number already VERIFIED on an
+  // account, so the claim never reaches the identifier write (the PUT
+  // duplicate check remains as the second line of defence).
   const other = await signIn({ email: otherEmail, password });
-  // The holder's code went out less than a minute ago; age it past the
-  // resend window so the second code can be sent.
-  await db.query("UPDATE otp_challenges SET created_at=created_at - interval '61 seconds' WHERE identifier_digest=$1", [
-    identifierDigest("mobile", mobile),
-  ]);
-  const otherToken = await verifiedMobileToken(mobile);
-  const taken = await request(
-    "PUT",
-    "/account/identifiers/mobile",
-    { value: mobile, currentPassword: password, otpToken: otherToken },
-    other,
-  );
-  assert.equal(taken.status, 409);
+  assert.ok(other, "the other account signs in");
+  const refused = await request("POST", "/auth/otp/signup", { mobile });
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.equal(refused.body.error.code, "IDENTIFIER_TAKEN");
 });
 
 test("Phase 2b: sign-in by mobile, NID or birth registration; unknown and wrong give the same answer", async () => {

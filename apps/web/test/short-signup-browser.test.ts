@@ -62,7 +62,7 @@ test(
       await page.locator("#signup-name").fill("Short Browser Citizen");
       await page.locator("#signup-mobile").fill("12345");
       await page.locator("#signup-password").fill(password);
-      await page.getByRole("button", { name: "Create account", exact: true }).click();
+      await page.getByRole("button", { name: "Send verification code", exact: true }).click();
       await page.locator("#signup-mobile-error").getByText(/11-digit/).waitFor();
       assert.equal(await page.locator("#signup-mobile").getAttribute("aria-invalid"), "true");
       assert.equal(await page.evaluate(() => document.activeElement?.id), "signup-mobile");
@@ -70,18 +70,16 @@ test(
 
       await page.locator("#signup-mobile").fill(mobile);
       await page.locator("#signup-password").fill(password);
-      await page.getByRole("button", { name: "Create account", exact: true }).click();
-      // S-001: a mobile-only signup lands on the verification panel, not
-      // straight into the workspace — prove the number with the code sent
-      // to the handset, then the citizen is signed straight in.
-      await page.locator("#signup-verify-title").waitFor();
+      // OTP-FIRST: submit sends the code; the account is created only after
+      // the code verifies, then the citizen is signed straight in.
       const sentAt = Date.now();
-      await page.getByRole("button", { name: "Send code", exact: true }).click();
+      await page.getByRole("button", { name: "Send verification code", exact: true }).click();
+      await page.locator("#signup-verify-title").waitFor();
       await page
         .locator("#signup-verify-code")
         .fill(await readOtpCode(mobile.slice(-8), sentAt));
       await page
-        .getByRole("button", { name: "Verify and sign in", exact: true })
+        .getByRole("button", { name: "Verify and create account", exact: true })
         .click();
       // PORTAL-B: no second form — the new citizen lands signed in, in their workspace.
       await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
@@ -119,7 +117,7 @@ test(
       await page.locator("#signup-name").fill("Second Person");
       await page.locator("#signup-mobile").fill(mobile);
       await page.locator("#signup-password").fill(password);
-      await page.getByRole("button", { name: "Create account", exact: true }).click();
+      await page.getByRole("button", { name: "Send verification code", exact: true }).click();
       const taken = page.locator("#signup-mobile-error");
       await taken.getByText(/already has an account/).waitFor();
       await taken.getByRole("button", { name: "Sign in", exact: true }).waitFor();

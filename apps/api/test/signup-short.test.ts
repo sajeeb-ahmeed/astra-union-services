@@ -49,18 +49,21 @@ async function loginWith(body: Record<string, string>) {
   return { cookie: r.headers.get("set-cookie")!.split(";")[0], csrf: json.csrfToken } as Session;
 }
 const loginMobile = async (mobile: string) => {
-  // S-001: a short signup leaves the mobile pending; prove the number with
-  // a code first, then mobile sign-in works.
-  await verifyMobile(mobile);
+  // OTP-FIRST: the mobile was proven before the account existed, so mobile
+  // sign-in works immediately.
   return loginWith({ identifierType: "mobile", identifier: mobile, password: PASSWORD });
 };
 const sent: { mobile: string; code: string }[] = [];
-async function verifyMobile(mobile: string) {
+// OTP-FIRST signup: send the code, prove it, then create the account with
+// the verified challenge as otpToken.
+async function verifiedSignup(body: Record<string, unknown>) {
+  const mobile = body.mobile as string;
   const sentCode = await req("POST", "/auth/otp/signup", { mobile });
   assert.equal(sentCode.status, 202, JSON.stringify(sentCode.body));
   const code = [...sent].reverse().find((s) => s.mobile === mobile)!.code;
-  const ok = await req("POST", "/auth/otp/verify-mobile", { challengeToken: sentCode.body.challengeToken, code, mobile });
+  const ok = await req("POST", "/auth/otp/verify", { challengeToken: sentCode.body.challengeToken, code });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  return req("POST", "/auth/signup", { ...body, otpToken: sentCode.body.challengeToken });
 }
 async function ownCitizen(session: Session) {
   const list = await req("GET", "/citizens", undefined, session);
@@ -130,13 +133,13 @@ after(async () => {
 
 test("REG-UX 1: a Bangla name, mobile and password create an account; deferred items stay NULL; the mobile signs in", async () => {
   const mobile = nextMobile();
-  const r = await req("POST", "/auth/signup", { tenantId: officeId, name: "রহিমা খাতুন", mobile, password: PASSWORD });
+  const r = await verifiedSignup({ tenantId: officeId, name: "রহিমা খাতুন", mobile, password: PASSWORD });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.equal(r.body.registered, true);
-  // S-001: without a code the mobile is pending — the account exists, but
-  // mobile sign-in stays blocked until the number is verified.
-  assert.equal(r.body.mobileVerification, "pending");
-  assert.equal(r.body.mobileVerified, false);
+  // OTP-FIRST: the code was proven before the account existed, so the
+  // mobile is verified at once and mobile sign-in works immediately.
+  assert.equal(r.body.mobileVerification, "verified");
+  assert.equal(r.body.mobileVerified, true);
   const row = await citizenRowFor(mobile);
   assert.ok(row, "the citizen row exists with the contact mobile");
   assert.equal(row.full_name_bn, "রহিমা খাতুন");
@@ -145,8 +148,8 @@ test("REG-UX 1: a Bangla name, mobile and password create an account; deferred i
   assert.equal(row.address_bn, null);
   assert.equal(row.address_en, null);
   assert.equal(row.division_code, null, "an office without geography derives none");
-  assert.equal(row.self_declared, true, "the mobile is the sign-in identifier, marked self-declared");
-  assert.equal(row.verified_at, null, "S-001: unverified until a code proves the number");
+  assert.equal(row.self_declared, false, "OTP-FIRST: the mobile was proven by code, not self-declared");
+  assert.ok(row.verified_at, "OTP-FIRST: verified at signup");
   assert.ok(isPlaceholderEmail(row.user_email), "an email-less account holds an internal .invalid address");
   assert.equal(await sendEmail({ to: row.user_email, subject: "x", text: "x" } as any), false, "never mailed");
   const session = await loginMobile(mobile);
@@ -158,7 +161,7 @@ test("REG-UX 1: a Bangla name, mobile and password create an account; deferred i
 test("REG-UX 2: a Latin name lands in the English column; an optional email signs in too", async () => {
   const mobile = nextMobile();
   const email = `short-${run}-latin@example.test`;
-  const r = await req("POST", "/auth/signup", {
+  const r = await verifiedSignup({
     tenantId: officeId,
     name: "Karim Uddin",
     mobile,
@@ -176,14 +179,14 @@ test("REG-UX 2: a Latin name lands in the English column; an optional email sign
 
 test("REG-UX 3: an empty email string means 'not given'", async () => {
   const mobile = nextMobile();
-  const r = await req("POST", "/auth/signup", { tenantId: officeId, name: "Empty Email", mobile, password: PASSWORD, email: "" });
+  const r = await verifiedSignup({ tenantId: officeId, name: "Empty Email", mobile, password: PASSWORD, email: "" });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.ok(isPlaceholderEmail((await citizenRowFor(mobile)).user_email));
 });
 
 test("REG-UX 4: a taken email is named at the email field with a sign-in remedy; nothing is created", async () => {
   const email = `short-${run}-dup@example.test`;
-  const first = await req("POST", "/auth/signup", { tenantId: officeId, name: "First Owner", mobile: nextMobile(), password: PASSWORD, email });
+  const first = await verifiedSignup({ tenantId: officeId, name: "First Owner", mobile: nextMobile(), password: PASSWORD, email });
   assert.equal(first.status, 201, JSON.stringify(first.body));
   const users = (await admin.query("SELECT count(*)::int n FROM platform_users")).rows[0].n;
   const secondMobile = nextMobile();
@@ -214,7 +217,7 @@ test("REG-UX 4: a taken email is named at the email field with a sign-in remedy;
 
 test("REG-UX 5: a mobile that already has an account is refused at the mobile field", async () => {
   const mobile = nextMobile();
-  assert.equal((await req("POST", "/auth/signup", { tenantId: officeId, name: "Mobile Owner", mobile, password: PASSWORD })).status, 201);
+  assert.equal((await verifiedSignup({ tenantId: officeId, name: "Mobile Owner", mobile, password: PASSWORD })).status, 201);
   const dup = await req("POST", "/auth/signup", { tenantId: officeId, name: "Someone Else", mobile, password: PASSWORD });
   assert.equal(dup.status, 409, JSON.stringify(dup.body));
   assert.equal(dup.body.error.code, "IDENTIFIER_TAKEN");
@@ -240,7 +243,7 @@ test("REG-UX 6: field errors point at their field (invalid mobile, short name, w
 
 test("REG-UX 7: the first application asks for the deferred items only; fill-only completion then lets it through", async () => {
   const mobile = nextMobile();
-  assert.equal((await req("POST", "/auth/signup", { tenantId: officeId, name: "আবেদনকারী নাগরিক", mobile, password: PASSWORD })).status, 201);
+  assert.equal((await verifiedSignup({ tenantId: officeId, name: "আবেদনকারী নাগরিক", mobile, password: PASSWORD })).status, 201);
   const session = await loginMobile(mobile);
   const me = await ownCitizen(session);
   const blocked = await req("POST", "/applications", { citizenId: me.id, serviceNo: 45, payload: demoPayloads[45] }, session);
@@ -268,7 +271,7 @@ test("REG-UX 7: the first application asks for the deferred items only; fill-onl
 
 test("REG-UX 8: at a mapped office the area derives from the office; the ward is the one deferred area item", async () => {
   const mobile = nextMobile();
-  const r = await req("POST", "/auth/signup", { tenantId: mappedId, name: "Mapped Citizen", mobile, password: PASSWORD });
+  const r = await verifiedSignup({ tenantId: mappedId, name: "Mapped Citizen", mobile, password: PASSWORD });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const row = await citizenRowFor(mobile);
   assert.deepEqual(
@@ -300,7 +303,7 @@ test("REG-UX 8: at a mapped office the area derives from the office; the ward is
 
 test("REG-UX 9: an optional photo at signup becomes the profile photo; a bad image is refused", async () => {
   const mobile = nextMobile();
-  const r = await req("POST", "/auth/signup", {
+  const r = await verifiedSignup({
     tenantId: officeId,
     name: "Photo Citizen",
     mobile,
@@ -313,7 +316,7 @@ test("REG-UX 9: an optional photo at signup becomes the profile photo; a bad ima
   const image = await fetch(`${base}/api/v1/citizens/${me.id}/photo/image`, { headers: { Cookie: session.cookie } });
   assert.equal(image.status, 200);
   assert.equal(image.headers.get("content-type"), "image/png");
-  const bad = await req("POST", "/auth/signup", {
+  const bad = await verifiedSignup({
     tenantId: officeId,
     name: "Bad Photo",
     mobile: nextMobile(),

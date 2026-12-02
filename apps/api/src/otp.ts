@@ -3,7 +3,7 @@ import express from "express";
 import { z } from "zod";
 import { randomInt } from "node:crypto";
 import { pool, type DB } from "./db.js";
-import { fail } from "./models.js";
+import { fail, fieldFail } from "./models.js";
 import { digest, randomToken } from "./security.js";
 import { createRateLimiter } from "./http-hardening.js";
 import {
@@ -29,14 +29,19 @@ import { sendSmsViaSimlink, simlinkConfigured } from "./sms-simlink.js";
  * flows inject a capturing provider instead (setOtpProvider).
  *
  * S-001 (Phase 4 Stage 1): a mobile number is a trusted sign-in identifier only
- * after a code sent to that handset is proven. Short signup without a code
- * creates the account with the mobile PENDING (account_identifiers.verified_at
- * NULL, self_declared true) — mobile sign-in stays blocked until the holder
- * completes POST /auth/otp/verify-mobile with a fresh code. Registration
- * itself never depends on the SMS provider: when the provider is unavailable
- * /auth/otp/signup answers 503 OTP_UNAVAILABLE, the account is still created,
- * and the mobile simply stays pending — an outage can never mark a mobile
- * verified, and no code path here ever writes verified_at without a proven code.
+ * after a code sent to that handset is proven.
+ *
+ * OTP-FIRST (owner order, 2 Dec 2026 — supersedes the S-001 create-first
+ * design): citizen registration proves the mobile BEFORE the account exists —
+ * POST /auth/otp/signup sends the code, POST /auth/otp/verify proves it, and
+ * only then does POST /auth/signup create the account, consuming the verified
+ * challenge (consumeSignupOtp). Short signup without a verified otpToken is
+ * refused (422 OTP_REQUIRED) and creates nothing; when the provider is
+ * unavailable /auth/otp/signup answers 503 and registration stops with an
+ * honest error. Accounts created under the old design with a PENDING mobile
+ * (verified_at NULL, self_declared true) still complete their proof via
+ * POST /auth/otp/verify-mobile. No code path here ever writes verified_at
+ * without a proven code.
  */
 export interface OtpProvider {
   send(input: { mobile: string; code: string; purpose: "signup_mobile" }): Promise<void>;
@@ -139,8 +144,26 @@ otpRouter.post(
       const input = z.object({ mobile: mobileInput }).strict().parse(req.body);
       const mobile = normalizeIdentifier("mobile", input.mobile);
       if (!mobile)
-        fail(422, "IDENTIFIER_INVALID", "Enter an 11-digit Bangladeshi mobile number starting with 01.");
+        fieldFail(422, "IDENTIFIER_INVALID", "Enter an 11-digit Bangladeshi mobile number starting with 01.", "mobile");
       const identifier = identifierDigest("mobile", mobile);
+      // OTP-FIRST fail-fast (REG-UX §4.1: a taken identifier is named, with
+      // the remedy, at its field): a number already VERIFIED on an account
+      // gets the taken refusal here instead of a wasted SMS and a late 409.
+      // A PENDING (unverified) legacy identifier still receives its code —
+      // that is the verify-mobile completion path.
+      const existing = (
+        await pool.query(
+          "SELECT verified_at FROM account_identifiers WHERE kind='mobile' AND digest=$1",
+          [identifier],
+        )
+      ).rows[0];
+      if (existing?.verified_at)
+        fieldFail(
+          409,
+          "IDENTIFIER_TAKEN",
+          "এই মোবাইল নম্বর দিয়ে আগেই একটি অ্যাকাউন্ট আছে। নম্বরটি আপনার হলে সাইন ইন করুন। / This mobile number already has an account. If it is yours, sign in.",
+          "mobile",
+        );
       const recent = (
         await pool.query(
           `SELECT count(*) FILTER (WHERE created_at > clock_timestamp() - make_interval(secs => $2))::int AS last_minute,

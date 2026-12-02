@@ -5,6 +5,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { chromium, type Page } from "playwright";
 import ts from "typescript";
+import { readOtpCode } from "./fixtures/otp-outbox.js";
 
 type Place = { code: string; nameEn: string; nameBn: string; [key: string]: string };
 const source = [
@@ -166,11 +167,16 @@ async function openProfileCascade(page: Page) {
   const unique = Date.now();
   await page.goto(`${origin}/register`);
   assert.equal(await page.locator("#signup-office").count(), 0, "no office picker at registration");
+  const cascadeMobile = `017${String(unique).slice(-8)}`;
   await page.locator("#signup-name").fill("Cascade Citizen");
-  await page.locator("#signup-mobile").fill(`017${String(unique).slice(-8)}`);
+  await page.locator("#signup-mobile").fill(cascadeMobile);
   await page.locator("#signup-password").fill("Cascade-Pass1!");
   await page.locator("#signup-email").fill(`cascade-${unique}@example.test`);
-  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  // OTP-FIRST: submit sends the code; verify it to create the account.
+  const sentAt = Date.now();
+  await page.getByRole("button", { name: "Send verification code", exact: true }).click();
+  await page.locator("#signup-verify-code").fill(await readOtpCode(cascadeMobile.slice(-8), sentAt));
+  await page.getByRole("button", { name: "Verify and create account", exact: true }).click();
   await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
   await goToWorkspacePage(page, "My profile");
   await page.getByTestId("profile-tab-present").click();
@@ -253,16 +259,20 @@ test("geography browser: mobile registration needs no office and mints a server-
   const password = "Geo-Browser-Pa1!";
   try {
     await page.goto(`${origin}/register`);
-    // REG-UX Phase 1: one screen — "Create account" is there from the start.
+    // REG-UX Phase 1: one screen — the submit button is there from the start.
     // Home-office model: no area cascade, no office picker at registration.
-    await page.getByRole("button", { name: "Create account", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Send verification code", exact: true }).waitFor();
     assert.equal(await page.locator("#signup-office").count(), 0, "no office picker at registration");
     assert.equal(await page.locator("#signup-geo-division").count(), 0, "no area cascade at registration");
     const fields = { name: "Geography Browser Citizen", mobile: `018${String(Date.now()).slice(-8)}`, password, email };
     for (const [field, value] of Object.entries(fields)) await page.locator(`#signup-${field}`).fill(value);
     assert.equal(await page.locator("#signup-syntheticReference").count(), 0);
+    // OTP-FIRST: submit sends the code; /auth/signup fires only after verify.
+    const sentAt = Date.now();
+    await page.getByRole("button", { name: "Send verification code", exact: true }).click();
+    await page.locator("#signup-verify-code").fill(await readOtpCode(fields.mobile.slice(-8), sentAt));
     const submitted = page.waitForResponse((response) => response.url().endsWith("/auth/signup") && response.request().method() === "POST");
-    await page.getByRole("button", { name: "Create account", exact: true }).click();
+    await page.getByRole("button", { name: "Verify and create account", exact: true }).click();
     const response = await submitted;
     assert.equal(response.status(), 201, await response.text());
     // The short form makes no area or office claim at all.

@@ -1000,32 +1000,28 @@ publicManagementRouter.post(
         ],
       );
       if (short) {
-        // S-001: the short form's mobile is the citizen's contact number and
-        // the sign-in identifier — but it becomes TRUSTED only when a
-        // one-time code proved it. With an otpToken the code is consumed
-        // here and the identifier is verified at once; without one the
-        // account is still created (registration never waits on SMS) and
-        // the mobile stays PENDING (verified_at NULL, self_declared true)
-        // until the holder proves it via POST /auth/otp/verify-mobile.
-        // A provider outage can therefore never mark a mobile verified.
+        // OTP-FIRST (owner order, 2 Dec 2026 — supersedes the S-001
+        // create-first-verify-later design): the citizen proves the mobile
+        // with a one-time code BEFORE the account exists. The short form
+        // therefore REQUIRES a verified otpToken for its mobile; without
+        // one no account is created (the throw rolls the transaction
+        // back). With one, the code is consumed here and the identifier is
+        // verified at once. If OTP delivery fails the citizen never
+        // reaches this call — /auth/otp/signup answers an honest 503 and
+        // the form stops there.
         await db.query(
           "UPDATE citizens SET contact_mobile=$3, photo=$4, photo_mime=$5, photo_updated_at=CASE WHEN $4::bytea IS NULL THEN NULL ELSE now() END WHERE tenant_id=$1 AND id=$2",
           [tenantId, citizenId, mobile, photoBytes, photoBytes ? d.photo!.mimeType : null],
         );
         if (shortMobileDigest) {
-          if (d.otpToken) {
-            await consumeSignupOtp(db, d.otpToken, mobile!);
-            await db.query(
-              "INSERT INTO account_identifiers(user_id,kind,digest,hint,self_declared,verified_at) VALUES($1,'mobile',$2,$3,false,clock_timestamp())",
-              [user.id, shortMobileDigest, identifierHint("mobile", mobile!)],
-            );
-            mobileVerification.current = true;
-          } else {
-            await db.query(
-              "INSERT INTO account_identifiers(user_id,kind,digest,hint,self_declared) VALUES($1,'mobile',$2,$3,true)",
-              [user.id, shortMobileDigest, identifierHint("mobile", mobile!)],
-            );
-          }
+          if (!d.otpToken)
+            fail(422, "OTP_REQUIRED", "Verify this mobile number with a fresh code before registering.");
+          await consumeSignupOtp(db, d.otpToken, mobile!);
+          await db.query(
+            "INSERT INTO account_identifiers(user_id,kind,digest,hint,self_declared,verified_at) VALUES($1,'mobile',$2,$3,false,clock_timestamp())",
+            [user.id, shortMobileDigest, identifierHint("mobile", mobile!)],
+          );
+          mobileVerification.current = true;
         }
       } else if (mobile) {
         const digestValue = identifierDigest("mobile", mobile);

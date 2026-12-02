@@ -5,6 +5,7 @@ import pg from "pg";
 import { app } from "../src/app.js";
 import { pool, adminConnectionString } from "../src/db.js";
 import { closePdfBrowser } from "../src/pdf.js";
+import { logOtpProvider, setOtpProvider } from "../src/otp.js";
 import { demoPayloads } from "@astra/shared-schemas";
 
 /**
@@ -111,6 +112,17 @@ async function citizenOf(email: string) {
   assert.ok(row, `citizen row for ${email}`);
   return row;
 }
+const sent: { mobile: string; code: string }[] = [];
+// OTP-FIRST signup: send the code, prove it, then create the account.
+async function verifiedSignup(body: Record<string, unknown>) {
+  const mobile = body.mobile as string;
+  const sentCode = await req("POST", "/auth/otp/signup", { mobile });
+  assert.equal(sentCode.status, 202, JSON.stringify(sentCode.body));
+  const code = [...sent].reverse().find((s) => s.mobile === mobile)!.code;
+  const ok = await req("POST", "/auth/otp/verify", { challengeToken: sentCode.body.challengeToken, code });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  return req("POST", "/auth/signup", { ...body, otpToken: sentCode.body.challengeToken });
+}
 async function applyAs(session: Session, citizenId: string, serviceNo = 12) {
   return req(
     "POST",
@@ -121,6 +133,7 @@ async function applyAs(session: Session, citizenId: string, serviceNo = 12) {
 }
 
 before(async () => {
+  setOtpProvider({ async send({ mobile, code }) { sent.push({ mobile, code }); } });
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.on("listening", resolve));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -152,6 +165,7 @@ before(async () => {
   process.env.DEFAULT_SIGNUP_OFFICE_SLUG = officeLegacy.tenant.slug;
 });
 after(async () => {
+  setOtpProvider(logOtpProvider);
   delete process.env.DEFAULT_SIGNUP_OFFICE_SLUG;
   await closePdfBrowser();
   await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -161,7 +175,7 @@ after(async () => {
 
 test("coverage: signup without an office hosts at the configured default office", async () => {
   const email = `coverage-default-${run}@synthetic.test`;
-  const created = await req("POST", "/auth/signup", {
+  const created = await verifiedSignup({
     name: "Coverage Citizen",
     mobile: nextPhone(),
     password,
@@ -217,7 +231,7 @@ test("coverage: an uncovered union keeps the profile but refuses applications", 
 
 test("coverage: no permanent union yet prompts profile completion", async () => {
   const email = `coverage-nounion-${run}@synthetic.test`;
-  const created = await req("POST", "/auth/signup", {
+  const created = await verifiedSignup({
     tenantId: officeMapped.tenant.id,
     name: "Coverage Citizen",
     mobile: nextPhone(),

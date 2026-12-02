@@ -6,6 +6,7 @@ import { workspacePage, goToWorkspacePage } from "./fixtures/workspace-nav.js";
 import { chromium, type Browser, type Page } from "playwright";
 import { demoPayloads } from "@astra/shared-schemas";
 import { signOut } from "./fixtures/session.js";
+import { readOtpCode } from "./fixtures/otp-outbox.js";
 import { fillApplicationForm } from "./fixtures/fill-form.js";
 import {
   SYNTHETIC_SIGNATURE_BASE64,
@@ -565,11 +566,16 @@ test(
       // legacy office with no declared geography) and applies there.
       await page.goto(`${origin}/register`);
       assert.equal(await page.locator("#signup-office").count(), 0, "no office picker at registration");
+      const browserMobile = `015${String(unique).slice(-8)}`;
       await page.locator("#signup-name").fill("Browser Citizen");
-      await page.locator("#signup-mobile").fill(`015${String(unique).slice(-8)}`);
+      await page.locator("#signup-mobile").fill(browserMobile);
       await page.locator("#signup-password").fill(password);
       await page.locator("#signup-email").fill(email);
-      await page.getByRole("button", { name: "Create account", exact: true }).click();
+      // OTP-FIRST: submit sends the code; verify it to create the account.
+      const sentAt = Date.now();
+      await page.getByRole("button", { name: "Send verification code", exact: true }).click();
+      await page.locator("#signup-verify-code").fill(await readOtpCode(browserMobile.slice(-8), sentAt));
+      await page.getByRole("button", { name: "Verify and create account", exact: true }).click();
       // PORTAL-B: signup signs the new citizen straight in.
       await page.getByRole("button", { name: "Sign out", exact: true }).waitFor();
       await nav(page, /Service catalog|সেবার তালিকা/);

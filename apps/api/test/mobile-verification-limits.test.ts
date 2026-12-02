@@ -62,9 +62,24 @@ after(async () => {
 
 test("S-001: five wrong codes exhaust a challenge; the right code then fails too", async () => {
   const mobile = freshMobile();
+  // OTP-FIRST signup, then flip the identifier to PENDING to simulate a
+  // legacy account (verify-mobile only serves pending numbers).
+  const signupToken = await sendOtp(mobile);
   assert.equal(
-    (await request("POST", "/auth/signup", { tenantId, name: "Exhaust Citizen", mobile, password })).status,
+    (await request("POST", "/auth/otp/verify", { challengeToken: signupToken, code: lastCode(mobile) })).status,
+    200,
+  );
+  assert.equal(
+    (await request("POST", "/auth/signup", { tenantId, name: "Exhaust Citizen", mobile, password, otpToken: signupToken })).status,
     201,
+  );
+  await db.query(
+    "UPDATE account_identifiers SET verified_at=NULL, self_declared=true WHERE kind='mobile' AND user_id IN (SELECT user_id FROM citizens WHERE contact_mobile=$1)",
+    [mobile],
+  );
+  await db.query(
+    "UPDATE otp_challenges SET created_at=created_at - interval '61 seconds' WHERE identifier_digest=(SELECT digest FROM account_identifiers WHERE kind='mobile' AND user_id IN (SELECT user_id FROM citizens WHERE contact_mobile=$1))",
+    [mobile],
   );
   const token = await sendOtp(mobile);
   const right = lastCode(mobile);
