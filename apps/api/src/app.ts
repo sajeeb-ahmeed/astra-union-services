@@ -136,6 +136,10 @@ import {
   partCPhase2Router,
   publicPartCPhase2Router,
 } from "./part-c-phase2-routes.js";
+import {
+  partCPhase3Router,
+  resolveCustomTemplateForService,
+} from "./part-c-phase3-routes.js";
 import { emailAvailable, emailProviderIsLog, emailProviderName } from "./mailer.js";
 import { otpAvailable, otpProviderIsLog, otpProviderName } from "./otp.js";
 import { smsAvailable, smsProviderIsLog, smsProviderName } from "./sms.js";
@@ -1120,6 +1124,7 @@ app.use("/api/v1", attachmentsRouter);
 app.use("/api/v1", partBRouter);
 app.use("/api/v1", partCPhase1Router);
 app.use("/api/v1", partCPhase2Router);
+app.use("/api/v1", partCPhase3Router);
 app.get(
   "/api/v1/auth/me",
   wrap(async (req, res) => {
@@ -3179,6 +3184,7 @@ async function prepareIssuance(
         citizen.photo && citizen.photo_mime
           ? `data:${citizen.photo_mime};base64,${Buffer.from(citizen.photo).toString("base64")}`
           : null,
+      customTemplate: await resolveCustomTemplateForService(db, Number(r.service_no)),
     };
     return {
       r,

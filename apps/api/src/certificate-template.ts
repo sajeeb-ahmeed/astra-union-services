@@ -104,6 +104,24 @@ export interface PdfInput {
    * absent nothing at all renders in the photo position.
    */
   citizenPhoto?: string | null;
+  /** Part C Phase 3: optional owner-customized template configuration (locked chrome preserved). */
+  customTemplate?: CustomCertificateTemplate | null;
+}
+
+export interface CustomCertificateTemplate {
+  enabled?: boolean;
+  headerBn?: string;
+  headerEn?: string;
+  addressBn?: string;
+  addressEn?: string;
+  titleBn?: string;
+  titleEn?: string;
+  bodyBn?: string;
+  bodyEn?: string;
+  footerBn?: string;
+  footerEn?: string;
+  selectedFields?: string[];
+  bilingualEnabled?: boolean;
 }
 const escape = (value: unknown) =>
   String(value ?? "").replace(

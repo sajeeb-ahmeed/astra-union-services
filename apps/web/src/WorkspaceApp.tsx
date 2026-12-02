@@ -103,6 +103,7 @@ const PointsWallet = lazyWithRetry(() => import("./PointsWallet.js"), (m) => m.P
 const OwnerPricing = lazyWithRetry(() => import("./OwnerPricing.js"), (m) => m.OwnerPricing);
 const CertificateFeeDecision = lazyWithRetry(() => import("./CertificateFee.js"), (m) => m.CertificateFeeDecision);
 const OwnerCertificateFees = lazyWithRetry(() => import("./OwnerCertificateFees.js"), (m) => m.OwnerCertificateFees);
+const PartCCertificateBuilder = lazyWithRetry(() => import("./PartCCertificateBuilder.js"), (m) => m.PartCCertificateBuilder);
 const OwnerPlans = lazyWithRetry(() => import("./OwnerPlans.js"), (m) => m.OwnerPlans);
 const OwnerBranding = lazyWithRetry(() => import("./OwnerBranding.js"), (m) => m.OwnerBranding);
 const OwnerSupportContact = lazyWithRetry(() => import("./OwnerSupportContact.js"), (m) => m.OwnerSupportContact);
@@ -6086,6 +6087,7 @@ export function WorkspaceApp({
                   <h2>{choose({ bn: "সনদ ফি ও অফিস যাচাই", en: "Certificate fees & office verification" })}</h2>
                   <React.Suspense fallback={null}>
                     <OwnerCertificateFees />
+                    <PartCCertificateBuilder />
                     <OwnerServiceFeesPanel />
                     <OwnerWalletQueues />
                   </React.Suspense>

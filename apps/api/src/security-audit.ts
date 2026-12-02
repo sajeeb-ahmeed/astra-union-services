@@ -83,7 +83,9 @@ export type PlatformSecurityAction =
   | "OWNER_FULL_BACKUP_EXPORTED"
   | "OWNER_FULL_BACKUP_RESTORED"
   | "OWNER_CERTIFICATE_REVOKED"
-  | "OWNER_PERMISSION_UPDATED";
+  | "OWNER_PERMISSION_UPDATED"
+  // Part C Phase 3 (Certificate Builder, migration 099)
+  | "OWNER_TEMPLATE_UPDATED";
 
 export type IdentifierKind =
   | "email"
