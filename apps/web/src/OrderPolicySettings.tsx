@@ -89,7 +89,15 @@ function apiErrorMessage(error: unknown): Message {
   };
 }
 
-export function OrderPolicySettings({ services }: { services: any[] }) {
+export function OrderPolicySettings({
+  services,
+  ownerTenantId,
+  onPublished,
+}: {
+  services: any[];
+  ownerTenantId?: string;
+  onPublished?: () => void;
+}) {
   useLanguage();
   const [serviceNo, setServiceNo] = useState("");
   const [policy, setPolicy] = useState<Policy | null>(null);
@@ -143,7 +151,10 @@ export function OrderPolicySettings({ services }: { services: any[] }) {
     setMessage(null);
     setLoading(!!serviceNo);
     if (serviceNo) {
-      api<Options>(`/services/${serviceNo}/order-options`)
+      const optionsPath = ownerTenantId
+        ? `/owner/tenants/${ownerTenantId}/services/${serviceNo}/order-options`
+        : `/services/${serviceNo}/order-options`;
+      api<Options>(optionsPath)
         .then((result) => {
           if (disposed || epoch.current !== current) return;
           hydrate(result.policy);
@@ -161,7 +172,7 @@ export function OrderPolicySettings({ services }: { services: any[] }) {
       disposed = true;
       epoch.current++;
     };
-  }, [serviceNo, revision]);
+  }, [serviceNo, revision, ownerTenantId]);
 
   async function publish() {
     setError(null);
@@ -221,8 +232,11 @@ export function OrderPolicySettings({ services }: { services: any[] }) {
     const current = epoch.current;
     setSaving(true);
     try {
+      const postPath = ownerTenantId
+        ? `/owner/tenants/${ownerTenantId}/services/${serviceNo}/order-policies`
+        : `/admin/services/${serviceNo}/order-policies`;
       const result = await api<Options>(
-        `/admin/services/${serviceNo}/order-policies`,
+        postPath,
         "POST",
         {
           expectedVersion: policy?.version ?? 0,
@@ -242,6 +256,7 @@ export function OrderPolicySettings({ services }: { services: any[] }) {
       );
       if (epoch.current !== current) return;
       hydrate(result.policy);
+      onPublished?.();
       setMessage({
         bn: "নতুন ফি নীতি প্রকাশিত হয়েছে। আগের আবেদনে সংরক্ষিত ফি অপরিবর্তিত থাকবে।",
         en: "The new fee policy is published. Fee snapshots on earlier applications remain unchanged.",

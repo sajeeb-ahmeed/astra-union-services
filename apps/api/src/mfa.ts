@@ -227,7 +227,15 @@ export function approverMfaRequired() {
   return process.env.APPROVER_MFA_REQUIRED === "true";
 }
 const unknownAccountHash = hashPassword(randomToken());
-export async function passwordLogin(email: string, password: string) {
+export async function passwordLogin(
+  email: string,
+  password: string,
+  // R21 (Md, 1 Dec 2026): the login corner's citizen/administrative select.
+  // When the client names a door, a correct password for the OTHER kind of
+  // account is refused (403 ACCOUNT_TYPE_MISMATCH) before any session or MFA
+  // challenge is created. Undefined = legacy clients, no door check.
+  expectedAccountType?: "citizen" | "administrative",
+) {
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
@@ -260,6 +268,24 @@ export async function passwordLogin(email: string, password: string) {
       fail(401, "INVALID_LOGIN", "Invalid sign-in credentials.");
     }
     const membership = await membershipFor(db, user);
+    // R21: door check — the password is already proven, so naming the
+    // account's kind here reveals nothing to anyone who does not hold it.
+    if (expectedAccountType) {
+      const role = membership?.role ?? "owner";
+      const isCitizen = role === "citizen";
+      if (expectedAccountType === "citizen" && !isCitizen)
+        fail(
+          403,
+          "ACCOUNT_TYPE_MISMATCH",
+          "এটি একটি প্রশাসনিক অ্যাকাউন্ট — প্রশাসনিক লগইন বেছে নিন। / This is an administrative account — choose the administrative sign-in.",
+        );
+      if (expectedAccountType === "administrative" && isCitizen)
+        fail(
+          403,
+          "ACCOUNT_TYPE_MISMATCH",
+          "এটি একটি নাগরিক অ্যাকাউন্ট — নাগরিক লগইন বেছে নিন। / This is a citizen account — choose the citizen sign-in.",
+        );
+    }
     const state = await mfaState(db, user.id);
     // CH-008: with the requirement switched on, an approver without
     // enrolled two-step cannot sign in on a password alone. Other roles

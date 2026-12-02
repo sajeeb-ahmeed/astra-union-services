@@ -193,8 +193,8 @@ export function ShortSignupForm({
         <h2 id="signup-verify-title">{choose({ bn: "মোবাইল নম্বর যাচাই করুন", en: "Verify your mobile number" })}</h2>
         <p>
           {choose({
-            bn: "আপনার অ্যাকাউন্ট তৈরি হয়েছে। মোবাইল দিয়ে সাইন ইন করার আগে নম্বরটি যাচাই করতে হবে — কোডটি SMS-এ যাবে।",
-            en: "Your account is created. Before you can sign in with your mobile, the number needs verifying — the code is sent by SMS.",
+            bn: "আপনার অ্যাকাউন্ট তৈরি হয়েছে। মোবাইল দিয়ে সাইন ইন করার আগে নম্বরটি যাচাই করতে হবে — নিচের বোতামে চাপ দিয়ে ৬ ডিজিটের যাচাইকরণ কোড সংগ্রহ করুন (বা পরে লগইন করে যাচাই করুন)।",
+            en: "Your account is created. Before you can sign in with your mobile, verify the number using the button below (or verify after signing in).",
           })}
         </p>
         <p className="hint">
@@ -344,8 +344,8 @@ export function ShortSignupForm({
           />
           <small id={"signup-mobile-hint"} className="hint">
             {choose({
-              bn: "এই মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে সাইন ইন করবেন — নম্বরটিতে একটি কোড পাঠিয়ে যাচাই করা হবে।",
-              en: "You will sign in with this mobile number and your password — the number is verified with a code first.",
+              bn: "এই মোবাইল নম্বর দিয়ে সাইন ইন করতে চাইলে নিবন্ধনের পর ৬ ডিজিটের কোড যাচাই সম্পন্ন করতে হবে।",
+              en: "To sign in with this mobile number, complete the 6-digit verification code step after creating the account.",
             })}
           </small>
           {fieldError("mobile")}

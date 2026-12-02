@@ -142,6 +142,7 @@ export function ApplicationOrder({
   address,
   onLanguageChange,
   onChange,
+  onGatewayChange,
 }: {
   serviceNo: number;
   context: string;
@@ -150,9 +151,13 @@ export function ApplicationOrder({
   address: string;
   onLanguageChange: (language: "bn" | "en" | "bilingual") => void;
   onChange: (state: IntakeOrderState) => void;
+  onGatewayChange?: (gateway: "sonali" | "sslcommerz" | "manual" | "wallet" | "") => void;
 }) {
   useLanguage();
   const [policy, setPolicy] = useState<any>(null);
+  const [feePreview, setFeePreview] = useState<any>(null);
+  const [paymentGateway, setPaymentGateway] = useState<"sonali" | "sslcommerz" | "manual" | "wallet" | "">("manual");
+  const [showServiceInfo, setShowServiceInfo] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -364,6 +369,78 @@ export function ApplicationOrder({
           </select>
         </div>
       </div>
+      <div className="field" style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center", marginBottom: "0.6rem" }}>
+        <span>{label("সনদের ভাষা (দ্রুত পছন্দ):", "Certificate language (quick toggle):")}</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={certificateLanguage !== "en"}
+          className={certificateLanguage !== "en" ? "" : "secondary"}
+          onClick={() => {
+            const nextBn = certificateLanguage === "en";
+            const nextEn = certificateLanguage === "en" || certificateLanguage === "bilingual";
+            onLanguageChange(nextBn && nextEn ? "bilingual" : nextBn ? "bn" : "en");
+          }}
+        >
+          {certificateLanguage !== "en" ? "✓ " : ""}{label("বাংলা", "Bangla")}
+        </button>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={certificateLanguage === "en" || certificateLanguage === "bilingual"}
+          className={certificateLanguage === "en" || certificateLanguage === "bilingual" ? "" : "secondary"}
+          onClick={() => {
+            const nextEn = !(certificateLanguage === "en" || certificateLanguage === "bilingual");
+            const nextBn = certificateLanguage !== "en";
+            onLanguageChange(nextBn && nextEn ? "bilingual" : nextEn ? "en" : "bn");
+          }}
+        >
+          {(certificateLanguage === "en" || certificateLanguage === "bilingual") ? "✓ " : ""}{label("ইংরেজী", "English")}
+        </button>
+        <button
+          type="button"
+          className="text-button"
+          onClick={async () => {
+            setShowServiceInfo(!showServiceInfo);
+            if (!feePreview) {
+              try {
+                setFeePreview(await api(`/services/${serviceNo}/fee-preview`));
+              } catch {
+                // Keep UI resilient
+              }
+            }
+          }}
+        >
+          {label("সেবার তথ্য ও প্রয়োজনীয় নথি", "Service info & attachments")}
+        </button>
+        <a className="text-button" href="#/profile">
+          {label("তথ্য হালনাগাদ করুন", "Update profile info")}
+        </a>
+      </div>
+      {showServiceInfo && (
+        <div className="notice" style={{ marginBottom: "0.75rem" }}>
+          <strong>{label("প্রয়োজনীয় কাগজপত্র ও ফি তথ্য", "Required documents & fee summary")}</strong>
+          <ul>
+            {((policy?.requiredDocuments || feePreview?.orderPolicy?.requiredDocuments || []) as Array<{ bn?: string; en?: string }>).map((doc, idx) => (
+              <li key={idx}>{label(doc.bn || doc.en || "", doc.en || doc.bn || "")}</li>
+            ))}
+            {(!policy?.requiredDocuments?.length && !feePreview?.orderPolicy?.requiredDocuments?.length) && (
+              <li>{label("জাতীয় পরিচয়পত্র / জন্ম নিবন্ধন ও প্রযোজ্য প্রমাণপত্র", "NID / Birth registration and supporting documents")}</li>
+            )}
+          </ul>
+          {feePreview?.certificateFee && (
+            <p className="hint">
+              {label(
+                `প্ল্যাটফর্ম সনদ ফি — বাংলা: ৳${money(feePreview.certificateFee.feeBnMinor)}, ইংরেজী: ৳${money(feePreview.certificateFee.feeEnMinor)}`,
+                `Certificate fee — Bangla: ৳${money(feePreview.certificateFee.feeBnMinor)}, English: ৳${money(feePreview.certificateFee.feeEnMinor)}`,
+              )}
+              {feePreview.walletBalanceMinor != null && (
+                <> · {label(`প্রশাসনিক ওয়ালেট: ৳${money(feePreview.walletBalanceMinor)}`, `Wallet: ৳${money(feePreview.walletBalanceMinor)}`)}</>
+              )}
+            </p>
+          )}
+        </div>
+      )}
       <div className="field coupon-field">
         <label htmlFor="order-coupon">
           {label("কুপন কোড (ঐচ্ছিক)", "Coupon code (optional)")}
@@ -375,6 +452,25 @@ export function ApplicationOrder({
           autoComplete="off"
           onChange={(e) => setCoupon(e.target.value)}
         />
+      </div>
+      <div className="field" style={{ marginBottom: "0.6rem" }}>
+        <label htmlFor="order-payment-gateway">
+          {label("ফি পরিশোধের মাধ্যম", "Payment gateway")}
+        </label>
+        <select
+          id="order-payment-gateway"
+          value={paymentGateway}
+          onChange={(e) => {
+            const gw = e.target.value as any;
+            setPaymentGateway(gw);
+            onGatewayChange?.(gw);
+          }}
+        >
+          <option value="manual">{label("ম্যানুয়াল / অফলাইন পরিশোধ", "Manual / offline payment")}</option>
+          <option value="sonali">{label("সোনালী ব্যাংক (Sonali Bank)", "Sonali Bank")}</option>
+          <option value="sslcommerz">SSLCommerz</option>
+          <option value="wallet">{label("প্রশাসনিক ওয়ালেট (অফিস)", "Proshashonik wallet (office)")}</option>
+        </select>
       </div>
       <button
         type="button"

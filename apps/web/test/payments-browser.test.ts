@@ -48,6 +48,7 @@ async function apiLogin(page: Page, role: string) {
 }
 async function login(page: Page, role: string) {
   await page.goto(`${origin}/login`);
+  await page.locator(`input[name="login-account-type"][value="${(/citizen/i.test(String(email(role))) ? "citizen" : "administrative")}"]`).click();
   await page.getByLabel("Email or mobile number", { exact: true }).fill(email(role));
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page
@@ -505,7 +506,7 @@ test(
         .getByRole("button", { name: "Pay with bKash", exact: true })
         .click();
       await checkoutArrived;
-      await nav(page, "Service catalog");
+      await nav(page, "Applications");
       releaseCheckout!();
       await checkoutCompleted;
       await (await checkoutResponse).finished();
@@ -521,7 +522,8 @@ test(
         "Old payment component must not redirect after navigation",
       );
       await page
-        .getByRole("heading", { name: "Service catalog", exact: true })
+        .getByRole("heading", { name: "Applications", exact: true })
+        .first()
         .waitFor();
       await page.route(
         `**/api/v1/applications/${applicationId}/payments`,

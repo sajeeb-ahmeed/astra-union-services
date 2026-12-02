@@ -32,6 +32,11 @@ export function alertText(a: any) {
       return label("এসএমএস লগ প্রোভাইডার ব্যবহার করছে — বার্তা কোনো হ্যান্ডসেটে যাচ্ছে না। চালুর আগে OTP_PROVIDER=http করুন।", "SMS uses the log provider — messages reach no handset. Set OTP_PROVIDER=http before go-live.");
     case "OTP_UNAVAILABLE":
       return label("মোবাইল ওটিপি যাচাই চালু নেই — নাগরিকরা মোবাইল সাইনআপ সম্পূর্ণ করতে পারবেন না।", "Mobile OTP verification is not available — citizens cannot complete mobile signup.");
+    case "CERTIFICATE_FEES_UNSET":
+      return label(
+        "প্রতি-সনদ ফি এখনো নির্ধারণ করা হয়নি — ফি সেট না করা পর্যন্ত প্রতি-সনদ মোডের ইউনিয়নগুলো সনদ ইস্যু করতে পারবে না (০টি সনদ)।",
+        "Per-certificate fees are not configured yet — offices on per-certificate billing will issue 0 certificates until set.",
+      );
     default:
       return a.code;
   }
@@ -102,7 +107,20 @@ export function OwnerOperations({
         <ul className="operations-alerts">
           {data.alerts.map((a: any) => (
             <li key={a.code} className={a.severity === "critical" ? "error" : "notice"} role={a.severity === "critical" ? "alert" : "status"}>
-              {alertText(a)}
+              <span>{alertText(a)}</span>
+              {a.code === "CERTIFICATE_FEES_UNSET" && onOpen && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="secondary"
+                    data-testid="configure-cert-fees-cta"
+                    onClick={() => onOpen("certificate-fees", ".panel")}
+                  >
+                    {label("সনদ ফি সেট করুন →", "Configure fees →")}
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>

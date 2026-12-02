@@ -63,7 +63,12 @@ import {
 import { formatDate, formatDateTime, localDigits } from "./ui/fmt.js";
 import { BrandLockup } from "./BrandLockup.js";
 import { NavIcon } from "./ui/nav-icons.js";
-import { udcNavigation, usesUdcNavigation } from "./workspace-navigation.js";
+import {
+  udcNavigation,
+  usesUdcNavigation,
+  citizenNavigation,
+  usesCitizenNavigation,
+} from "./workspace-navigation.js";
 import { ApplicationGuidance } from "./ApplicationGuidance.js";
 import "./workspace-usability.css";
 import "./du-workspace.css";
@@ -81,6 +86,7 @@ import {
   readGeography,
 } from "./GeographyFields.js";
 const AdminWorkspace = lazyWithRetry(() => import("./AdminWorkspace.js"), (m) => m.AdminWorkspace);
+const OrderPolicySettings = lazyWithRetry(() => import("./OrderPolicySettings.js"), (m) => m.OrderPolicySettings);
 // UIUX-FIX-01 #15: owner-only and finance-only panels are lazy chunks, so
 // citizens/chairmen never download platform-management or finance code.
 const OwnerOperations = lazyWithRetry(() => import("./OwnerOperations.js"), (m) => m.OwnerOperations);
@@ -123,6 +129,16 @@ const AdditionalWorkspace = lazyWithRetry(() => import("./AdditionalWorkspace.js
 const UserGuide = lazyWithRetry(() => import("./UserGuide.js"), (m) => m.UserGuide);
 const ApplicationPayment = lazyWithRetry(() => import("./OnlinePayments.js"), (m) => m.ApplicationPayment);
 const PaymentsWorkspace = lazyWithRetry(() => import("./OnlinePayments.js"), (m) => m.PaymentsWorkspace);
+const CitizenEmergencyPage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenEmergencyPage);
+const CitizenPermanentAddressChangePage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenPermanentAddressChangePage);
+const CitizenBiodataListPage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenBiodataListPage);
+const CitizenHoldingInformationPage = lazyWithRetry(() => import("./CitizenSidebarPages.js"), (m) => m.CitizenHoldingInformationPage);
+const CitizenVerifyCard = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.CitizenVerifyCard);
+const ProshashonikWalletPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.ProshashonikWalletPage);
+const OwnerWalletQueues = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.OwnerWalletQueues);
+const TradeLicensesPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.TradeLicensesPage);
+const OfficeUserApprovalsPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.OfficeUserApprovalsPage);
+const CertificatesDownloadsAndRevocation = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.CertificatesDownloadsAndRevocation);
 // W-009: one idempotency key per intended wallet adjustment, keyed by
 // tenant. The adjust form lives inside a tenants.map, so it cannot hold
 // per-form state; the key is minted on first submit, reused on retry (a
@@ -148,9 +164,18 @@ const labels: Record<string, string> = {
   payments: "Payments and receipts",
   owner: "Platform management",
   admin: "Office administration",
+  "fee-policies": "Application fee policies",
+  wallet: "Proshashonik wallet",
+  certificates: "Certificates & downloads",
+  "trade-licenses": "Trade license info",
+  "user-approvals": "User approvals",
   security: "Account settings",
   profile: "My profile",
   prints: "Print requests",
+  bioDataList: "Biodata print requests",
+  "holding-information": "Holding applications",
+  emergency: "Emergency contacts",
+  "permanent-address-edit": "Permanent address change request",
   notifications: "Notifications",
   reports: "Reports",
   support: "Support inbox",
@@ -166,9 +191,18 @@ const localized: Record<string, string> = {
   payments: "পেমেন্ট ও রসিদ",
   owner: "প্ল্যাটফর্ম ব্যবস্থাপনা",
   admin: "অফিস ব্যবস্থাপনা",
+  "fee-policies": "আবেদন ফি নীতি",
+  wallet: "প্রশাসনিক ওয়ালেট",
+  certificates: "সনদ ডাউনলোড ও বাতিল",
+  "trade-licenses": "ট্রেড লাইসেন্স তথ্য প্রদান",
+  "user-approvals": "ইউজার অনুমোদন",
   security: "অ্যাকাউন্ট সেটিংস",
   profile: "আমার প্রোফাইল",
   prints: "প্রিন্ট অনুরোধ",
+  bioDataList: "জীবন বৃত্তান্ত প্রিন্টের আবেদন",
+  "holding-information": "হোল্ডিংয়ের আবেদন",
+  emergency: "জরুরী যোগাযোগ",
+  "permanent-address-edit": "স্থায়ী ঠিকানা পরিবর্তনের অনুরোধ",
   notifications: "নোটিফিকেশন",
   reports: "প্রতিবেদন",
   support: "সহায়তা ইনবক্স",
@@ -190,7 +224,7 @@ const NAV_GROUPS: { title: { bn: string; en: string }; pages: string[] }[] = [
   },
   {
     title: { bn: "অফিস", en: "Office" },
-    pages: ["citizens", "prints", "payments", "billing", "reports", "admin"],
+    pages: ["citizens", "prints", "payments", "billing", "wallet", "trade-licenses", "certificates", "user-approvals", "reports", "admin", "fee-policies"],
   },
   {
     title: { bn: "অ্যাকাউন্ট", en: "Account" },
@@ -201,6 +235,7 @@ const actionText: Record<string, string> = {
   submit: "Submit application",
   request_correction: "Request correction",
   resubmit: "Resubmit application",
+  under_review: "Mark under review",
   approve: "Approve and issue certificate",
   reject: "Reject application",
   cancel: "Cancel application",
@@ -215,6 +250,10 @@ const actionDone: Record<string, { bn: string; en: string }> = {
     en: "Correction requested.",
   },
   resubmit: { bn: "আবেদন আবার জমা দেওয়া হয়েছে।", en: "Application resubmitted." },
+  under_review: {
+    bn: "আবেদনটি বিবেচনাধীন রাখা হয়েছে।",
+    en: "Application marked under review.",
+  },
   approve: {
     bn: "অনুমোদন সম্পন্ন — সনদ ইস্যু হয়েছে।",
     en: "Approved — the certificate has been issued.",
@@ -496,9 +535,22 @@ function parseWorkspaceHash(): WorkspaceRoute {
   // a non-numeric or out-of-range service (API serviceNo is 1..47) is dropped.
   const rawService = params.get("service") ?? undefined;
   const serviceNo = Number(rawService);
+  const seg0 = segments[0] || "home";
+  const aliasMap: Record<string, string> = {
+    dashboard: "home",
+    account: "profile",
+    changePassword: "security",
+    bioDataPrint: "prints",
+    application: "applications",
+    notification: "notifications",
+  };
+  const resolvedPage =
+    seg0 === "permanentAddress" && segments[1] === "edit"
+      ? "permanent-address-edit"
+      : (aliasMap[seg0] ?? seg0);
   return {
-    page: segments[0] || "home",
-    detailId: segments[0] === "applications" ? segments[1] : undefined,
+    page: resolvedPage,
+    detailId: resolvedPage === "applications" ? segments[1] : undefined,
     state: normalizeApplicationState(params.get("state")),
     service:
       rawService !== undefined &&
@@ -674,6 +726,7 @@ export function WorkspaceApp({
     [wallet, setWallet] = useState<any>(null),
     [billing, setBilling] = useState<any>(null),
     [gatewayAvailability, setGatewayAvailability] = useState<any>(null),
+    [applyGateway, setApplyGateway] = useState<string>("manual"),
     // Phase 3E (§3.7): the office's coupon code for its next order, if any.
     [orderCoupon, setOrderCoupon] = useState(""),
     [tenants, setTenants] = useState<any[]>([]),
@@ -1078,7 +1131,7 @@ export function WorkspaceApp({
     staff = ["staff", "admin"].includes(role),
     approver = role === "approver",
     finance = ["finance", "admin"].includes(role);
-  const canApply = staff || role === "citizen";
+  const canApply = staff || approver || role === "citizen";
   /** FULL-UIUX-01 (UX M14): the signed-in citizen's own record — the
       citizens list is self-scoped for the citizen role, so their record is
       the one whose user matches the session (fallback: the only record). */
@@ -1202,7 +1255,28 @@ export function WorkspaceApp({
   // no numbers at all, while the same counts fed the pending page and the
   // sidebar badge.
   const udcPreview = usesUdcNavigation(role);
+  const citizenNavPreview = usesCitizenNavigation(role);
   const dashboardHome = staff || approver;
+  const citizenCurrent =
+    page === "home"
+      ? "dashboard"
+      : page === "profile" || page === "permanent-address-edit"
+        ? "account"
+        : page === "security"
+          ? "changePassword"
+          : page === "prints"
+            ? "bioDataPrint"
+            : page === "bioDataList"
+              ? "bioDataList"
+              : page === "holding-information"
+                ? "holding-information"
+                : page === "notifications"
+                  ? "notification"
+                  : page === "applications"
+                    ? "application"
+                    : page === "emergency"
+                      ? "emergency"
+                      : "dashboard";
   const udcCurrent =
     page === "home"
       ? "dashboard"
@@ -1227,28 +1301,44 @@ export function WorkspaceApp({
           "profile",
           "support",
         ].includes(p)
-      : !["owner", "support"].includes(p) &&
-        // FULL-UIUX-01 (B19/P1-8): a citizen's sidebar carries no office
-        // citizen-registry entry — that register is staff tooling.
-        (p !== "citizens" || role !== "citizen") &&
-        (p !== "admin" || role === "admin") &&
-        (p !== "pending" ||
-          ["staff", "admin", "reviewer", "approver"].includes(role)) &&
-        (p !== "reports" || finance) &&
-        (p !== "prints" || staff || role === "citizen") &&
-        (p !== "billing" || finance) &&
-        (p !== "payments" || ["staff", "admin", "finance"].includes(role)) &&
-        (role !== "finance" ||
-          [
+      : role === "citizen"
+        ? [
             "home",
-            "services",
-            "billing",
-            "payments",
-            "security",
             "profile",
+            "security",
+            "prints",
+            "bioDataList",
+            "holding-information",
             "notifications",
-            "reports",
-          ].includes(p)),
+            "applications",
+            "emergency",
+            "services",
+          ].includes(p)
+        : !["owner", "support", "bioDataList", "holding-information", "emergency", "permanent-address-edit"].includes(p) &&
+          (p !== "citizens" || role !== "citizen") &&
+          (p !== "admin" || role === "admin") &&
+          (p !== "fee-policies" || role === "admin") &&
+          (p !== "pending" ||
+            ["staff", "admin", "reviewer", "approver"].includes(role)) &&
+          (p !== "reports" || finance || approver) &&
+          (p !== "prints" || staff || approver || role === "citizen") &&
+          (p !== "billing" || finance) &&
+          (p !== "wallet" || ["staff", "admin", "approver", "finance"].includes(role)) &&
+          (p !== "trade-licenses" || ["staff", "admin", "reviewer", "approver", "finance"].includes(role)) &&
+          (p !== "certificates" || ["staff", "admin", "reviewer", "approver"].includes(role)) &&
+          (p !== "user-approvals" || ["admin", "approver"].includes(role)) &&
+          (p !== "payments" || ["staff", "admin", "finance"].includes(role)) &&
+          (role !== "finance" ||
+            [
+              "home",
+              "services",
+              "billing",
+              "payments",
+              "security",
+              "profile",
+              "notifications",
+              "reports",
+            ].includes(p)),
   );
   const normalizeSearch = (value: string) =>
     value
@@ -1628,13 +1718,14 @@ export function WorkspaceApp({
         }),
       );
     });
-  async function runTransition(action: string, reasonOverride?: string) {
+  async function runTransition(action: string, reasonOverride?: string, gatewayOverride?: string) {
     setActionError("");
     const finalReason = (reasonOverride ?? reason).trim();
     try {
       await api(`/applications/${application.id}/transition`, "POST", {
         action,
         ...(finalReason ? { reason: finalReason } : {}),
+        ...(action === "submit" && gatewayOverride ? { applyGateway: gatewayOverride } : {}),
       });
     } catch (e) {
       // F2 (FULL-LIVE-QA-R5 finding, 21 Nov): a rejected transition —
@@ -1896,13 +1987,35 @@ export function WorkspaceApp({
           <ApplicationStatus state={String(a.state || a.status || "")} />
         </td>
         <td>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => run(() => openApplication(a.id))}
-          >
-            {choose({ bn: "খুলুন", en: "Open" })}
-          </button>
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => run(() => openApplication(a.id))}
+            >
+              {choose({ bn: "খুলুন", en: "Open" })}
+            </button>
+            {(a.state || a.status) === "ISSUED" &&
+              serviceNo === 42 &&
+              (staff || approver || role === "citizen") && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    run(async () => {
+                      await openApplication(a.id);
+                      window.setTimeout(() => {
+                        document
+                          .getElementById("trade-license-renewal")
+                          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }, 120);
+                    })
+                  }
+                >
+                  {choose({ bn: "নবায়ন", en: "Renew" })}
+                </button>
+              )}
+          </div>
         </td>
       </tr>
     );
@@ -1933,6 +2046,26 @@ export function WorkspaceApp({
         >
           {choose({ bn: "খুলুন", en: "Open" })}
         </button>
+        {(a.state || a.status) === "ISSUED" &&
+          serviceNo === 42 &&
+          (staff || approver || role === "citizen") && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() =>
+                run(async () => {
+                  await openApplication(a.id);
+                  window.setTimeout(() => {
+                    document
+                      .getElementById("trade-license-renewal")
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }, 120);
+                })
+              }
+            >
+              {choose({ bn: "নবায়ন", en: "Renew" })}
+            </button>
+          )}
       </article>
     );
   }
@@ -2175,16 +2308,27 @@ export function WorkspaceApp({
               : tx(session.tenant ? "Office workspace" : "Union services platform")}
           </small>
         </p>
-        {udcPreview ? (
+        {udcPreview || citizenNavPreview ? (
           <>
           <SidebarNav
-            items={udcNavigation}
-            current={udcCurrent}
+            items={udcPreview ? udcNavigation : citizenNavigation}
+            current={udcPreview ? udcCurrent : citizenCurrent}
             label={t("Workspace navigation")}
             onSelect={(item) => {
-              if (item.page === "applications")
+              if (item.key === "add-application") {
+                nav("home");
+                window.setTimeout(() => {
+                  document
+                    .querySelector('[data-testid="citizen-service-grid"]')
+                    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                }, 80);
+              } else if (udcPreview && item.page === "applications") {
                 openTask("applications", item.state ?? "", item.serviceNo ?? "");
-              else if (item.page) nav(item.page);
+              } else if (item.page === "applications") {
+                openTask("applications", "");
+              } else if (item.page) {
+                nav(item.page);
+              }
             }}
           />
           {!phoneLayout && (
@@ -2223,7 +2367,7 @@ export function WorkspaceApp({
                       aria-current={page === p ? "page" : undefined}
                       onClick={() => nav(p)}
                     >
-                      <NavIcon name={p} />
+                      <NavIcon name={p === "wallet" ? "billing" : p === "trade-licenses" ? "services" : p === "certificates" ? "applications" : p === "user-approvals" ? "citizens" : p} />
                       <span>{choose({ bn: localized[p], en: labels[p] })}</span>
                       {p === "pending" && pendingBadge ? (
                         <span className="ws-nav-badge">
@@ -2678,12 +2822,7 @@ export function WorkspaceApp({
         )}
         {page === "home" && !dashboardHome && (
           <>
-            {/* HOME-REDESIGN-01: a new citizen (no applications yet) sees
-            {/* what to do first; returning citizens keep their status on top. */}
-            {role === "citizen" && applications.length === 0 && (
-              <WorkspaceWelcome role={role} navigate={openTask} />
-            )}
-            {role === "citizen" && (
+            {role === "citizen" ? (
               <CitizenDashboard
                 citizen={ownCitizen()}
                 applications={applications}
@@ -2696,52 +2835,63 @@ export function WorkspaceApp({
                   ""
                 }
                 loaded={initialLoaded}
+                tenantName={{
+                  bn: session.tenant?.nameBn || session.tenant?.name_bn || "",
+                  en: session.tenant?.nameEn || session.tenant?.name_en || "",
+                }}
                 displayReference={displayReference}
                 onNavigate={nav}
                 onOpenTask={(state) => openTask("applications", state ?? "")}
                 onOpenApplication={(id) => void run(() => openApplication(id))}
+                onStartService={(serviceNo) => {
+                  setSelectedService(serviceNo);
+                  setFlowService(serviceNo);
+                  setFlowCitizen(ownCitizen());
+                  nav("flow");
+                }}
               />
+            ) : (
+              <>
+                <WorkspaceWelcome role={role} navigate={openTask} />
+                <section className="panel">
+                  <h2>
+                    {choose({
+                      bn: "যেভাবে আবেদন এগোয়",
+                      en: "How an application moves forward",
+                    })}
+                  </h2>
+                  <ol className="intake-steps">
+                    <li>
+                      <span>1</span>
+                      {choose({
+                        bn: "তথ্য দিয়ে আবেদন জমা",
+                        en: "Fill in and submit",
+                      })}
+                    </li>
+                    <li>
+                      <span>2</span>
+                      {choose({
+                        bn: "অফিসের পর্যালোচনা ও অনুমোদন",
+                        en: "Office review and approval",
+                      })}
+                    </li>
+                    <li>
+                      <span>3</span>
+                      {choose({
+                        bn: "শর্ত পূরণ হলে সনদ সংগ্রহ",
+                        en: "Receive the certificate when requirements are met",
+                      })}
+                    </li>
+                  </ol>
+                  <p className="hint">
+                    {choose({
+                      bn: "খসড়া সংরক্ষণ করলে আবেদন জমা হয় না। আবেদন খুলে “আবেদন জমা দিন” চাপতে হবে। ফি থাকলে যাচাইকৃত পরিশোধের পর অনুমোদনকারী সনদ ইস্যু করবেন।",
+                      en: "Saving a draft does not submit it. Open the draft and choose “Submit application”. Any assessed fee must be verified before an authorized approver issues a certificate.",
+                    })}
+                  </p>
+                </section>
+              </>
             )}
-            {role !== "citizen" && (
-              <WorkspaceWelcome role={role} navigate={openTask} />
-            )}
-            <section className="panel">
-              <h2>
-                {choose({
-                  bn: "যেভাবে আবেদন এগোয়",
-                  en: "How an application moves forward",
-                })}
-              </h2>
-              <ol className="intake-steps">
-                <li>
-                  <span>1</span>
-                  {choose({
-                    bn: "তথ্য দিয়ে আবেদন জমা",
-                    en: "Fill in and submit",
-                  })}
-                </li>
-                <li>
-                  <span>2</span>
-                  {choose({
-                    bn: "অফিসের পর্যালোচনা ও অনুমোদন",
-                    en: "Office review and approval",
-                  })}
-                </li>
-                <li>
-                  <span>3</span>
-                  {choose({
-                    bn: "শর্ত পূরণ হলে সনদ সংগ্রহ",
-                    en: "Receive the certificate when requirements are met",
-                  })}
-                </li>
-              </ol>
-              <p className="hint">
-                {choose({
-                  bn: "খসড়া সংরক্ষণ করলে আবেদন জমা হয় না। আবেদন খুলে “আবেদন জমা দিন” চাপতে হবে। ফি থাকলে যাচাইকৃত পরিশোধের পর অনুমোদনকারী সনদ ইস্যু করবেন।",
-                  en: "Saving a draft does not submit it. Open the draft and choose “Submit application”. Any assessed fee must be verified before an authorized approver issues a certificate.",
-                })}
-              </p>
-            </section>
           </>
         )}
         {tx(
@@ -2758,7 +2908,7 @@ export function WorkspaceApp({
                       })}
                     </h2>
                   </div>
-                  {staff && canApply && (
+                  {(staff || approver) && canApply && (
                     <button
                       type="button"
                       className="secondary"
@@ -2866,6 +3016,16 @@ export function WorkspaceApp({
         {tx(
           page === "citizens" && (
             <>
+              {(staff || approver) && (
+                <AsyncPanel>
+                  <CitizenVerifyCard
+                    onSelectForApply={(c) => {
+                      setFlowCitizen(c);
+                      nav("services");
+                    }}
+                  />
+                </AsyncPanel>
+              )}
               {returnToIntake && (
                 <section className="panel">
                   <p>
@@ -3080,7 +3240,7 @@ export function WorkspaceApp({
                 ) : null;
               })()}
               {tx(
-                staff && (
+                (staff || approver) && (
                   <section className="panel">
                     <h2>{t("Register citizen")}</h2>
                     <form
@@ -3276,15 +3436,24 @@ export function WorkspaceApp({
             <section className="panel">
               <div className="section-heading">
                 <h2>{t("আবেদনসমূহ")}</h2>
-                {tx(
-                  (staff || role === "citizen") && (
-                    <button
-                      onClick={() => nav("services")}
-                    >
-                      {t("+ New application ")}
-                    </button>
-                  ),
-                )}
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => nav("certificates")}
+                  >
+                    {choose({ bn: "ডাউনলোডযোগ্য সনদসমূহ", en: "Downloadable certificates" })}
+                  </button>
+                  {tx(
+                    (staff || approver || role === "citizen") && (
+                      <button
+                        onClick={() => nav("services")}
+                      >
+                        {t("+ New application ")}
+                      </button>
+                    ),
+                  )}
+                </div>
               </div>
               {/* FULL-UIUX-01 (B20/P1-9): ONE toolbar row — search, status
                   and service together; everything else lives behind the
@@ -4018,7 +4187,7 @@ export function WorkspaceApp({
                 >
                   {(detailSchema) => {
                     const canEditPayload =
-                      (staff || role === "citizen") &&
+                      (staff || approver || role === "citizen") &&
                       ["DRAFT", "CORRECTION_REQUIRED"].includes(application.state);
                     // FULL-UIUX-01 (B18/P1-7): a non-editable payload renders
                     // as the shared read-only summary — never a greyed-out
@@ -4149,7 +4318,7 @@ export function WorkspaceApp({
                       ),
                   )}
                   {tx(
-                    (staff || role === "citizen") &&
+                    (staff || approver || role === "citizen") &&
                       application.state === "REJECTED" && (
                         <button
                           disabled={busy}
@@ -4173,18 +4342,37 @@ export function WorkspaceApp({
                       ),
                   )}
                   {tx(
-                    (staff || role === "citizen") &&
+                    (staff || approver || role === "citizen") &&
                       application.state === "DRAFT" && (
-                        <button
-                          disabled={busy}
-                          onClick={() => run(() => transition("submit"))}
-                        >
-                          {choose({ bn: "আবেদন জমা দিন", en: "Submit application" })}
-                        </button>
+                        <>
+                          <div className="field" style={{ minWidth: "220px" }}>
+                            <label htmlFor="detail-apply-gateway">
+                              {choose({ bn: "ফি পরিশোধ মাধ্যম", en: "Payment method" })}
+                            </label>
+                            <select
+                              id="detail-apply-gateway"
+                              value={applyGateway}
+                              onChange={(e) => setApplyGateway(e.target.value)}
+                            >
+                              <option value="manual">{choose({ bn: "ম্যানুয়াল / অফলাইন", en: "Manual / offline" })}</option>
+                              <option value="sonali">{choose({ bn: "সোনালী ব্যাংক", en: "Sonali Bank" })}</option>
+                              <option value="sslcommerz">SSLCommerz</option>
+                              {(staff || approver) && (
+                                <option value="wallet">{choose({ bn: "প্রশাসনিক ওয়ালেট", en: "Proshashonik wallet" })}</option>
+                              )}
+                            </select>
+                          </div>
+                          <button
+                            disabled={busy}
+                            onClick={() => run(() => runTransition("submit", undefined, applyGateway))}
+                          >
+                            {choose({ bn: "আবেদন জমা দিন", en: "Submit application" })}
+                          </button>
+                        </>
                       ),
                   )}
                   {tx(
-                    (staff || role === "citizen") &&
+                    (staff || approver || role === "citizen") &&
                       application.state === "CORRECTION_REQUIRED" && (
                         <button
                           disabled={busy}
@@ -4194,6 +4382,32 @@ export function WorkspaceApp({
                         </button>
                       ),
                   )}
+                </div>
+                <div className="actions" data-testid="application-printable-docs" style={{ marginBottom: "0.75rem" }}>
+                  <a
+                    className="button secondary"
+                    href={`/api/v1/applications/${application.id}/draft-certificate.pdf`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {choose({ bn: "খসড়া সনদ দেখুন", en: "Draft certificate PDF" })}
+                  </a>
+                  <a
+                    className="button secondary"
+                    href={`/api/v1/applications/${application.id}/application-copy.pdf`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {choose({ bn: "আবেদন কপি প্রিন্ট", en: "Application copy PDF" })}
+                  </a>
+                  <a
+                    className="button secondary"
+                    href={`/api/v1/applications/${application.id}/challan.pdf`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {choose({ bn: "চালান প্রিন্ট", en: "Payment challan PDF" })}
+                  </a>
                 </div>
                 {tx(
                   certificatePanel(
@@ -4235,9 +4449,9 @@ export function WorkspaceApp({
                   ),
                 )}
                 {tx(
-                  (staff || role === "citizen") &&
+                  (staff || approver || role === "citizen") &&
                     application.state === "ISSUED" && (
-                      <>
+                      <div id="trade-license-renewal">
                         <ApplicationOrder
                           key={`renew:${application.id}`}
                           context={`renew:${application.id}`}
@@ -4304,19 +4518,26 @@ export function WorkspaceApp({
                                 (renewal.application || renewal).id,
                               );
                               setMessage(
-                                "Renewal draft created with linked source certificate.",
+                                choose({
+                                  bn: "পূর্ববর্তী সনদের সাথে সংযুক্ত নবায়নের খসড়া তৈরি হয়েছে।",
+                                  en: "Renewal draft created with linked source certificate.",
+                                }),
                               );
                             })
                           }
                         >
-                          {tx(
-                            (application.serviceNo ||
-                              application.service_no) === 42
-                              ? "Start trade license renewal"
-                              : "Start renewal application",
-                          )}
+                          {(application.serviceNo ||
+                            application.service_no) === 42
+                            ? choose({
+                                bn: "ট্রেড লাইসেন্স নবায়ন শুরু করুন",
+                                en: "Start trade license renewal",
+                              })
+                            : choose({
+                                bn: "নবায়ন আবেদন শুরু করুন",
+                                en: "Start renewal application",
+                              })}
                         </button>
-                      </>
+                      </div>
                     ),
                 )}
               </section>
@@ -4542,6 +4763,19 @@ export function WorkspaceApp({
                             and every click 403'd. */}
                         {detail.canApprove !== false && (
                           <>
+                            {["SUBMITTED", "RESUBMITTED"].includes(application.state) && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                className="secondary"
+                                onClick={() => run(() => transition("under_review"))}
+                              >
+                                {choose({
+                                  bn: "বিবেচনাধীন রাখুন",
+                                  en: "Mark under review",
+                                })}
+                              </button>
+                            )}
                             {/* R19/B7: after 3 correction cycles the API
                                 refuses another correction (409); offer
                                 approve/reject only, with the reason. */}
@@ -4688,6 +4922,35 @@ export function WorkspaceApp({
         {tx(
           page === "pending" && (
             <>
+              <section className="panel" data-testid="chairman-five-lists">
+                <h2>{choose({ bn: "আবেদনের ৫টি তালিকা", en: "Chairman 5-list quick view" })}</h2>
+                <div className="actions">
+                  {[
+                    ["SUBMITTED", { bn: "সাম্প্রতিক", en: "Recent" }],
+                    ["ISSUED", { bn: "অনুমোদিত / ইস্যু", en: "Approved & issued" }],
+                    ["UNDER_REVIEW", { bn: "বিবেচনাধীন", en: "Under review" }],
+                    ["REJECTED", { bn: "অননুমোদিত", en: "Rejected" }],
+                    ["RESUBMITTED", { bn: "পুনরায় জমা", en: "Resubmitted" }],
+                  ].map(([st, lbl]) => {
+                    const stKey = st as string;
+                    const count = pendingCounts?.counts?.[stKey];
+                    return (
+                      <button
+                        key={stKey}
+                        type="button"
+                        className="secondary"
+                        onClick={() => openTask("applications", stKey)}
+                      >
+                        {choose(lbl as any)}
+                        {typeof count === "number" ? ` (${localDigits(String(count), language)})` : ""}
+                      </button>
+                    );
+                  })}
+                  <button type="button" className="secondary" onClick={() => nav("certificates")}>
+                    {choose({ bn: "বাতিল অনুরোধ ও সনদ", en: "Revocations & certificates" })}
+                  </button>
+                </div>
+              </section>
               {/* W-015: the queue-level overdue flag — how many office-waiting
                   applications are past their charter due date. */}
               {pendingCounts && pendingCounts.overdue > 0 && (
@@ -5143,6 +5406,32 @@ export function WorkspaceApp({
               <PaymentsWorkspace role={role} />
             )}
           {tx(page === "admin" && role === "admin" && <AdminWorkspace />)}
+          {page === "fee-policies" && role === "admin" && (
+            <OrderPolicySettings services={catalog} />
+          )}
+          {page === "wallet" && ["staff", "admin", "approver", "finance"].includes(role) && (
+            <AsyncPanel>
+              <ProshashonikWalletPage role={role} />
+            </AsyncPanel>
+          )}
+          {page === "trade-licenses" && (
+            <AsyncPanel>
+              <TradeLicensesPage onOpenApplication={(id) => void run(() => openApplication(id))} />
+            </AsyncPanel>
+          )}
+          {page === "user-approvals" && ["admin", "approver"].includes(role) && (
+            <AsyncPanel>
+              <OfficeUserApprovalsPage />
+            </AsyncPanel>
+          )}
+          {page === "certificates" && (
+            <AsyncPanel>
+              <CertificatesDownloadsAndRevocation
+                role={role}
+                onOpenApplication={(id) => void run(() => openApplication(id))}
+              />
+            </AsyncPanel>
+          )}
           {tx(page === "security" && <AccountSecurity role={role} />)}
           {/* FULL-UIUX-01: the staff guide opens as a themed in-workspace
               page (the accordion), not a trip out to the public shell. */}
@@ -5167,7 +5456,47 @@ export function WorkspaceApp({
                 page={page}
                 session={session}
                 onOpenApplication={(id) => void run(() => openApplication(id))}
+                onNavigate={nav}
               />
+            ),
+          )}
+          {tx(
+            page === "emergency" && (
+              <AsyncPanel>
+                <CitizenEmergencyPage />
+              </AsyncPanel>
+            ),
+          )}
+          {tx(
+            page === "permanent-address-edit" && (
+              <AsyncPanel>
+                <CitizenPermanentAddressChangePage
+                  citizenId={ownCitizen()?.id}
+                  onBackToProfile={() => nav("profile")}
+                />
+              </AsyncPanel>
+            ),
+          )}
+          {tx(
+            page === "bioDataList" && (
+              <AsyncPanel>
+                <CitizenBiodataListPage
+                  session={session}
+                  profile={session.user}
+                  ownCitizen={ownCitizen()}
+                  onOpenPrintPage={() => nav("prints")}
+                />
+              </AsyncPanel>
+            ),
+          )}
+          {tx(
+            page === "holding-information" && (
+              <AsyncPanel>
+                <CitizenHoldingInformationPage
+                  citizenId={ownCitizen()?.id}
+                  onOpenPrintPage={() => nav("prints")}
+                />
+              </AsyncPanel>
             ),
           )}
           {tx(
@@ -5286,23 +5615,195 @@ export function WorkspaceApp({
                   {/* W-010: notification provider health — a log provider
                       sends nothing, so the card says so plainly. */}
                   <NotificationHealthCard />
-                  <OwnerOperations
-                    onOpen={(section, selector) => {
+                  {(() => {
+                    const openOwnerPanel = (section: string, selector: string) => {
                       // PORTAL-D: open the section that handles the queue,
                       // then bring its (lazily loaded) panel into view.
                       setOwnerSection(section);
                       let tries = 0;
+                      const align = (panel: HTMLElement, focusHeading: boolean) => {
+                        panel.scrollIntoView({ block: "start" });
+                        if (focusHeading) {
+                          panel.querySelector<HTMLElement>("h2, h3")?.setAttribute("tabindex", "-1");
+                          panel.querySelector<HTMLElement>("h2, h3")?.focus({ preventScroll: true });
+                        }
+                      };
                       const bring = () => {
                         const panel = document.querySelector<HTMLElement>(selector);
                         if (panel) {
-                          panel.scrollIntoView({ block: "start" });
-                          panel.querySelector<HTMLElement>("h2, h3")?.setAttribute("tabindex", "-1");
-                          panel.querySelector<HTMLElement>("h2, h3")?.focus({ preventScroll: true });
-                        } else if (++tries < 40) window.setTimeout(bring, 50);
+                          align(panel, true);
+                          // Sibling lazy panels above the target may mount or expand right after
+                          // initial scrollIntoView; re-align until layout settles.
+                          let checks = 0;
+                          let lastTop = panel.getBoundingClientRect().top;
+                          const settle = () => {
+                            const current = document.querySelector<HTMLElement>(selector);
+                            if (!current || !current.isConnected) return;
+                            const box = current.getBoundingClientRect();
+                            if (
+                              Math.abs(box.top - lastTop) > 2 ||
+                              box.top < 0 ||
+                              box.top > window.innerHeight - 40 ||
+                              box.bottom < 0
+                            ) {
+                              align(current, false);
+                              lastTop = current.getBoundingClientRect().top;
+                            }
+                            if (++checks < 30) window.setTimeout(settle, 100);
+                          };
+                          window.setTimeout(settle, 100);
+                        } else if (++tries < 100) window.setTimeout(bring, 50);
                       };
                       window.setTimeout(bring, 0);
-                    }}
-                  />
+                    };
+                    const quickActions: {
+                      id: string;
+                      section: string;
+                      selector: string;
+                      area: { bn: string; en: string };
+                      title: { bn: string; en: string };
+                      hint: { bn: string; en: string };
+                    }[] = [
+                      {
+                        id: "onboard",
+                        section: "offices",
+                        selector: ".owner-onboarding",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "নতুন অফিস যুক্ত করুন", en: "Onboard an office" },
+                        hint: { bn: "নতুন ইউনিয়ন অফিস ও প্রশাসক তৈরি", en: "Create a new office and admin" },
+                      },
+                      {
+                        id: "inclusion",
+                        section: "offices",
+                        selector: ".owner-inclusion",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "অফিস অন্তর্ভুক্তির অনুরোধ", en: "Inclusion requests" },
+                        hint: { bn: "নতুন ইউনিয়নের অনুরোধ পর্যালোচনা", en: "Review new union requests" },
+                      },
+                      {
+                        id: "recharges",
+                        section: "offices",
+                        selector: ".owner-recharges",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "রিচার্জের অনুরোধ", en: "Recharge requests" },
+                        hint: { bn: "অফিসের রিচার্জ যাচাই ও অনুমোদন", en: "Verify and approve office recharges" },
+                      },
+                      {
+                        id: "office-detail",
+                        section: "offices",
+                        selector: ".owner-office-detail",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "অফিস বিস্তারিত", en: "Office detail" },
+                        hint: { bn: "নির্বাচিত অফিসের তথ্য ও অবস্থা", en: "Inspect a single office record" },
+                      },
+                      {
+                        id: "office-users",
+                        section: "offices",
+                        selector: ".owner-office-users",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "অফিস ব্যবহারকারী", en: "Office users" },
+                        hint: { bn: "স্টাফ, রিভিউয়ার ও অনুমোদনকারী ব্যবস্থাপনা", en: "Manage staff, reviewers and approvers" },
+                      },
+                      {
+                        id: "backup",
+                        section: "offices",
+                        selector: ".owner-backup",
+                        area: { bn: "অফিসসমূহ", en: "Offices" },
+                        title: { bn: "ইউনিয়নভিত্তিক ব্যাকআপ", en: "Union-wise backup" },
+                        hint: { bn: "একটি অফিসের তথ্য রপ্তানি বা আমদানি", en: "Export or import one office's records" },
+                      },
+                      {
+                        id: "point-prices",
+                        section: "pricing",
+                        selector: ".owner-point-prices",
+                        area: { bn: "মূল্য নির্ধারণ", en: "Pricing" },
+                        title: { bn: "সেবাভিত্তিক পয়েন্ট মূল্য", en: "Service point prices" },
+                        hint: { bn: "৪৭টি সেবার ক্রেডিট মূল্য প্রকাশ", en: "Publish per-service credit prices" },
+                      },
+                      {
+                        id: "branding",
+                        section: "settings",
+                        selector: ".owner-branding",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "প্ল্যাটফর্ম ব্র্যান্ডিং", en: "Platform branding" },
+                        hint: { bn: "হোমপেজের লোগো ও ব্যানার ছবি", en: "Portal logo and banner images" },
+                      },
+                      {
+                        id: "support-contact",
+                        section: "settings",
+                        selector: ".owner-support-contact",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "সহায়তা যোগাযোগ", en: "Support contact" },
+                        hint: { bn: "সর্বজনীন হেল্পলাইন ও ইমেইল", en: "Public helpline and support email" },
+                      },
+                      {
+                        id: "witness-types",
+                        section: "settings",
+                        selector: ".owner-witness-types",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "সাক্ষীর প্রত্যয়নের ধরন", en: "Witness certificate types" },
+                        hint: { bn: "ধর্ম ও প্রত্যয়নের ধরন পরিচালনা", en: "Manage witness statement options" },
+                      },
+                      {
+                        id: "gateway-status",
+                        section: "settings",
+                        selector: ".owner-gateway-status",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "পেমেন্ট গেটওয়ে অবস্থা", en: "Payment gateway status" },
+                        hint: { bn: "গেটওয়ে সংযোগ ও সক্রিয়তা দেখুন", en: "Inspect payment gateway availability" },
+                      },
+                      {
+                        id: "public-purge",
+                        section: "settings",
+                        selector: ".owner-public-data-purge",
+                        area: { bn: "সেটিংস", en: "Settings" },
+                        title: { bn: "পাবলিক ডাটা পরিষ্কার", en: "Public data purge" },
+                        hint: { bn: "পুরনো অনুরোধ ও প্রতিক্রিয়া মুছুন", en: "Clean up old public submissions" },
+                      },
+                    ];
+                    return (
+                      <>
+                        <OwnerOperations onOpen={openOwnerPanel} />
+                        <section
+                          className="panel owner-quick-actions"
+                          aria-labelledby="owner-quick-actions-title"
+                        >
+                          <div className="owner-quick-head">
+                            <h3 id="owner-quick-actions-title">
+                              {choose({
+                                bn: "দ্রুত নিয়ন্ত্রণ ও পরিচালনা",
+                                en: "Quick actions & controls",
+                              })}
+                            </h3>
+                            <p className="hint">
+                              {choose({
+                                bn: "অফিস, মূল্য নির্ধারণ ও সেটিংসের ভেতরের প্যানেলগুলো এখান থেকে সরাসরি খুলুন।",
+                                en: "Jump directly to controls inside Offices, Pricing and Settings.",
+                              })}
+                            </p>
+                          </div>
+                          <div className="owner-quick-grid">
+                            {quickActions.map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                className="owner-quick-card"
+                                data-testid={`owner-quick-${item.id}`}
+                                onClick={() => openOwnerPanel(item.section, item.selector)}
+                              >
+                                <span className="owner-quick-area">{choose(item.area)}</span>
+                                <strong className="owner-quick-title">{choose(item.title)}</strong>
+                                <span className="owner-quick-hint">{choose(item.hint)}</span>
+                                <span className="owner-quick-cta">
+                                  {choose({ bn: "খুলুন →", en: "Open →" })}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </section>
+                      </>
+                    );
+                  })()}
                   {/* W-012: global citizens / applications / certificates
                       totals, by state and by office. */}
                   <OwnerStatistics tenants={tenants} />
@@ -5570,6 +6071,7 @@ export function WorkspaceApp({
                   <h2>{choose({ bn: "সনদ ফি ও অফিস যাচাই", en: "Certificate fees & office verification" })}</h2>
                   <React.Suspense fallback={null}>
                     <OwnerCertificateFees />
+                    <OwnerWalletQueues />
                   </React.Suspense>
                 </section>
                 )}
@@ -6087,7 +6589,7 @@ export function WorkspaceApp({
                     nav(p);
                   }}
                 >
-                  <NavIcon name={p} />
+                  <NavIcon name={p === "wallet" ? "billing" : p === "trade-licenses" ? "services" : p === "certificates" ? "applications" : p === "user-approvals" ? "citizens" : p} />
                   <span>{choose({ bn: localized[p], en: labels[p] })}</span>
                 </button>
               ))}

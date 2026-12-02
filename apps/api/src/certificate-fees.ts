@@ -574,7 +574,7 @@ ownerCertificateFeesRouter.get(
       const admin = await transaction(r.id, async (db) =>
         (
           await db.query(
-            "SELECT u.email AS admin_email, u.display_name AS admin_name FROM staff_memberships m JOIN platform_users u ON u.id=m.user_id WHERE m.tenant_id=$1 AND m.role='admin' ORDER BY u.email LIMIT 1",
+            "SELECT u.email AS admin_email, u.display_name AS admin_name FROM staff_memberships m JOIN platform_users u ON u.id=m.user_id WHERE m.tenant_id=$1 AND m.role IN ('admin','approver') ORDER BY CASE WHEN m.role='admin' THEN 0 ELSE 1 END, u.email LIMIT 1",
             [r.id],
           )
         ).rows[0],

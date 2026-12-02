@@ -36,3 +36,20 @@ export const udcNavigation: readonly WorkspaceNavItem[] = [
 
 /** Approved: the UDC sidebar is the default for the office data-entry (staff) role. */
 export const usesUdcNavigation = (role: string) => role === "staff";
+
+/** Prottoyon-parity citizen sidebar (Capture #1): exact 10 navigation destinations + Logout below. */
+export const citizenNavigation: readonly WorkspaceNavItem[] = [
+  { key: "dashboard", bn: "ড্যাশবোর্ড", en: "Dashboard", page: "home" },
+  { key: "account", bn: "প্রোফাইল ব্যবস্থাপনা", en: "Profile management", page: "profile" },
+  { key: "changePassword", bn: "পাসওয়ার্ড পরিবর্তন", en: "Change password", page: "security" },
+  { key: "bioDataPrint", bn: "জীবন বৃত্তান্ত প্রিন্ট", en: "Biodata print", page: "prints" },
+  { key: "bioDataList", bn: "জীবন বৃত্তান্ত প্রিন্টের আবেদন", en: "Biodata print requests", page: "bioDataList" },
+  { key: "holding-information", bn: "হোল্ডিংয়ের আবেদন", en: "Holding applications", page: "holding-information" },
+  { key: "notification", bn: "নোটিফিকেশন", en: "Notifications", page: "notifications" },
+  { key: "application", bn: "আবেদন সমূহ", en: "Applications", page: "applications" },
+  { key: "add-application", bn: "আবেদন যোগ করুন", en: "Add application" },
+  { key: "emergency", bn: "জরুরী যোগাযোগ", en: "Emergency contacts", page: "emergency" },
+];
+
+export const usesCitizenNavigation = (role: string) => role === "citizen";
+

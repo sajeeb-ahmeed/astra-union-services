@@ -25,6 +25,7 @@ const password = "Demo-Phase1!";
 async function signIn(page: Page, type: string, identifier: string) {
   await page.goto(`${origin}/login`);
   await page.locator("#login-identifier-type").selectOption(type);
+  await page.locator(`input[name="login-account-type"][value="${(/citizen/i.test(String(identifier)) ? "citizen" : "administrative")}"]`).click();
   await page.locator(".login-form #email").fill(identifier);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();

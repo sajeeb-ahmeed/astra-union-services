@@ -36,6 +36,12 @@ import React, { Suspense, useEffect, useRef, useState } from "react";
 // Phase 4c: the witness generator loads only on /witness, keeping the public start-up bundle small.
 const UserGuide = lazyWithRetry(() => import("./UserGuide.js"), (m) => m.UserGuide);
 const WitnessGenerator = lazyWithRetry(() => import("./WitnessGenerator.js"), (m) => m.WitnessGenerator);
+// R21 (Md, 1 Dec 2026): /register carries the account-type select — the
+// administrative branch shows the existing Prottoyon employeer form in place.
+const EmployeerRegistration = lazyWithRetry(
+  () => import("./ProttoyonEmployeerRegistration.js"),
+  (m) => m.ProttoyonEmployeerRegistration,
+);
 import "./public-usability.css";
 import "./public-portal.css";
 // Public pages need names only; canonical metadata parity is checked by the web tests.
@@ -562,6 +568,11 @@ export function PublicPortal({
   // asks for an office — the citizen's office is the union in their
   // permanent address, resolved server-side.
   const [registeredAs, setRegisteredAs] = useState<ShortSignupResult | null>(null);
+  // R21: registration account-type select (নাগরিক / প্রশাসনিক) — same pattern
+  // as the login corner; the fields below follow the pick.
+  const [registerAccountType, setRegisterAccountType] = useState<"citizen" | "administrative">(
+    "citizen",
+  );
   function rememberLoginPrefill(type: "email" | "mobile", identifier: string) {
     try {
       sessionStorage.setItem("du.loginPrefill", JSON.stringify({ type, identifier }));
@@ -1529,8 +1540,16 @@ export function PublicPortal({
               {tx(
                 page === "login" && (
                   <div className="login-split">
-                    <div className="login-brand-panel" aria-hidden="true">
-                      <BrandLockup tone="light" size={46} tagline />
+                    <div className="login-brand-panel">
+                      <div>
+                        <BrandLockup tone="light" size={46} tagline />
+                        <p className="du-auth-tagline">
+                          {choose({
+                            bn: "স্মার্ট ইউনিয়ন, স্মার্ট বাংলাদেশ",
+                            en: "Smart Union, Smart Bangladesh",
+                          })}
+                        </p>
+                      </div>
                       <p>
                         {choose({
                           bn: "আবেদন, অবস্থা ও সনদ যাচাই — আপনার ইউনিয়নের সব নাগরিক সেবা এক অ্যাকাউন্টে।",
@@ -1557,6 +1576,20 @@ export function PublicPortal({
                           })}
                         </li>
                       </ul>
+                      <div className="du-auth-trust">
+                        <span>
+                          {choose({
+                            bn: "সহায়তা দরকার? জাতীয় জরুরি সেবা ৯৯৯",
+                            en: "Need help? National emergency service 999",
+                          })}
+                        </span>
+                        <a href="/verify">
+                          {choose({
+                            bn: "সনদ যাচাই করুন →",
+                            en: "Verify a certificate →",
+                          })}
+                        </a>
+                      </div>
                     </div>
                     <div className="standalone-login">
                       {/* BUNDLE06-R5 B4: the sign-in page carries a real H1
@@ -1957,18 +1990,163 @@ export function PublicPortal({
               )}
               {tx(
                 page === "register" && (
-                  <section className="panel registration-panel du-short-registration">
-                    <header className="registration-heading">
-                      <span className="eyebrow">{choose({ bn: "নাগরিক অ্যাকাউন্ট", en: "CITIZEN ACCOUNT" })}</span>
-                      <h1>{choose({ bn: "নাগরিক নিবন্ধন", en: "Create your account" })}</h1>
+                  <section className="panel registration-panel du-short-registration du-register-split">
+                    {/* Design C (Md, 2 Dec 2026): registration gets the same
+                        split screen as sign-in — brand panel beside the form. */}
+                    <div className="du-register-brand">
+                      <div>
+                        <BrandLockup tone="light" size={46} tagline />
+                        <p className="du-auth-tagline">
+                          {choose({
+                            bn: "স্মার্ট ইউনিয়ন, স্মার্ট বাংলাদেশ",
+                            en: "Smart Union, Smart Bangladesh",
+                          })}
+                        </p>
+                      </div>
                       <p>
                         {choose({
-                          bn: "নাম, মোবাইল নম্বর ও একটি পাসওয়ার্ড — এক মিনিটেই অ্যাকাউন্ট।",
-                          en: "Your name, mobile number and a password — an account in under a minute.",
+                          bn: "একটি অ্যাকাউন্টেই আবেদন, অবস্থা ও সনদ — আপনার ইউনিয়নের সব নাগরিক সেবা।",
+                          en: "Applications, status and certificates in one account — all your union's citizen services.",
                         })}
                       </p>
+                      <ul className="login-brand-facts">
+                        <li>
+                          {choose({
+                            bn: "৪৭টি ইউনিয়ন সেবা অনলাইনে",
+                            en: "47 union services online",
+                          })}
+                        </li>
+                        <li>
+                          {choose({
+                            bn: "প্রতিটি সনদ QR দিয়ে যাচাইযোগ্য",
+                            en: "Every certificate verifiable by QR",
+                          })}
+                        </li>
+                        <li>
+                          {choose({
+                            bn: "বাংলা ও ইংরেজি — দুই ভাষায় সনদ",
+                            en: "Certificates in Bangla and English",
+                          })}
+                        </li>
+                      </ul>
+                      <div className="du-auth-trust">
+                        <span>
+                          {choose({
+                            bn: "সহায়তা দরকার? জাতীয় জরুরি সেবা ৯৯৯",
+                            en: "Need help? National emergency service 999",
+                          })}
+                        </span>
+                        <a href="/verify">
+                          {choose({
+                            bn: "সনদ যাচাই করুন →",
+                            en: "Verify a certificate →",
+                          })}
+                        </a>
+                      </div>
+                    </div>
+                    <div className="du-register-form">
+                    <header className="registration-heading">
+                      <span className="eyebrow">
+                        {registerAccountType === "citizen"
+                          ? choose({ bn: "নাগরিক অ্যাকাউন্ট", en: "CITIZEN ACCOUNT" })
+                          : choose({ bn: "প্রশাসনিক অ্যাকাউন্ট", en: "ADMINISTRATIVE ACCOUNT" })}
+                      </span>
+                      <h1>
+                        {registerAccountType === "citizen"
+                          ? choose({ bn: "নাগরিক নিবন্ধন", en: "Create your account" })
+                          : choose({ bn: "প্রশাসনিক নিবন্ধন", en: "Administrative registration" })}
+                      </h1>
+                      <p>
+                        {registerAccountType === "citizen"
+                          ? choose({
+                              bn: "নাম, মোবাইল নম্বর ও একটি পাসওয়ার্ড — এক মিনিটেই অ্যাকাউন্ট।",
+                              en: "Your name, mobile number and a password — an account in under a minute.",
+                            })
+                          : choose({
+                              bn: "ইউনিয়ন পরিষদ / পৌরসভা / সিটি কর্পোরেশনের প্রশাসনিক পদের জন্য নিবন্ধন করুন।",
+                              en: "Register for an administrative post at a union parishad, municipality or city corporation.",
+                            })}
+                      </p>
                     </header>
-                    {registeredAs ? (
+                    {/* R21 (Md, 1 Dec 2026): account-type select — citizen
+                        fields for citizen, administrative fields for admin. */}
+                    <fieldset className="login-account-type">
+                      <legend>{choose({ bn: "অ্যাকাউন্টের ধরন", en: "Account type" })}</legend>
+                      {/* Design C (Md, 2 Dec 2026): large selectable cards —
+                          same radios, same values, same flows. */}
+                      <div className="du-type-cards">
+                        <label className="du-type-card">
+                          <input
+                            type="radio"
+                            name="register-account-type"
+                            value="citizen"
+                            checked={registerAccountType === "citizen"}
+                            onChange={() => setRegisterAccountType("citizen")}
+                          />
+                          <span className="du-type-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              <circle cx="12" cy="8" r="3.6" />
+                              <path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5" />
+                            </svg>
+                          </span>
+                          <span className="du-type-title">
+                            {choose({ bn: "নাগরিক অ্যাকাউন্ট", en: "Citizen account" })}
+                          </span>
+                          <span className="du-type-sub">
+                            {choose({ bn: "সনদ ও নাগরিক সেবার জন্য", en: "For certificates & citizen services" })}
+                          </span>
+                          <span className="du-type-check" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M4 12.5 9.5 18 20 6.5" />
+                            </svg>
+                          </span>
+                        </label>
+                        <label className="du-type-card">
+                          <input
+                            type="radio"
+                            name="register-account-type"
+                            value="administrative"
+                            checked={registerAccountType === "administrative"}
+                            onChange={() => setRegisterAccountType("administrative")}
+                          />
+                          <span className="du-type-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V21" />
+                              <path d="M15 9.5h3.5A1.5 1.5 0 0 1 20 11v10" />
+                              <path d="M2.5 21h19" />
+                              <path d="M8 8h3M8 12h3M8 16h3" />
+                            </svg>
+                          </span>
+                          <span className="du-type-title">
+                            {choose({ bn: "প্রশাসনিক অ্যাকাউন্ট", en: "Administrative account" })}
+                          </span>
+                          <span className="du-type-sub">
+                            {choose({ bn: "ইউনিয়ন পরিষদ অফিসের জন্য", en: "For union parishad office" })}
+                          </span>
+                          <span className="du-type-check" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M4 12.5 9.5 18 20 6.5" />
+                            </svg>
+                          </span>
+                        </label>
+                      </div>
+                    </fieldset>
+                    {registerAccountType === "administrative" ? (
+                      <>
+                        <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+                          <EmployeerRegistration />
+                        </Suspense>
+                        <p className="hint">
+                          {choose({
+                            bn: "নতুন ইউনিয়ন অন্তর্ভুক্ত করতে চাইলে ইউনিয়ন অন্তর্ভুক্তি ফর্মটি পূরণ করুন।",
+                            en: "To include a new union, complete the union inclusion form.",
+                          })}{" "}
+                          <a href="/register/union">
+                            {choose({ bn: "ইউনিয়ন অন্তর্ভুক্তি", en: "Union inclusion" })}
+                          </a>
+                        </p>
+                      </>
+                    ) : registeredAs ? (
                       <div role="status" className="registration-success">
                         <h2>{choose({ bn: "নিবন্ধন সম্পন্ন", en: "Account created" })}</h2>
                         <p>
@@ -2008,6 +2186,7 @@ export function PublicPortal({
                         }}
                       />
                     )}
+                    </div>
                   </section>
                 ),
               )}

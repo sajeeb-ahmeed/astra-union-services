@@ -272,7 +272,7 @@ export const attachmentsRouter = express.Router();
 attachmentsRouter.post(
   "/attachments",
   wrap(async (req, res) => {
-    const a = actor(req, ["citizen", "staff", "admin"]);
+    const a = actor(req, ["citizen", "staff", "admin", "approver"]);
     const input = z
       .object({
         citizenId: uuid,
@@ -334,7 +334,7 @@ attachmentsRouter.get(
 attachmentsRouter.post(
   "/attachments/:id/retry",
   wrap(async (req, res) => {
-    const a = actor(req, ["citizen", "staff", "admin"]),
+    const a = actor(req, ["citizen", "staff", "admin", "approver"]),
       id = uuid.parse(req.params.id);
     z.object({}).strict().parse(req.body);
     res.json(

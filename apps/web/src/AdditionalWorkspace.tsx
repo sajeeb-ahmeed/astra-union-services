@@ -4,27 +4,18 @@ import serviceCatalog from "./service-catalog.js";
 import { formatDateTime } from "./ui/fmt.js";
 import { EmptyState, applicationStatusMeta, ledgerKindMeta } from "./ui/kit.js";
 import React, { useEffect, useState } from "react";
-import { api, fieldErrors, items } from "./api.js";
+import { api, items } from "./api.js";
 import {
-  PresentAddressFields,
-  presentAddressPayload,
-  readPresentAddress,
-} from "./PresentAddressFields.js";
-import {
-  CitizenPhoto,
-  citizenDetailsPayload,
   readCitizenDetails,
   type CitizenDetailsDraft,
 } from "./CitizenDetailsFields.js";
-import { CitizenDocumentsVault } from "./CitizenDocumentsVault.js";
-import { ProfileCompleteness } from "./ProfileCompleteness.js";
-import { citizenProfileCompleteness } from "@astra/shared-schemas/web";
 import { OfficeIdentitySettings } from "./OfficeIdentity.js";
-import {
-  GeographyFields,
-  geographyPayload,
-  readGeography,
-} from "./GeographyFields.js";
+import { AsyncPanel, lazyWithRetry } from "./AsyncPanel.js";
+
+const CitizenProttoyonProfile = lazyWithRetry(
+  () => import("./CitizenProttoyonProfile.js"),
+  (m) => m.CitizenProttoyonProfile,
+);
 
 function Field({
   label,
@@ -83,11 +74,13 @@ export function AdditionalWorkspace({
   page,
   session,
   onOpenApplication,
+  onNavigate,
 }: {
   page: string;
   session: any;
   /** REFINEMENT-02 P2-4: notification rows open their application. */
   onOpenApplication?: (applicationId: string) => void;
+  onNavigate?: (page: string) => void;
 }) {
   // FULL-UIUX-01: dates render through the shared locale formatter —
   // never the browser's own locale string.
@@ -105,18 +98,19 @@ export function AdditionalWorkspace({
     dateOfBirth: "",
     permanentAddressBn: "",
     permanentAddressEn: "",
+    villageBn: "",
+    villageEn: "",
+    postOffice: "",
+    postCode: "",
   });
   // Citizen dashboard + profile (2026-11-26): the citizen profile page is
   // ONE form over two existing endpoints. `details` is the typed draft for
   // PATCH /citizens/:id/details; `profileErrors` carries per-field errors
   // from either endpoint; `revealed` is the audited full-number view.
   const [details, setDetails] = useState<CitizenDetailsDraft | null>(null);
-  const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
-  const [revealed, setRevealed] = useState<{ nid: string | null; birthReg: string | null } | null>(null);
   useEffect(() => {
     if (ownCitizen) {
       setDetails(readCitizenDetails(ownCitizen));
-      setRevealed(null);
     }
   }, [ownCitizen?.id]);
   const [citizens, setCitizens] = useState<any[]>([]),
@@ -240,18 +234,40 @@ export function AdditionalWorkspace({
       {tx(
         page === "profile" && (
           <>
-            <section className="panel">
-              <span className="eyebrow">{t("MY ACCOUNT")}</span>
-              <h2>{t("আমার প্রোফাইল / My profile")}</h2>
-              <p>
-                {session.user.email}
-                {t(" · ")}
-                {tx(session.user.role)}
-              </p>
-              {/* WS-D3: the stored identity, read-only — kept for office
-                  accounts; citizens see their stored values in the four
-                  sections below, so the panel would only repeat them. */}
-              {session.user.role !== "citizen" && (
+            {session.user.role === "citizen" ? (
+              ownCitizen && details ? (
+                <AsyncPanel>
+                  <CitizenProttoyonProfile
+                    session={session}
+                    profile={profile}
+                    ownCitizen={ownCitizen}
+                    details={details}
+                    onProfileSaved={setProfile}
+                    onCitizenSaved={(updated) => {
+                      setOwnCitizen(updated);
+                      setDetails(readCitizenDetails(updated));
+                    }}
+                    onOpenPermanentChange={() =>
+                      onNavigate?.("permanent-address-edit")
+                    }
+                  />
+                </AsyncPanel>
+              ) : (
+                <section className="panel">
+                  <p className="hint" role="status">
+                    {t("Loading…")}
+                  </p>
+                </section>
+              )
+            ) : (
+              <section className="panel">
+                <span className="eyebrow">{t("MY ACCOUNT")}</span>
+                <h2>{t("আমার প্রোফাইল / My profile")}</h2>
+                <p>
+                  {session.user.email}
+                  {t(" · ")}
+                  {tx(session.user.role)}
+                </p>
                 <section className="panel" data-testid="profile-identity">
                   <h3>{t("সংরক্ষিত পরিচয় / Stored identity")}</h3>
                   <dl>
@@ -306,462 +322,58 @@ export function AdditionalWorkspace({
                     )}
                   </p>
                 </section>
-              )}
-              {session.user.role === "approver" && (
-                <section className="panel" data-testid="approval-authority">
-                  <h3>{t("অনুমোদনের ক্ষমতা / Approval authority")}</h3>
-                  {profile.approvalAuthorizations?.length ? (
-                    <>
-                      <p>
-                        {choose({
-                          bn: `এই অ্যাকাউন্ট ${profile.approvalAuthorizations.length}টি সেবার আবেদন অনুমোদন করতে পারে।`,
-                          en: `This account may approve applications for ${profile.approvalAuthorizations.length} services.`,
-                        })}
-                      </p>
-                      <ul>
-                        {profile.approvalAuthorizations.map((a: any) => {
-                          const svc = (
-                            serviceCatalog as readonly {
-                              service_no: number;
-                              name_bn: string;
-                              name_en: string;
-                            }[]
-                          ).find(
-                            (s) => s.service_no === Number(a.serviceNo),
-                          );
-                          return (
-                            <li key={a.serviceNo}>
-                              {svc
-                                ? choose({ bn: svc.name_bn, en: svc.name_en })
-                                : choose({
-                                    bn: `সেবা ${a.serviceNo}`,
-                                    en: `Service ${a.serviceNo}`,
-                                  })}
-                              {a.authorityNote ? ` — ${a.authorityNote}` : ""}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </>
-                  ) : (
-                    <>
-                      <p>
-                        {t(
-                          "কোনো সেবার আবেদন অনুমোদনের ক্ষমতা এই অ্যাকাউন্টকে দেওয়া হয়নি। / No approval authority has been given to this account.",
-                        )}
-                      </p>
-                      <p className="hint">
-                        {t(
-                          "ক্ষমতা যোগ করতে অফিস প্রশাসককে বলুন। / Ask the office admin to add the authority.",
-                        )}
-                      </p>
-                    </>
-                  )}
-                </section>
-              )}
-              {session.user.role === "citizen" && ownCitizen && details ? (
-                <form
-                  data-testid="citizen-profile-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void (async () => {
-                      setBusy(true);
-                      setError("");
-                      setMessage("");
-                      setProfileErrors({});
-                      try {
-                        // ONE Save, two proven endpoints in sequence:
-                        // PATCH /profile (names, DOB, addresses, geography)
-                        // then PATCH /citizens/:id/details (parents, spouse,
-                        // gender, blood, NID/birth-reg, mobile). A failure
-                        // in either surfaces its field errors and shows no
-                        // "saved" message — partial failure is never hidden.
-                        let saved: any;
-                        try {
-                          saved = await api("/profile", "PATCH", {
-                            displayName: profile.displayName,
-                            nameBn: profile.nameBn,
-                            phone: profile.phone,
-                            address: profile.address,
-                            ...(profile.citizenNameEn?.trim()
-                              ? { citizenNameEn: profile.citizenNameEn.trim() }
-                              : {}),
-                            ...(profile.dateOfBirth
-                              ? { dateOfBirth: profile.dateOfBirth }
-                              : {}),
-                            ...(profile.permanentAddressBn?.trim()
-                              ? {
-                                  permanentAddressBn:
-                                    profile.permanentAddressBn.trim(),
-                                }
-                              : {}),
-                            ...(profile.permanentAddressEn?.trim()
-                              ? {
-                                  permanentAddressEn:
-                                    profile.permanentAddressEn.trim(),
-                                }
-                              : {}),
-                            ...(profile.geography?.divisionCode
-                              ? {
-                                  geography: geographyPayload(
-                                    readGeography(profile.geography),
-                                  ),
-                                }
-                              : {}),
-                            ...(profile.presentAddress
-                              ? {
-                                  presentAddress: presentAddressPayload(
-                                    readPresentAddress(profile.presentAddress),
-                                  ),
-                                }
-                              : {}),
-                          });
-                        } catch (err) {
-                          setProfileErrors(fieldErrors(err));
-                          throw err;
-                        }
-                        if (saved.citizenNameBn) saved.nameBn = saved.citizenNameBn;
-                        setProfile(saved);
-                        let updated: any;
-                        try {
-                          updated = await api(
-                            `/citizens/${ownCitizen.id}/details`,
-                            "PATCH",
-                            citizenDetailsPayload(details),
-                          );
-                        } catch (err) {
-                          setProfileErrors(fieldErrors(err));
-                          throw err;
-                        }
-                        setOwnCitizen(updated);
-                        setDetails(readCitizenDetails(updated));
-                        setRevealed(null);
-                        setMessage("Profile saved / প্রোফাইল সংরক্ষিত হয়েছে");
-                      } catch (err) {
-                        setError((err as Error).message);
-                      } finally {
-                        setBusy(false);
-                      }
-                    })();
-                  }}
-                >
-                  <ProfileCompleteness
-                    completeness={citizenProfileCompleteness(ownCitizen, {
-                      geographyRequired: !!session.tenant?.divisionCode,
-                    })}
-                  />
-                  <fieldset className="profile-section">
-                    <legend>{t("১. ব্যক্তিগত তথ্য / 1. Personal information")}</legend>
-                    <div className="form-grid">
-                      <Field
-                        label={t("Display name") + " *"}
-                        name="profile-name"
-                        value={profile.displayName}
-                        onChange={(v) => setProfile({ ...profile, displayName: v })}
-                        required
-                        maxLength={120}
-                        minLength={2}
-                        error={profileErrors.displayName}
-                      />
-                      <Field
-                        label={t("নাম (বাংলা)") + " *"}
-                        name="profile-bn"
-                        value={profile.nameBn}
-                        onChange={(v) => setProfile({ ...profile, nameBn: v })}
-                        maxLength={120}
-                        error={profileErrors.nameBn}
-                      />
-                      <Field
-                        label={t("নাম (ইংরেজি) / Name (English)") + " *"}
-                        name="profile-name-en"
-                        value={profile.citizenNameEn ?? ""}
-                        onChange={(v) =>
-                          setProfile({ ...profile, citizenNameEn: v })
-                        }
-                        maxLength={120}
-                        error={profileErrors.citizenNameEn}
-                      />
-                      {(
-                        [
-                          ["fatherNameBn", "পিতার নাম (বাংলা) / Father's name (Bangla)", true],
-                          ["fatherNameEn", "পিতার নাম (ইংরেজি) / Father's name (English)", true],
-                          ["motherNameBn", "মাতার নাম (বাংলা) / Mother's name (Bangla)", true],
-                          ["motherNameEn", "মাতার নাম (ইংরেজি) / Mother's name (English)", true],
-                          ["spouseNameBn", "স্বামী/স্ত্রীর নাম (বাংলা) / Spouse's name (Bangla)", false],
-                          ["spouseNameEn", "স্বামী/স্ত্রীর নাম (ইংরেজি) / Spouse's name (English)", false],
-                        ] as const
-                      ).map(([key, label, required]) => (
-                        <Field
-                          key={key}
-                          label={t(label) + (required ? " *" : "")}
-                          name={`profile-details-${key}`}
-                          value={details[key]}
-                          onChange={(v) => setDetails({ ...details, [key]: v })}
-                          maxLength={120}
-                          minLength={2}
-                          error={profileErrors[key]}
-                        />
-                      ))}
-                      <div className="field">
-                        <label htmlFor="profile-details-gender">
-                          {t("লিঙ্গ / Gender")} *
-                        </label>
-                        <select
-                          id="profile-details-gender"
-                          value={details.gender}
-                          onChange={(e) =>
-                            setDetails({ ...details, gender: e.target.value })
-                          }
-                        >
-                          <option value="">{t("নির্বাচন করুন / Not given")}</option>
-                          <option value="female">{t("নারী / Female")}</option>
-                          <option value="male">{t("পুরুষ / Male")}</option>
-                          <option value="other">{t("অন্যান্য / Other")}</option>
-                        </select>
-                        {profileErrors.gender && (
-                          <span className="error" role="alert">
-                            {tx(profileErrors.gender)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="field">
-                        <label htmlFor="profile-details-blood">
-                          {t("রক্তের গ্রুপ / Blood group")} *
-                        </label>
-                        <select
-                          id="profile-details-blood"
-                          value={details.bloodGroup}
-                          onChange={(e) =>
-                            setDetails({ ...details, bloodGroup: e.target.value })
-                          }
-                        >
-                          <option value="">{t("নির্বাচন করুন / Not given")}</option>
-                          {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map(
-                            (group) => (
-                              <option key={group} value={group}>
-                                {group}
-                              </option>
-                            ),
-                          )}
-                        </select>
-                        {profileErrors.bloodGroup && (
-                          <span className="error" role="alert">
-                            {tx(profileErrors.bloodGroup)}
-                          </span>
-                        )}
-                      </div>
-                      <Field
-                        label={t("জন্ম তারিখ / Date of birth") + " *"}
-                        name="profile-dob"
-                        value={profile.dateOfBirth ?? ""}
-                        onChange={(v) =>
-                          setProfile({ ...profile, dateOfBirth: v })
-                        }
-                        type="date"
-                        error={profileErrors.dateOfBirth}
-                      />
-                      <Field
-                        label={t("জাতীয় পরিচয়পত্র নম্বর / NID number") + " *"}
-                        name="profile-details-nid"
-                        value={details.nid}
-                        onChange={(v) => setDetails({ ...details, nid: v })}
-                        maxLength={40}
-                        error={profileErrors.nid}
-                        hint={t(
-                          ownCitizen.nidHint
-                            ? `সংরক্ষিত: ${ownCitizen.nidHint} — খালি রাখলে আগেরটাই থাকবে। / On file: ${ownCitizen.nidHint} — leave blank to keep it.`
-                            : "NID ১০, ১৩ বা ১৭ সংখ্যার। / NID: 10, 13 or 17 digits.",
-                        )}
-                      />
-                      <Field
-                        label={t("জন্ম নিবন্ধন নম্বর / Birth registration number") + " *"}
-                        name="profile-details-birth-reg"
-                        value={details.birthReg}
-                        onChange={(v) => setDetails({ ...details, birthReg: v })}
-                        maxLength={40}
-                        error={profileErrors.birthReg}
-                        hint={t(
-                          ownCitizen.birthRegHint
-                            ? `সংরক্ষিত: ${ownCitizen.birthRegHint} — খালি রাখলে আগেরটাই থাকবে। / On file: ${ownCitizen.birthRegHint} — leave blank to keep it.`
-                            : "জন্ম নিবন্ধন ১৭ সংখ্যার। / Birth registration: 17 digits.",
-                        )}
-                      />
-                    </div>
-                    <p className="hint">
-                      {t(
-                        "NID অথবা জন্ম নিবন্ধন — যেকোনো একটি নম্বর দিলেই চলবে। নম্বরগুলো এনক্রিপ্ট করে সংরক্ষিত থাকে। / Give either the NID or the birth registration number. Numbers are stored encrypted.",
-                      )}
-                    </p>
-                    {(ownCitizen.nidHint || ownCitizen.birthRegHint) && (
-                      <dl className="identity-summary">
-                        <dt>{t("জাতীয় পরিচয়পত্র / NID")}</dt>
-                        <dd data-testid="nid-value">
-                          {revealed ? (revealed.nid ?? "—") : (ownCitizen.nidHint ?? "—")}
-                        </dd>
-                        <dt>{t("জন্ম নিবন্ধন / Birth registration")}</dt>
-                        <dd data-testid="birth-reg-value">
-                          {revealed
-                            ? (revealed.birthReg ?? "—")
-                            : (ownCitizen.birthRegHint ?? "—")}
-                        </dd>
-                      </dl>
-                    )}
-                    {(ownCitizen.nidHint || ownCitizen.birthRegHint) && !revealed && (
+                {session.user.role === "approver" && (
+                  <section className="panel" data-testid="approval-authority">
+                    <h3>{t("অনুমোদনের ক্ষমতা / Approval authority")}</h3>
+                    {profile.approvalAuthorizations?.length ? (
                       <>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={busy}
-                          onClick={() =>
-                            void run(async () => {
-                              const r = await api(`/citizens/${ownCitizen.id}/identity`);
-                              setRevealed({ nid: r.nid, birthReg: r.birthReg });
-                            })
-                          }
-                        >
-                          {t("পূর্ণ নম্বর দেখুন / Show full numbers")}
-                        </button>
+                        <p>
+                          {choose({
+                            bn: `এই অ্যাকাউন্ট ${profile.approvalAuthorizations.length}টি সেবার আবেদন অনুমোদন করতে পারে।`,
+                            en: `This account may approve applications for ${profile.approvalAuthorizations.length} services.`,
+                          })}
+                        </p>
+                        <ul>
+                          {profile.approvalAuthorizations.map((a: any) => {
+                            const svc = (
+                              serviceCatalog as readonly {
+                                service_no: number;
+                                name_bn: string;
+                                name_en: string;
+                              }[]
+                            ).find(
+                              (s) => s.service_no === Number(a.serviceNo),
+                            );
+                            return (
+                              <li key={a.serviceNo}>
+                                {svc
+                                  ? choose({ bn: svc.name_bn, en: svc.name_en })
+                                  : choose({
+                                      bn: `সেবা ${a.serviceNo}`,
+                                      en: `Service ${a.serviceNo}`,
+                                    })}
+                                {a.authorityNote ? ` — ${a.authorityNote}` : ""}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </>
+                    ) : (
+                      <>
+                        <p>
+                          {t(
+                            "কোনো সেবার আবেদন অনুমোদনের ক্ষমতা এই অ্যাকাউন্টকে দেওয়া হয়নি। / No approval authority has been given to this account.",
+                          )}
+                        </p>
                         <p className="hint">
-                          {t("Viewing full numbers is recorded in the audit log.")}
+                          {t(
+                            "ক্ষমতা যোগ করতে অফিস প্রশাসককে বলুন। / Ask the office admin to add the authority.",
+                          )}
                         </p>
                       </>
                     )}
-                    <div className="form-grid">
-                      <Field
-                        label={t("মোবাইল নম্বর / Mobile number")}
-                        name="profile-details-mobile"
-                        value={details.mobile}
-                        onChange={(v) => setDetails({ ...details, mobile: v })}
-                        type="tel"
-                        maxLength={40}
-                        disabled={details.noMobile}
-                        error={profileErrors.mobile}
-                      />
-                      <div className="check-field">
-                        <label htmlFor="profile-details-no-mobile">
-                          <input
-                            id="profile-details-no-mobile"
-                            type="checkbox"
-                            checked={details.noMobile}
-                            onChange={(e) =>
-                              setDetails({
-                                ...details,
-                                noMobile: e.target.checked,
-                                mobile: e.target.checked ? "" : details.mobile,
-                              })
-                            }
-                          />
-                          <span>{t("মোবাইল নম্বর নেই / Has no mobile number")}</span>
-                        </label>
-                      </div>
-                      <Field
-                        label={t("সাইন-ইন মোবাইল / Sign-in mobile")}
-                        name="profile-phone"
-                        value={profile.phone}
-                        onChange={(v) => setProfile({ ...profile, phone: v })}
-                        type="tel"
-                        maxLength={11}
-                        disabled
-                        hint={t(
-                          "সাইন-ইনের নম্বর — বদলাতে অফিসে যোগাযোগ করুন। / Your sign-in number — contact the office to change it.",
-                        )}
-                      />
-                    </div>
-                  </fieldset>
-                  <fieldset className="profile-section">
-                    <legend>{t("২. ছবি / 2. Photo")}</legend>
-                    <p className="hint">
-                      {t(
-                        "ছবি আপলোড বা মুছে ফেললেই সাথে সাথে কার্যকর হয় — এর জন্য Save চাপতে হয় না। নিচের Save বাটন শুধু লেখা তথ্যগুলো সংরক্ষণ করে। / Photo upload and removal apply immediately — no Save needed. The Save button below saves the typed fields only.",
-                      )}
-                    </p>
-                    <CitizenPhoto
-                      citizen={ownCitizen}
-                      onChanged={setOwnCitizen}
-                    />
-                  </fieldset>
-                  <fieldset className="profile-section">
-                    <legend>{t("৩. ঠিকানা / 3. Address")}</legend>
-                    <div className="form-grid">
-                      <Field
-                        label={
-                          t("স্থায়ী ঠিকানা (বাংলা) / Permanent address (Bangla)") + " *"
-                        }
-                        name="profile-permanent-address-bn"
-                        value={profile.permanentAddressBn ?? ""}
-                        onChange={(v) =>
-                          setProfile({ ...profile, permanentAddressBn: v })
-                        }
-                        maxLength={500}
-                        error={profileErrors.permanentAddressBn}
-                      />
-                      <Field
-                        label={
-                          t("স্থায়ী ঠিকানা (ইংরেজি) / Permanent address (English)") + " *"
-                        }
-                        name="profile-permanent-address-en"
-                        value={profile.permanentAddressEn ?? ""}
-                        onChange={(v) =>
-                          setProfile({ ...profile, permanentAddressEn: v })
-                        }
-                        maxLength={500}
-                        error={profileErrors.permanentAddressEn}
-                      />
-                      <Field
-                        label={t("Address")}
-                        name="profile-address"
-                        value={profile.address}
-                        onChange={(v) => setProfile({ ...profile, address: v })}
-                        maxLength={1000}
-                        error={profileErrors.address}
-                      />
-                    </div>
-                    <fieldset className="profile-geography">
-                      <legend>{t("Geographic address")}</legend>
-                      <p>
-                        {t(
-                          "Save your division, district, upazila, union and ward.",
-                        )}
-                      </p>
-                      <GeographyFields
-                        prefix="profile-geo"
-                        value={readGeography(profile.geography)}
-                        onChange={(geography) =>
-                          setProfile({ ...profile, geography })
-                        }
-                        required={!!profile.geography?.divisionCode}
-                      />
-                    </fieldset>
-                    {profile.presentAddress && (
-                      <PresentAddressFields
-                        prefix="profile-present"
-                        value={readPresentAddress(profile.presentAddress)}
-                        onChange={(presentAddress) =>
-                          setProfile({ ...profile, presentAddress })
-                        }
-                      />
-                    )}
-                  </fieldset>
-                  <fieldset className="profile-section">
-                    <legend>{t("৪. নথিপত্র / 4. Documents")}</legend>
-                    <p className="hint">
-                      {t(
-                        "আপনার পরিচয় নথি এখানে যুক্ত করুন। নথি আপলোড/মুছে ফেলা সাথে সাথে কার্যকর হয়। / Link your identity document here. Document upload and removal apply immediately.",
-                      )}
-                    </p>
-                    {/* WS-C: the documents vault replaces the older
-                        single identity-document control here — it covers
-                        both kinds, dual-reads legacy links, and keeps
-                        the legacy slot in sync (see CitizenDocumentsVault). */}
-                    <CitizenDocumentsVault
-                      citizen={ownCitizen}
-                      canEdit={true}
-                      onChanged={setOwnCitizen}
-                    />
-                  </fieldset>
-                  <button disabled={busy}>{t("Save profile")}</button>
-                </form>
-              ) : session.user.role !== "citizen" ? (
+                  </section>
+                )}
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -811,16 +423,13 @@ export function AdditionalWorkspace({
                   </div>
                   <button disabled={busy}>{t("Save profile")}</button>
                 </form>
-              ) : null}
-            </section>
+              </section>
+            )}
             {/* PROFILE-DYNAMIC: the chairman (and the office admin) manage the
                 office identity — UP name, logo, seal, signature — from their
                 own profile page, not only from the admin workspace. */}
             {(session.user.role === "approver" ||
               session.user.role === "admin") && <OfficeIdentitySettings />}
-            {/* Citizen dashboard + profile (2026-11-26): password, sessions
-                and two-factor settings live only in Account settings — the
-                duplicated blocks that used to sit here were removed. */}
           </>
         ),
       )}
@@ -1137,6 +746,23 @@ export function AdditionalWorkspace({
                 "Application and certificate updates for your permitted records.",
               )}
             </p>
+            {notifications.some((n) => !n.readAt) && (
+              <div className="actions" style={{ marginBottom: "0.75rem" }}>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      await api("/notifications/read-all", "POST", {});
+                      setNotifications(items(await api("/notifications")));
+                    })
+                  }
+                >
+                  {choose({ bn: "সব পঠিত হিসেবে চিহ্নিত করুন", en: "Mark all as read" })}
+                </button>
+              </div>
+            )}
             {tx(
               notifications.length === 0 ? (
                 <EmptyState title={choose({ bn: "এখনো কোনো আপডেট নেই।", en: "No updates yet." })} hint={choose({ bn: "আবেদন বা সনদের নতুন খবর এলে এখানে দেখা যাবে।", en: "Application and certificate updates will appear here." })} />
@@ -1156,19 +782,36 @@ export function AdditionalWorkspace({
                   const svcName = svc
                     ? choose({ bn: svc.name_bn, en: svc.name_en })
                     : "";
-                  const outcome =
-                    n.kind === "APPLICATION_SUBMITTED"
-                      ? choose({ bn: "নতুন আবেদন জমা পড়েছে", en: "New application submitted" })
-                      : n.kind === "APPLICATION_RESUBMITTED"
-                        ? choose({ bn: "আবেদন পুনরায় জমা পড়েছে", en: "Application resubmitted" })
-                        : n.kind === "APPLICATION_REJECTED"
-                          ? choose({ bn: "আবেদন প্রত্যাখ্যান করা হয়েছে", en: "Application rejected" })
-                          : /* QA-08: the two new citizen notifications. */
-                            n.kind === "APPLICATION_CORRECTION_REQUIRED"
-                            ? choose({ bn: "আবেদনে সংশোধন প্রয়োজন", en: "Correction requested" })
-                            : n.kind === "CERTIFICATE_REVOKED"
-                              ? choose({ bn: "সনদ প্রত্যাহার করা হয়েছে", en: "Certificate revoked" })
-                              : choose({ bn: "সনদ ইস্যু হয়েছে", en: "Certificate issued" });
+                  const knownOutcomes: Record<string, { bn: string; en: string }> = {
+                    APPLICATION_SUBMITTED: { bn: "নতুন আবেদন জমা পড়েছে", en: "New application submitted" },
+                    APPLICATION_RESUBMITTED: { bn: "আবেদন পুনরায় জমা পড়েছে", en: "Application resubmitted" },
+                    APPLICATION_UNDER_REVIEW: { bn: "আবেদন বিবেচনাধীন রাখা হয়েছে", en: "Application marked under review" },
+                    APPLICATION_REJECTED: { bn: "আবেদন প্রত্যাখ্যান করা হয়েছে", en: "Application rejected" },
+                    APPLICATION_CORRECTION_REQUIRED: { bn: "আবেদনে সংশোধন প্রয়োজন", en: "Correction requested" },
+                    CERTIFICATE_REVOKED: { bn: "সনদ প্রত্যাহার করা হয়েছে", en: "Certificate revoked" },
+                    REVOCATION_REQUESTED: { bn: "সনদ বাতিলের অনুরোধ জমা হয়েছে", en: "Certificate revocation requested" },
+                    REVOCATION_REJECTED: { bn: "সনদ বাতিলের অনুরোধ নামঞ্জুর হয়েছে", en: "Revocation request rejected" },
+                    CERTIFICATE_ISSUED: { bn: "সনদ ইস্যু হয়েছে", en: "Certificate issued" },
+                    TENANT_CREATED: { bn: "নতুন অফিস তৈরি হয়েছে", en: "Office created" },
+                    TENANT_SELF_REGISTERED: { bn: "নতুন ইউনিয়ন নিবন্ধন অনুরোধ", en: "New union registration request" },
+                    TENANT_VERIFIED: { bn: "অফিস যাচাই সম্পন্ন হয়েছে", en: "Office verified" },
+                    TENANT_VERIFICATION_REFUSED: { bn: "অফিস যাচাই প্রত্যাখ্যাত হয়েছে", en: "Office verification refused" },
+                    TENANT_BILLING_MODE_CHANGED: { bn: "অফিস বিলিং মোড পরিবর্তিত হয়েছে", en: "Office billing mode updated" },
+                    CERTIFICATE_FEES_CHANGED: { bn: "সনদ ফি হালনাগাদ হয়েছে", en: "Certificate fees updated" },
+                    TENANT_STATUS_UPDATED: { bn: "অফিসের অবস্থা হালনাগাদ হয়েছে", en: "Office status updated" },
+                  };
+                  const outcome = knownOutcomes[n.kind]
+                    ? choose(knownOutcomes[n.kind])
+                    : String(n.kind || "EVENT").replace(/_/g, " ");
+                  const detailText =
+                    typeof n.detail === "string"
+                      ? n.detail
+                      : n.detail && typeof n.detail === "object"
+                        ? Object.entries(n.detail)
+                            .slice(0, 4)
+                            .map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
+                            .join(" · ")
+                        : "";
                   const officeName = session.tenant
                     ? uiLanguage === "bn"
                       ? (session.tenant.nameBn ?? session.tenant.name_bn ?? "")
@@ -1215,10 +858,12 @@ export function AdditionalWorkspace({
                         "APPLICATION_REJECTED",
                         "APPLICATION_CORRECTION_REQUIRED",
                         "CERTIFICATE_REVOKED",
-                      ].includes(n.kind) && n.detail ? (
+                      ].includes(n.kind) && detailText ? (
                         <p>
-                          {choose({ bn: "কারণ", en: "Reason" })}: {n.detail}
+                          {choose({ bn: "কারণ", en: "Reason" })}: {detailText}
                         </p>
+                      ) : !n.applicationId && detailText ? (
+                        <p>{detailText}</p>
                       ) : null,
                     )}
                     <p>
@@ -1232,7 +877,8 @@ export function AdditionalWorkspace({
                         <button
                           className="secondary"
                           disabled={busy}
-                          onClick={() =>
+                          onClick={(e) => {
+                            e.stopPropagation();
                             void run(async () => {
                               await api(
                                 `/notifications/${n.id}/read`,
@@ -1242,8 +888,8 @@ export function AdditionalWorkspace({
                               setNotifications(
                                 items(await api("/notifications")),
                               );
-                            })
-                          }
+                            });
+                          }}
                         >
                           {t("Mark read")}
                         </button>
@@ -1384,6 +1030,66 @@ export function AdditionalWorkspace({
                       </tbody>
                     </table>
                   </div>
+                  {Array.isArray(report.byService) && report.byService.length > 0 && (
+                    <>
+                      <h3>{choose({ bn: "সনদ ভিত্তিক প্রতিবেদন", en: "Service-wise application & issuance report" })}</h3>
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>{choose({ bn: "সেবা / সনদ", en: "Service" })}</th>
+                              <th>{choose({ bn: "মোট", en: "Total" })}</th>
+                              <th>{choose({ bn: "অপেক্ষমাণ", en: "Pending" })}</th>
+                              <th>{choose({ bn: "ইস্যুকৃত", en: "Issued" })}</th>
+                              <th>{choose({ bn: "প্রত্যাখ্যাত", en: "Rejected" })}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {tx(
+                              report.byService.map((s: any) => (
+                                <tr key={s.serviceNo}>
+                                  <td>#{tx(s.serviceNo)} {choose({ bn: s.nameBn, en: s.nameEn })}</td>
+                                  <td>{tx(s.totalCount)}</td>
+                                  <td>{tx(s.pendingCount)}</td>
+                                  <td>{tx(s.issuedCount)}</td>
+                                  <td>{tx(s.rejectedCount)}</td>
+                                </tr>
+                              )),
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                  {Array.isArray(report.issuedCertificates) && report.issuedCertificates.length > 0 && (
+                    <>
+                      <h3>{choose({ bn: "সনদ প্রদান প্রতিবেদন", en: "Issued certificates log" })}</h3>
+                      <div className="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>{choose({ bn: "সনদ নম্বর", en: "Certificate #" })}</th>
+                              <th>{choose({ bn: "সেবা", en: "Service" })}</th>
+                              <th>{choose({ bn: "নাগরিক", en: "Citizen" })}</th>
+                              <th>{choose({ bn: "ইস্যুর তারিখ", en: "Issued at" })}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {tx(
+                              report.issuedCertificates.map((c: any) => (
+                                <tr key={c.id}>
+                                  <td><code>{tx(c.number)}</code></td>
+                                  <td>{choose({ bn: c.serviceNameBn, en: c.serviceNameEn })}</td>
+                                  <td>{choose({ bn: c.citizenNameBn, en: c.citizenNameEn })}</td>
+                                  <td>{formatDateTime(c.issuedAt, uiLanguage)}</td>
+                                </tr>
+                              )),
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
                 </>
               ),
             )}

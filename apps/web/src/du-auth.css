@@ -1,0 +1,252 @@
+/* Design C (Md, 2 Dec 2026): login + registration refine — split screen,
+   large selectable account-type cards, modern inputs, govt green/cream.
+   Flows, field names and ids are unchanged; this file is presentation only. */
+
+/* ---------- account-type cards (login + registration) ---------- */
+.du-type-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 6px 0 4px;
+}
+.du-type-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 92px;
+  padding: 16px 16px 14px;
+  border: 2px solid var(--du-line, #d8ddd6);
+  border-radius: 14px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease,
+    transform 0.18s ease;
+}
+.du-type-card:hover {
+  border-color: var(--du-green-600, #1d7a4c);
+  box-shadow: 0 6px 18px rgb(6 43 24 / 0.08);
+}
+.du-type-card input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.du-type-card:focus-within {
+  outline: 3px solid rgb(29 122 76 / 0.35);
+  outline-offset: 2px;
+}
+.du-type-card:has(input:checked) {
+  border-color: var(--du-green-700, #0b6e3f);
+  background: linear-gradient(180deg, #eef7f0, #e3f2e7);
+  box-shadow: 0 8px 22px rgb(6 43 24 / 0.12);
+}
+.du-type-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #eef7f0;
+  color: var(--du-green-700, #0b6e3f);
+}
+.du-type-card:has(input:checked) .du-type-icon {
+  background: var(--du-green-700, #0b6e3f);
+  color: #fff;
+}
+.du-type-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: #123524;
+  line-height: 1.25;
+}
+.du-type-sub {
+  font-size: 13px;
+  color: #5b6b60;
+  line-height: 1.45;
+}
+.du-type-check {
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--du-green-700, #0b6e3f);
+  color: #fff;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.du-type-card:has(input:checked) .du-type-check {
+  opacity: 1;
+  transform: scale(1);
+}
+fieldset.login-account-type {
+  border: 0;
+  padding: 0;
+  margin: 0 0 6px;
+}
+fieldset.login-account-type legend {
+  font-weight: 700;
+  color: #123524;
+  padding: 0;
+  margin-bottom: 8px;
+}
+
+/* ---------- modern inputs (login + registration) ---------- */
+.login-form label,
+.registration-panel label {
+  font-weight: 600;
+  color: #22352a;
+}
+.login-form input[type="text"],
+.login-form input[type="password"],
+.login-form select,
+.registration-panel input[type="text"],
+.registration-panel input[type="password"],
+.registration-panel input[type="email"],
+.registration-panel input[type="tel"],
+.registration-panel input[type="number"],
+.registration-panel select,
+.registration-panel textarea {
+  min-height: 48px;
+  padding: 11px 14px;
+  border: 1.5px solid var(--du-line, #cfd8cf);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 16px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.login-form input[type="text"]:focus,
+.login-form input[type="password"]:focus,
+.login-form select:focus,
+.registration-panel input:focus,
+.registration-panel select:focus,
+.registration-panel textarea:focus {
+  border-color: var(--du-green-700, #0b6e3f);
+  box-shadow: 0 0 0 3px rgb(29 122 76 / 0.18);
+  outline: none;
+}
+.login-form .error,
+.registration-panel .error {
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #fdf0ee;
+  border: 1px solid #f0c6bd;
+  color: #8c2b1d;
+}
+.login-form button[type="submit"],
+.registration-panel button[type="submit"] {
+  min-height: 50px;
+  border-radius: 10px;
+  font-size: 16.5px;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgb(6 43 24 / 0.16);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.login-form button[type="submit"]:hover:not(:disabled),
+.registration-panel button[type="submit"]:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px rgb(6 43 24 / 0.2);
+}
+
+/* ---------- brand panel trust block ---------- */
+.du-auth-tagline {
+  font-size: 19px;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: 0.2px;
+  margin: 2px 0 0;
+}
+.du-auth-trust {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid rgb(255 255 255 / 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  color: rgb(255 255 255 / 0.9);
+}
+.du-auth-trust a {
+  color: #fff;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- registration split ---------- */
+.du-register-split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  max-width: 1080px;
+  margin-inline: auto;
+  box-shadow: 0 12px 32px rgb(6 43 24 / 0.1);
+}
+.du-register-brand {
+  background:
+    radial-gradient(700px 320px at 90% -10%, rgb(46 158 91 / 35%), transparent 60%),
+    linear-gradient(165deg, var(--du-green-800, #07331f), var(--du-green-700, #0b6e3f));
+  color: #fff;
+  padding: 36px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  justify-content: space-between;
+}
+.du-register-brand p {
+  margin: 0;
+  color: rgb(255 255 255 / 88%);
+  line-height: 1.65;
+}
+.du-register-form {
+  padding: 32px;
+  background: #fff;
+  min-width: 0;
+}
+
+/* ---------- responsive ---------- */
+@media (max-width: 767px) {
+  .du-register-split {
+    grid-template-columns: 1fr;
+  }
+  .du-register-brand {
+    padding: 22px;
+    gap: 12px;
+  }
+  .du-register-brand .login-brand-facts,
+  .du-register-brand .du-auth-trust {
+    display: none;
+  }
+  .du-register-form {
+    padding: 22px;
+  }
+  .du-type-card {
+    min-height: 84px;
+    padding: 14px 12px 12px;
+  }
+  .du-type-title {
+    font-size: 16px;
+  }
+  .du-type-sub {
+    font-size: 12.5px;
+  }
+}
+@media (max-width: 380px) {
+  .du-type-cards {
+    grid-template-columns: 1fr;
+  }
+}

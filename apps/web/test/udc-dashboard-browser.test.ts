@@ -21,6 +21,7 @@ async function browserInstance(): Promise<Browser> {
 }
 async function signIn(page: Page, email: string, query = "") {
   await page.goto(`${origin}/login${query}`); // B-3: sign-in lives at /login since P2-1(a) removed the embedded home form
+  await page.locator(`input[name="login-account-type"][value="${(/citizen/i.test(String(email)) ? "citizen" : "administrative")}"]`).click();
   await page.getByLabel("Email or mobile number", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill("Demo-Phase1!");
   await page.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();
@@ -113,12 +114,13 @@ test(
         await plain.getByRole("navigation", { name: "Workspace navigation" }).getByRole("button", { name: "Office administration" }).count(),
         1,
       );
-      // A citizen's workspace is unchanged.
+      // Prottoyon citizen dashboard & sidebar: uses citizenNavigation (.ax-sidebar-nav, 10 items) and NO staff .ax-dashboard.
       const citizen = await browser.newPage({ viewport: { width: 1366, height: 900 } });
       await citizen.addInitScript(() => localStorage.setItem("astra.language", "en"));
       await signIn(citizen, "citizen@alpha.local.test");
       assert.equal(await citizen.locator(".ax-dashboard").count(), 0);
-      assert.equal(await citizen.locator(".ax-sidebar-nav").count(), 0);
+      assert.equal(await citizen.locator(".ax-sidebar-nav").count(), 1);
+      assert.equal(await citizen.locator(".ax-sidebar-nav .ax-sidebar-item").count(), 10);
 
       // An office admin may read the balance, so the first figure is a number.
       const admin = await browser.newPage({ viewport: { width: 390, height: 844 } });

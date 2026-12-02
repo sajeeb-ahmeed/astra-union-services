@@ -179,6 +179,7 @@ test(
       await page.goto(`${origin}/login`);
       const form = page.locator(".login-form");
       const password = page.getByLabel("Password", { exact: true });
+      await page.locator('input[name="login-account-type"][value="administrative"]').click();
       await page
         .getByLabel("Email or mobile number", { exact: true })
         .fill("staff@alpha.local.test");

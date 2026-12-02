@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
+import { OrderPolicySettings } from "./OrderPolicySettings.js";
+import serviceCatalog from "./service-catalog.js";
 
 /**
  * R19 owner-dashboard control surfaces (Md decisions 29 Nov 2026):
@@ -157,6 +160,7 @@ export function OwnerOfficeUsers({ tenants }: { tenants: any[] }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDeactivate, setConfirmDeactivate] = useState<any | null>(null);
   const [form, setForm] = useState({ email: "", displayName: "", password: "", role: "reviewer" });
   const load = (id: string) =>
     api(`/owner/tenants/${id}/users`)
@@ -250,14 +254,18 @@ export function OwnerOfficeUsers({ tenants }: { tenants: any[] }) {
                     type="button"
                     className="text-button"
                     disabled={busy}
-                    onClick={() =>
-                      void run(async () => {
-                        await api(`/owner/tenants/${tenantId}/users/${u.id}`, "PATCH", {
-                          active: !u.active,
+                    onClick={() => {
+                      if (u.active) {
+                        setConfirmDeactivate(u);
+                      } else {
+                        void run(async () => {
+                          await api(`/owner/tenants/${tenantId}/users/${u.id}`, "PATCH", {
+                            active: true,
+                          });
+                          await load(tenantId);
                         });
-                        await load(tenantId);
-                      })
-                    }
+                      }
+                    }}
                   >
                     {u.active ? label("বন্ধ করুন", "Deactivate") : label("চালু করুন", "Activate")}
                   </button>
@@ -317,6 +325,29 @@ export function OwnerOfficeUsers({ tenants }: { tenants: any[] }) {
       >
         {label("ব্যবহারকারী যোগ করুন", "Add user")}
       </button>
+      <ConfirmDialog
+        open={Boolean(confirmDeactivate)}
+        danger
+        busy={busy}
+        title={{ bn: "ব্যবহারকারী বন্ধ করবেন?", en: "Deactivate user account?" }}
+        message={{
+          bn: `${confirmDeactivate?.displayName ?? ""} (${confirmDeactivate?.email ?? ""}) বন্ধ করলে তিনি আর এই অফিসে লগইন করতে পারবেন না।`,
+          en: `Deactivating ${confirmDeactivate?.displayName ?? ""} (${confirmDeactivate?.email ?? ""}) revokes their office access until re-activated.`,
+        }}
+        confirmLabel={{ bn: "বন্ধ করুন", en: "Deactivate" }}
+        onCancel={() => setConfirmDeactivate(null)}
+        onConfirm={() => {
+          const target = confirmDeactivate;
+          setConfirmDeactivate(null);
+          if (!target) return;
+          void run(async () => {
+            await api(`/owner/tenants/${tenantId}/users/${target.id}`, "PATCH", {
+              active: false,
+            });
+            await load(tenantId);
+          });
+        }}
+      />
     </section>
   );
 }
@@ -422,6 +453,7 @@ export function OwnerPublicDataPurge() {
   const [report, setReport] = useState<any>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmPurge, setConfirmPurge] = useState(false);
   const run = async (dryRun: boolean) => {
     setBusy(true);
     setError("");
@@ -446,10 +478,26 @@ export function OwnerPublicDataPurge() {
         <button type="button" className="secondary" disabled={busy} onClick={() => void run(true)}>
           {label("শুধু হিসাব দেখুন", "Check counts only")}
         </button>
-        <button type="button" className="danger" disabled={busy} onClick={() => void run(false)}>
+        <button type="button" className="danger" disabled={busy} onClick={() => setConfirmPurge(true)}>
           {label("এখন মুছে ফেলুন", "Delete now")}
         </button>
       </div>
+      <ConfirmDialog
+        open={confirmPurge}
+        danger
+        busy={busy}
+        title={{ bn: "পুরনো পাবলিক তথ্য মুছে ফেলবেন?", en: "Delete expired public records?" }}
+        message={{
+          bn: "এই কাজটি স্থায়ী এবং ফিরিয়ে আনা যাবে না। নির্ধারিত সময়ের পুরনো সহায়তা-অনুরোধ ও সাবস্ক্রিপশন-আগ্রহ স্থায়ীভাবে মুছে যাবে।",
+          en: "This permanent action cannot be undone. Expired support requests and subscription leads will be permanently deleted.",
+        }}
+        confirmLabel={{ bn: "হ্যাঁ, মুছে ফেলুন", en: "Yes, delete permanently" }}
+        onCancel={() => setConfirmPurge(false)}
+        onConfirm={() => {
+          setConfirmPurge(false);
+          void run(false);
+        }}
+      />
       <PanelError error={error} />
       {report && (
         <p role="status">
@@ -692,6 +740,13 @@ export function OwnerOfficeDetail({ tenants }: { tenants: any[] }) {
               </table>
             </div>
           )}
+          <div style={{ marginTop: "1.25rem" }}>
+            <OrderPolicySettings
+              services={[...serviceCatalog]}
+              ownerTenantId={tenantId}
+              onPublished={() => void load(tenantId)}
+            />
+          </div>
         </>
       )}
     </section>

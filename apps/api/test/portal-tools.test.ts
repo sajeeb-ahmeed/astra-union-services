@@ -96,7 +96,7 @@ test("Portal: finance reports have actual tenant ledger, safe CSV and PDF export
 });
 
 test("Portal: in-app notifications obey tenant/applicant scope and idempotent read acknowledgements",async()=>{
-  assert.equal((await req("GET","/notifications",undefined,"owner")).status,403);
+  const ownerNotifs=await req("GET","/notifications",undefined,"owner");assert.equal(ownerNotifs.status,200);assert.equal(ownerNotifs.body.channel,"IN_APP");assert.ok(Array.isArray(ownerNotifs.body.items));assert.ok(ownerNotifs.body.items.every((x:any)=>!x.applicationId));
   const alpha=await req("GET","/notifications",undefined,"citizen");assert.equal(alpha.status,200);assert.equal(alpha.body.channel,"IN_APP");
   const beta=await req("GET","/notifications",undefined,"beta");assert.ok(!beta.body.items.some((b:any)=>alpha.body.items.some((a:any)=>a.id===b.id)));
   if(alpha.body.items.length){

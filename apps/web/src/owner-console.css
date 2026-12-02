@@ -521,3 +521,71 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* ---------- Overview quick-action cards ---------- */
+.owner-quick-actions .owner-quick-head {
+  margin-bottom: 12px;
+}
+.owner-quick-actions .owner-quick-head h3 {
+  margin-bottom: 4px;
+}
+.owner-quick-actions .owner-quick-head .hint {
+  margin: 0;
+}
+.owner-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+.owner-quick-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  min-height: 44px;
+  padding: 14px 16px;
+  border: 1px solid var(--du-line);
+  border-radius: 10px;
+  background: var(--du-surface, #fff);
+  color: var(--du-ink);
+  font-weight: 500;
+  box-shadow: var(--du-shadow-rest);
+  transition: border-color var(--du-motion-fast, 140ms ease), box-shadow var(--du-motion-fast, 140ms ease), background var(--du-motion-fast, 140ms ease);
+}
+.owner-quick-card:hover,
+.owner-quick-card:focus-visible {
+  background: var(--du-green-50);
+  border-color: var(--du-green-700);
+  color: var(--du-ink);
+  box-shadow: var(--du-shadow-raised);
+}
+.owner-quick-card:focus-visible {
+  outline: 3px solid var(--du-focus);
+  outline-offset: 2px;
+}
+.owner-quick-area {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--du-green-700);
+}
+.owner-quick-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--du-ink);
+}
+.owner-quick-hint {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--du-muted);
+}
+.owner-quick-cta {
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--du-green-700);
+}

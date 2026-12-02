@@ -23,6 +23,57 @@ const PATHS: Record<string, React.ReactNode> = {
       <rect x="13" y="13" width="7" height="7" rx="1.5" />
     </>
   ),
+  account: (
+    <>
+      <circle cx="12" cy="8.5" r="3.5" />
+      <path d="M5 20c.8-3.4 3.6-5 7-5s6.2 1.6 7 5" />
+    </>
+  ),
+  changePassword: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+    </>
+  ),
+  bioDataPrint: (
+    <>
+      <path d="M7 8V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5V8M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-5A1.5 1.5 0 0 1 5.5 9h13A1.5 1.5 0 0 1 20 10.5v5a1.5 1.5 0 0 1-1.5 1.5H17" />
+      <rect x="7" y="14.5" width="10" height="6" rx="1" />
+    </>
+  ),
+  bioDataList: (
+    <>
+      <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+    </>
+  ),
+  "holding-information": (
+    <>
+      <path d="M4 10.5 12 4l8 6.5V20H4Z" />
+      <path d="M9.5 20v-5.5h5V20" />
+    </>
+  ),
+  notification: (
+    <>
+      <path d="M6 16v-5.5a6 6 0 0 1 12 0V16l1.2 2.7a1 1 0 0 1-.9 1.3H5.7a1 1 0 0 1-.9-1.3ZM10 20.5a2.2 2.2 0 0 0 4 0" />
+    </>
+  ),
+  application: (
+    <>
+      <path d="M5 5.5A1.5 1.5 0 0 1 6.5 4h11A1.5 1.5 0 0 1 19 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5Z" />
+      <path d="M9 9h6M9 12.5h6M9 16h4" />
+    </>
+  ),
+  "add-application": (
+    <>
+      <path d="M7 3.5h8L19 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 6.5 3.5Z" />
+      <path d="M12 10.5v6M9 13.5h6" />
+    </>
+  ),
+  emergency: (
+    <>
+      <path d="M21 16.5v3a2 2 0 0 1-2.2 2A19.5 19.5 0 0 1 3.5 6.2 2 2 0 0 1 5.5 4h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.4 2.1L9.5 12a15.5 15.5 0 0 0 5.5 5.5l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.7 2Z" />
+    </>
+  ),
   services: (
     <>
       <path d="M7 3.5h8L19 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V5A1.5 1.5 0 0 1 6.5 3.5Z" />
@@ -96,6 +147,12 @@ const PATHS: Record<string, React.ReactNode> = {
     <>
       <path d="M12 4 5 7v5c0 4.5 3 7.2 7 8.5 4-1.3 7-4 7-8.5V7Z" />
       <path d="M9.5 11.5h5M12 9v5" />
+    </>
+  ),
+  "fee-policies": (
+    <>
+      <rect x="3.5" y="6" width="17" height="12" rx="2" />
+      <path d="M3.5 10h17M7 14.5h4" />
     </>
   ),
   security: (

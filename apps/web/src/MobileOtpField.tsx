@@ -53,8 +53,8 @@ export function MobileOtpField({
       <legend>{choose({ bn: "মোবাইল নম্বর যাচাই (ঐচ্ছিক)", en: "Verify a mobile number (optional)" })}</legend>
       <p className="hint">
         {choose({
-          bn: "যাচাই করা মোবাইল নম্বর দিয়ে পরে লগইনও করতে পারবেন। কোডটি SMS-এ যাবে।",
-          en: "A verified mobile number can also be used to sign in later. The code is sent by SMS.",
+          bn: "যাচাই করা মোবাইল নম্বর দিয়ে পরে লগইনও করতে পারবেন। এসএমএস সক্রিয় না থাকলে পরে সেটিংস থেকে যাচাই করা যাবে।",
+          en: "A verified mobile number can also be used to sign in later. If SMS delivery is unavailable right now, you can verify it later from settings.",
         })}
       </p>
       {value ? (

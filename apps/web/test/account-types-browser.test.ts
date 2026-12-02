@@ -33,6 +33,7 @@ test(
       page.on("pageerror", (error) => errors.push(error.message));
       await page.addInitScript(() => localStorage.setItem("astra.language", "en"));
       await page.goto(`${origin}/login`);
+      await page.locator('input[name="login-account-type"][value="administrative"]').click();
       await page.getByLabel("Email or mobile number", { exact: true }).fill("admin@alpha.local.test");
       await page.getByLabel("Password", { exact: true }).fill("Demo-Phase1!");
       await page.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();

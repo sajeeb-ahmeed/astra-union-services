@@ -30,6 +30,7 @@ test(
     await page.addInitScript(() => { if (!localStorage.getItem("astra.language")) localStorage.setItem("astra.language", "en"); });
     try {
       await page.goto(`${origin}/login`);
+      await page.locator('input[name="login-account-type"][value="administrative"]').click();
       await page
         .getByLabel("Email or mobile number", { exact: true })
         .fill("staff@alpha.local.test");

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { parseTakaToMinor, formatMinorAsTaka } from "./OrderPolicySettings.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 
 const label = (bn: string, en: string) => choose({ bn, en });
 
@@ -22,6 +23,7 @@ export function CouponSettings({ services }: { services: any[] }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [confirmCoupon, setConfirmCoupon] = useState<any | null>(null);
   const load = async () => setCoupons((await api("/admin/coupons")).items);
   useEffect(() => {
     load().catch((e) => setError((e as Error).message));
@@ -166,12 +168,16 @@ export function CouponSettings({ services }: { services: any[] }) {
                     className="secondary"
                     disabled={busy}
                     aria-label={`${c.active ? label("বন্ধ করুন", "Switch off") : label("চালু করুন", "Switch on")}: ${c.code}`}
-                    onClick={() =>
-                      run(
-                        () => api(`/admin/coupons/${c.code}`, "PATCH", { active: !c.active }),
-                        c.active ? label("কুপন বন্ধ হয়েছে।", "Coupon switched off.") : label("কুপন চালু হয়েছে।", "Coupon switched on."),
-                      )
-                    }
+                    onClick={() => {
+                      if (c.active) {
+                        setConfirmCoupon(c);
+                      } else {
+                        void run(
+                          () => api(`/admin/coupons/${c.code}`, "PATCH", { active: true }),
+                          label("কুপন চালু হয়েছে।", "Coupon switched on."),
+                        );
+                      }
+                    }}
                   >
                     {c.active ? label("চালু · বন্ধ করুন", "On · switch off") : label("বন্ধ · চালু করুন", "Off · switch on")}
                   </button>
@@ -181,6 +187,27 @@ export function CouponSettings({ services }: { services: any[] }) {
           </tbody>
         </table>
       </div>
+      <ConfirmDialog
+        open={Boolean(confirmCoupon)}
+        danger
+        busy={busy}
+        title={{ bn: "কুপন কোড বন্ধ করবেন?", en: "Switch off coupon code?" }}
+        message={{
+          bn: `${confirmCoupon?.code ?? ""} কুপনটি বন্ধ করলে নতুন আবেদনে আর ছাড় পাওয়া যাবে না।`,
+          en: `Switching off ${confirmCoupon?.code ?? ""} disables it for new applications.`,
+        }}
+        confirmLabel={{ bn: "কুপন বন্ধ করুন", en: "Switch off" }}
+        onCancel={() => setConfirmCoupon(null)}
+        onConfirm={() => {
+          const target = confirmCoupon;
+          setConfirmCoupon(null);
+          if (!target) return;
+          void run(
+            () => api(`/admin/coupons/${target.code}`, "PATCH", { active: false }),
+            label("কুপন বন্ধ হয়েছে।", "Coupon switched off."),
+          );
+        }}
+      />
     </section>
   );
 }

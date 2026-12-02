@@ -36,6 +36,7 @@ async function login(page: Page, role: string, tenant = "alpha") {
   // starts on the split-screen /login page — the same entry every other
   // browser suite uses.
   await page.goto(`${origin}/login`);
+  await page.locator(`input[name="login-account-type"][value="${(/citizen/i.test(String(role === "owner" ? "owner@astra.demo.test" : `${role}@${tenant}.local.test`)) ? "citizen" : "administrative")}"]`).click();
   await page
     .getByLabel("Email or mobile number", { exact: true })
     .fill(
@@ -216,8 +217,8 @@ test(
       page.on("pageerror", (e) => errors.push(e.message));
     try {
       await login(citizen, "citizen");
-      await nav(citizen, "Service catalog");
-      await catalogTile(citizen, "45").click();
+      await citizen.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="45"]').click();
+      await citizen.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
       // FULL-UIUX-01 (UX M14): a signed-in citizen applying for themselves
       // skips the citizen step — their own record is pre-selected and the
       // flow opens directly on the application form.

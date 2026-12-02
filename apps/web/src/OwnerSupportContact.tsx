@@ -69,7 +69,7 @@ export function OwnerSupportContact() {
   }
 
   return (
-    <section className="panel">
+    <section className="panel owner-support-contact">
       <h3>{label("সাপোর্ট যোগাযোগ", "Support contact")}</h3>
       <p className="hint">
         {label(

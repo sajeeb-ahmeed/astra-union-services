@@ -934,6 +934,14 @@ export function PublicHome() {
               <Icon name="building" size={18} />
               {choose({ bn: "অফিস যুক্ত করার আবেদন", en: "Request to add your office" })}
             </a>
+            <a className="ph-btn ph-btn-ghost-light" href="/register/employeer">
+              <Icon name="user" size={18} />
+              {choose({ bn: "প্রশাসনিক একাউন্ট খুলুন", en: "Administrative account" })}
+            </a>
+            <a className="ph-btn ph-btn-ghost-light" href="/register/union">
+              <Icon name="building" size={18} />
+              {choose({ bn: "ইউনিয়ন অন্তর্ভুক্ত করুন", en: "Include Union Parishad" })}
+            </a>
             <a className="ph-btn ph-btn-ghost-light" href="/login">
               <Icon name="login" size={18} />
               {choose({ bn: "অফিস লগইন", en: "Office sign-in" })}

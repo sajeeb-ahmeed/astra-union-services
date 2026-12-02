@@ -464,7 +464,9 @@ test("ATT-02: upload/status/download enforce tenant, applicant, role, CSRF and s
     ).status,
     404,
   );
-  for (const role of ["finance", "owner", "reviewer", "approver"])
+  // Proshashonik ID (approver) may upload attachments for citizens when applying (Master Prompt 1 Dec 2026);
+  // finance, platform owner and reviewer remain denied.
+  for (const role of ["finance", "owner", "reviewer"])
     assert.equal(
       (await request("POST", "/attachments", data, sessions[role])).status,
       403,

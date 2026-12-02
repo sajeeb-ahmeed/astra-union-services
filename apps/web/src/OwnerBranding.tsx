@@ -58,7 +58,7 @@ export function OwnerBranding() {
   }
 
   return (
-    <section className="panel">
+    <section className="panel owner-branding">
       <h3>{label("ব্র্যান্ডিং", "Branding")}</h3>
       <p className="hint">
         {label(

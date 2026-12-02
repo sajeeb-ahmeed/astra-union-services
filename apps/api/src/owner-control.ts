@@ -7,6 +7,7 @@ import { digest, hashPassword, isCommonPassword } from "./security.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
 import { mintReference } from "./references.js";
 import type { Auth } from "./app.js";
+import { currentPolicy, policyInput, policyRow, publishServiceOrderPolicy } from "./orders.js";
 
 /**
  * R19 (Md decisions 29 Nov 2026):
@@ -171,7 +172,8 @@ ownerControlRouter.patch(
 
 const CITIZEN_EXPORT_COLUMNS = [
   "id", "synthetic_reference", "full_name_bn", "full_name_en", "date_of_birth",
-  "address_bn", "address_en", "division_code", "district_code", "upazila_code",
+  "address_bn", "address_en", "village_bn", "village_en", "post_office", "post_code",
+  "division_code", "district_code", "upazila_code",
   "union_code", "ward_code", "present_same_as_permanent", "present_address_bn",
   "present_address_en", "present_division_code", "present_district_code",
   "present_upazila_code", "present_union_code", "present_ward_code", "gender",
@@ -189,6 +191,10 @@ const citizenImportRow = z
     dateOfBirth: z.string().min(4).max(30),
     addressBn: z.string().max(1000).optional().default(""),
     addressEn: z.string().max(1000).optional().default(""),
+    villageBn: z.string().max(150).nullish(),
+    villageEn: z.string().max(150).nullish(),
+    postOffice: z.string().max(80).nullish(),
+    postCode: z.string().max(20).nullish(),
     divisionCode: z.string().max(30).nullish(),
     districtCode: z.string().max(30).nullish(),
     upazilaCode: z.string().max(30).nullish(),
@@ -325,6 +331,7 @@ ownerControlRouter.post(
         const values = [
           c.fullNameBn, c.fullNameEn, dob.toISOString().slice(0, 10),
           c.addressBn ?? "", c.addressEn ?? "",
+          c.villageBn ?? null, c.villageEn ?? null, c.postOffice ?? null, c.postCode ?? null,
           c.divisionCode ?? null, c.districtCode ?? null, c.upazilaCode ?? null,
           c.unionCode ?? null, c.wardCode ?? null,
           c.presentSameAsPermanent ?? true,
@@ -341,14 +348,15 @@ ownerControlRouter.post(
         if (existing) {
           await db.query(
             `UPDATE citizens SET full_name_bn=$2,full_name_en=$3,date_of_birth=$4,address_bn=$5,address_en=$6,
-             division_code=$7,district_code=$8,upazila_code=$9,union_code=$10,ward_code=$11,
-             present_same_as_permanent=$12,present_address_bn=$13,present_address_en=$14,
-             present_division_code=$15,present_district_code=$16,present_upazila_code=$17,
-             present_union_code=$18,present_ward_code=$19,gender=$20,
-             father_name_bn=$21,father_name_en=$22,mother_name_bn=$23,mother_name_en=$24,
-             spouse_name_bn=$25,spouse_name_en=$26,blood_group=$27,contact_mobile=$28,
-             no_mobile=$29,identity_document_kind=$30
-             WHERE tenant_id=$1 AND id=$31`,
+             village_bn=$7,village_en=$8,post_office=$9,post_code=$10,
+             division_code=$11,district_code=$12,upazila_code=$13,union_code=$14,ward_code=$15,
+             present_same_as_permanent=$16,present_address_bn=$17,present_address_en=$18,
+             present_division_code=$19,present_district_code=$20,present_upazila_code=$21,
+             present_union_code=$22,present_ward_code=$23,gender=$24,
+             father_name_bn=$25,father_name_en=$26,mother_name_bn=$27,mother_name_en=$28,
+             spouse_name_bn=$29,spouse_name_en=$30,blood_group=$31,contact_mobile=$32,
+             no_mobile=$33,identity_document_kind=$34
+             WHERE tenant_id=$1 AND id=$35`,
             [tenantId, ...values, existing.id],
           );
           citizensUpdated++;
@@ -369,13 +377,14 @@ ownerControlRouter.post(
           const row = (
             await db.query(
               `INSERT INTO citizens(tenant_id,full_name_bn,full_name_en,date_of_birth,address_bn,address_en,
+               village_bn,village_en,post_office,post_code,
                division_code,district_code,upazila_code,union_code,ward_code,present_same_as_permanent,
                present_address_bn,present_address_en,present_division_code,present_district_code,
                present_upazila_code,present_union_code,present_ward_code,gender,
                father_name_bn,father_name_en,mother_name_bn,mother_name_en,
                spouse_name_bn,spouse_name_en,blood_group,contact_mobile,no_mobile,
                identity_document_kind,synthetic_reference)
-               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
+               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35)
                RETURNING id`,
               [tenantId, ...values, reference],
             )
@@ -531,5 +540,46 @@ ownerControlRouter.get(
       ).rows.map(camelRow);
     });
     res.json({ items });
+  }),
+);
+
+const serviceNumber = z.coerce.number().int().min(1).max(47);
+ownerControlRouter.get(
+  "/owner/tenants/:id/services/:no/order-options",
+  wrap(async (req, res) => {
+    owner(req);
+    const tenantId = uuid.parse(req.params.id);
+    const serviceNo = serviceNumber.parse(req.params.no);
+    const result = await transaction(tenantId, async (db) => {
+      const tenant = (await db.query("SELECT id FROM tenants WHERE id=$1", [tenantId])).rows[0];
+      if (!tenant) fail(404, "NOT_FOUND", "Office not found.");
+      const policy = await currentPolicy(db, tenantId, serviceNo);
+      return {
+        configured: Boolean(policy),
+        policy: policy ? policyRow(policy) : null,
+      };
+    });
+    res.json(result);
+  }),
+);
+
+ownerControlRouter.post(
+  "/owner/tenants/:id/services/:no/order-policies",
+  wrap(async (req, res) => {
+    const actorId = owner(req).userId;
+    const tenantId = uuid.parse(req.params.id);
+    const serviceNo = serviceNumber.parse(req.params.no);
+    const input = policyInput.parse(req.body);
+    const result = await transaction(tenantId, async (db) => {
+      const tenant = (await db.query("SELECT id FROM tenants WHERE id=$1", [tenantId])).rows[0];
+      if (!tenant) fail(404, "NOT_FOUND", "Office not found.");
+      return publishServiceOrderPolicy(db, {
+        tenantId,
+        serviceNo,
+        actorId,
+        input,
+      });
+    });
+    res.status(201).json(result);
   }),
 );

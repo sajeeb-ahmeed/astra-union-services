@@ -1524,7 +1524,7 @@ test("Phase 1: the citizen list reports the office's real total, not the 100-row
 test("Phase 2a: account types fix the membership role, suit the office type and stay consistent", async () => {
   const listed = await req("GET", "/admin/account-types", undefined, s.admin);
   assert.equal(listed.status, 200);
-  assert.equal(listed.body.items.length, 16);
+  assert.equal(listed.body.items.length, 32);
   const byCode = Object.fromEntries(listed.body.items.map((t: any) => [t.code, t]));
   assert.equal(byCode.up_secretary.available, true);
   assert.equal(byCode.up_secretary.role, "reviewer");

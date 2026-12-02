@@ -50,6 +50,7 @@ async function launch(): Promise<Browser> {
 
 async function signIn(page: Page, email: string) {
   await page.goto(`${origin}/login`);
+  await page.locator(`input[name="login-account-type"][value="${(/citizen/i.test(String(email)) ? "citizen" : "administrative")}"]`).click();
   await page.getByLabel("Email or mobile number", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill("Demo-Phase1!");
   await page.locator(".login-form").getByRole("button", { name: "Sign in", exact: true }).click();
@@ -147,15 +148,12 @@ test(
         chair.on("pageerror", onError);
         let step = "citizen: open catalog";
         try {
-          // Upstream's citizen dashboard (PR #75) replaced the starter tasks:
-          // the catalog is the sidebar's "Service catalog" entry.
+          // Prottoyon citizen dashboard renders all 47 services directly on Overview.
           await citizen.goto(origin);
-          await citizen.getByRole("link", { name: "Service catalog", exact: true }).or(
-            citizen.getByRole("button", { name: "Service catalog", exact: true }),
-          ).first().click();
-          await citizen.locator("#service-search").waitFor();
           step = "citizen: choose service";
-          await citizen.locator(`.catalog .svc-card[data-service="${no}"]`).click();
+          await citizen.locator(`[data-testid="citizen-service-grid"] .svc-card[data-service="${no}"]`).waitFor();
+          await citizen.locator(`[data-testid="citizen-service-grid"] .svc-card[data-service="${no}"]`).click();
+          await citizen.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
           const form = citizen.getByTestId("service-application-form");
           await form.waitFor();
           row.formRenders = "PASS";

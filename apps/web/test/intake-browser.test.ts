@@ -29,6 +29,7 @@ async function browserInstance(): Promise<Browser> {
 }
 async function login(page: Page) {
   await page.goto(`${origin}/login`);
+  await page.locator('input[name="login-account-type"][value="administrative"]').click();
   await page.getByLabel("Email or mobile number", { exact: true }).fill("staff@alpha.local.test");
   await page.getByLabel("Password", { exact: true }).fill("Demo-Phase1!");
   await page
@@ -62,7 +63,22 @@ async function assertBlank(page: Page) {
       ),
     true,
   );
-  assert.equal(await form.locator("input[type=checkbox]:checked").count(), 0);
+  // The certificate-language boxes are seeded product defaults (both on),
+  // not leftover applicant data — exclude them from the blank check.
+  assert.equal(
+    await form
+      .locator("input[type=checkbox]:checked")
+      .evaluateAll(
+        (boxes) =>
+          boxes.filter(
+            (b) =>
+              !["language_bn", "language_en"].includes(
+                b.closest("[data-field-path]")?.getAttribute("data-field-path") ?? "",
+              ),
+          ).length,
+      ),
+    0,
+  );
 }
 async function completeFees(page: Page) {
   const next = page.getByRole("button", {
