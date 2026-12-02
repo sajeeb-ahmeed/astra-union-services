@@ -13,6 +13,7 @@ import { installPublicLinkInterceptor } from "./navigate.js";
 import { MfaChallenge, type MfaLoginChallenge } from "./MfaChallenge.js";
 import "./fonts.css";
 import "./style.css";
+import "./du-auth.css";
 
 // Authenticated workflows and form history are downloaded only after a valid session.
 const WorkspaceApp = lazyWithRetry(() => import("./WorkspaceApp.js"), (module) => module.WorkspaceApp);
@@ -403,35 +404,69 @@ function SignedOutPortal({
                     first; the form below follows the pick. */}
                 <fieldset className="login-account-type">
                   <legend>{choose({ bn: "লগইন কর্ণার", en: "Login corner" })}</legend>
-                  <label className="radio-label">
-                    <input
-                      type="radio"
-                      name="login-account-type"
-                      value="citizen"
-                      checked={accountType === "citizen"}
-                      onChange={() => setAccountType("citizen")}
-                    />{" "}
-                    {choose({ bn: "নাগরিক", en: "Citizen" })}
-                  </label>
-                  <label className="radio-label">
-                    <input
-                      type="radio"
-                      name="login-account-type"
-                      value="administrative"
-                      checked={accountType === "administrative"}
-                      onChange={() => {
-                        setAccountType("administrative");
-                        // NID / birth-registration identifiers resolve through
-                        // the citizen record — administrative accounts sign in
-                        // with email or mobile.
-                        if (identifierType === "nid" || identifierType === "birth_reg") {
-                          setIdentifierType("email");
-                          setEmail("");
-                        }
-                      }}
-                    />{" "}
-                    {choose({ bn: "প্রশাসনিক", en: "Administrative" })}
-                  </label>
+                  {/* Design C (Md, 2 Dec 2026): the account kind is picked
+                      from two large cards — same radios, same values. */}
+                  <div className="du-type-cards">
+                    <label className="du-type-card">
+                      <input
+                        type="radio"
+                        name="login-account-type"
+                        value="citizen"
+                        checked={accountType === "citizen"}
+                        onChange={() => setAccountType("citizen")}
+                      />
+                      <span className="du-type-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="12" cy="8" r="3.6" />
+                          <path d="M4.5 20c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5" />
+                        </svg>
+                      </span>
+                      <span className="du-type-title">{choose({ bn: "নাগরিক", en: "Citizen" })}</span>
+                      <span className="du-type-sub">
+                        {choose({ bn: "সনদ ও নাগরিক সেবার জন্য", en: "For certificates & citizen services" })}
+                      </span>
+                      <span className="du-type-check" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M4 12.5 9.5 18 20 6.5" />
+                        </svg>
+                      </span>
+                    </label>
+                    <label className="du-type-card">
+                      <input
+                        type="radio"
+                        name="login-account-type"
+                        value="administrative"
+                        checked={accountType === "administrative"}
+                        onChange={() => {
+                          setAccountType("administrative");
+                          // NID / birth-registration identifiers resolve through
+                          // the citizen record — administrative accounts sign in
+                          // with email or mobile.
+                          if (identifierType === "nid" || identifierType === "birth_reg") {
+                            setIdentifierType("email");
+                            setEmail("");
+                          }
+                        }}
+                      />
+                      <span className="du-type-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V21" />
+                          <path d="M15 9.5h3.5A1.5 1.5 0 0 1 20 11v10" />
+                          <path d="M2.5 21h19" />
+                          <path d="M8 8h3M8 12h3M8 16h3" />
+                        </svg>
+                      </span>
+                      <span className="du-type-title">{choose({ bn: "প্রশাসনিক", en: "Administrative" })}</span>
+                      <span className="du-type-sub">
+                        {choose({ bn: "ইউনিয়ন পরিষদ অফিসের জন্য", en: "For union parishad office" })}
+                      </span>
+                      <span className="du-type-check" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M4 12.5 9.5 18 20 6.5" />
+                        </svg>
+                      </span>
+                    </label>
+                  </div>
                 </fieldset>
                 <label htmlFor="login-identifier-type">
                   {choose({ bn: "যা দিয়ে লগইন করবেন", en: "Sign in with" })}
