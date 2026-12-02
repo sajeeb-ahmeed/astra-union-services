@@ -21490,6 +21490,277 @@
           }
         }
       }
+    },
+    "/api/v1/owner/service-fees": {
+      "get": {
+        "summary": "List per-certificate tariff schedules for all 47 services (Owner only)",
+        "description": "Returns the platform owner's configured BN/EN fees, facilitation fee, extra fee, and commission bps per service (1-47).",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase1-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase1-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      }
+    },
+    "/api/v1/owner/service-fees/{no}": {
+      "put": {
+        "summary": "Update per-certificate fee schedule for one service (Owner only)",
+        "description": "Updates BN, EN, facilitation, extra fees and commission bps for one service and appends to the immutable audit trail.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase1-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-c-phase1-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase1-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      }
+    },
+    "/api/v1/owner/service-fees/bulk": {
+      "post": {
+        "summary": "Bulk update per-certificate fee schedules across services (Owner only)",
+        "description": "Applies BN, EN, facilitation, extra fees and commission bps to selected or all 47 services atomically.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase1-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase1-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      }
+    },
+    "/api/v1/owner/service-fees/{no}/history": {
+      "get": {
+        "summary": "Read change history for one service fee schedule (Owner only)",
+        "description": "Returns the immutable fee change ledger for the selected service number.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase1-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-c-phase1-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase1-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      }
+    },
+    "/api/v1/office/apply-payments": {
+      "get": {
+        "summary": "List recorded apply-time fee payments for the office",
+        "description": "Lists manual/gateway/wallet apply-time payment records scoped to the caller's office.",
+        "tags": [
+          "Payments"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase1-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "admin",
+          "finance",
+          "approver"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase1-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      }
     }
   },
   "tags": [
@@ -21580,8 +21851,8 @@
     "All other authenticated mutations": "session + CSRF required; no additional global limiter (per-route limiters are listed on the operation)"
   },
   "x-coverage": {
-    "documentedOperations": 281,
-    "documentedPaths": 247,
+    "documentedOperations": 286,
+    "documentedPaths": 252,
     "generatedBy": "scripts/update-batch-c-openapi.mjs (Batch C / A-001)",
     "note": "Counts are spec-side only; live coverage is enforced by scripts/check-openapi-coverage.mjs against the running Express route table."
   }

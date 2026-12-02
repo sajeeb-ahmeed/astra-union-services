@@ -139,6 +139,7 @@ const OwnerWalletQueues = lazyWithRetry(() => import("./PartBWorkspace.js"), (m)
 const TradeLicensesPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.TradeLicensesPage);
 const OfficeUserApprovalsPage = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.OfficeUserApprovalsPage);
 const CertificatesDownloadsAndRevocation = lazyWithRetry(() => import("./PartBWorkspace.js"), (m) => m.CertificatesDownloadsAndRevocation);
+const OwnerServiceFeesPanel = lazyWithRetry(() => import("./PartCOwnerFees.js"), (m) => m.OwnerServiceFeesPanel);
 // W-009: one idempotency key per intended wallet adjustment, keyed by
 // tenant. The adjust form lives inside a tenants.map, so it cannot hold
 // per-form state; the key is minted on first submit, reused on retry (a
@@ -4357,6 +4358,9 @@ export function WorkspaceApp({
                               <option value="manual">{choose({ bn: "ম্যানুয়াল / অফলাইন", en: "Manual / offline" })}</option>
                               <option value="sonali">{choose({ bn: "সোনালী ব্যাংক", en: "Sonali Bank" })}</option>
                               <option value="sslcommerz">SSLCommerz</option>
+                              <option value="bkash">{choose({ bn: "বিকাশ (bKash)", en: "bKash" })}</option>
+                              <option value="nagad">{choose({ bn: "নগদ (Nagad)", en: "Nagad" })}</option>
+                              <option value="card">{choose({ bn: "কার্ড (Card)", en: "Card" })}</option>
                               {(staff || approver) && (
                                 <option value="wallet">{choose({ bn: "প্রশাসনিক ওয়ালেট", en: "Proshashonik wallet" })}</option>
                               )}
@@ -6071,6 +6075,7 @@ export function WorkspaceApp({
                   <h2>{choose({ bn: "সনদ ফি ও অফিস যাচাই", en: "Certificate fees & office verification" })}</h2>
                   <React.Suspense fallback={null}>
                     <OwnerCertificateFees />
+                    <OwnerServiceFeesPanel />
                     <OwnerWalletQueues />
                   </React.Suspense>
                 </section>

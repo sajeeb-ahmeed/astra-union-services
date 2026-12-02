@@ -78,7 +78,6 @@ import { ownerControlRouter } from "./owner-control.js";
 import {
   CERTIFICATE_FEE_GATE_CODES,
   assertOfficeVerified,
-  certificateFeeSettings,
   certificateFeesRouter,
   certificateLanguagesInput,
   certificatePaymentMethodInput,
@@ -125,6 +124,11 @@ import { platformHealthRouter } from "./platform-health.js";
 import { ownerSupportContactRouter, supportContactRouter } from "./support-contact.js";
 import { otpRouter } from "./otp.js";
 import { partBRouter } from "./part-b-routes.js";
+import {
+  calculateApplyBreakdown,
+  partCPhase1Router,
+  resolveServiceFeeSchedule,
+} from "./part-c-phase1-routes.js";
 import { emailAvailable, emailProviderIsLog, emailProviderName } from "./mailer.js";
 import { otpAvailable, otpProviderIsLog, otpProviderName } from "./otp.js";
 import { smsAvailable, smsProviderIsLog, smsProviderName } from "./sms.js";
@@ -1080,6 +1084,7 @@ app.use("/api/v1", orderRefundsRouter);
 app.use("/api/v1", ownerOrderRefundsRouter);
 app.use("/api/v1", attachmentsRouter);
 app.use("/api/v1", partBRouter);
+app.use("/api/v1", partCPhase1Router);
 app.get(
   "/api/v1/auth/me",
   wrap(async (req, res) => {
@@ -3544,7 +3549,7 @@ app.post(
           "summon",
         ]),
         reason: z.string().trim().min(3).max(500).optional(),
-        applyGateway: z.enum(["sonali", "sslcommerz", "wallet", "manual"]).optional(),
+        applyGateway: z.enum(["sonali", "sslcommerz", "bkash", "nagad", "card", "wallet", "manual"]).optional(),
         // CERT-FEE: only meaningful for "approve" on a per-certificate office.
         ...issuanceChoiceInput,
       })
@@ -3759,25 +3764,19 @@ app.post(
       // Resubmits never reach this: the fee is settled once per application (billing.ts).
       if (data.action === "submit") {
         await settleApplicationFee(db, r.tenant_id, r, a.userId);
-        // Part B #1 & #2: Proshashonik wallet payment or apply-stage gateway record.
+        // Part B / Part C Phase 1: Owner-configured service fee schedule + apply-stage gateway / wallet settlement.
         const snapshot = (
           await db.query(
-            "SELECT total_minor FROM application_order_snapshots WHERE application_id=$1",
+            "SELECT total_minor, certificate_language FROM application_order_snapshots WHERE application_id=$1",
             [r.id],
           )
         ).rows[0];
-        const feeCfg = await certificateFeeSettings(db);
-        const langCount = data.certificateLanguages === "bilingual" ? 2 : 1;
-        const certLangFee =
-          data.certificateLanguages === "bn"
-            ? feeCfg.feeBnMinor
-            : data.certificateLanguages === "en"
-              ? feeCfg.feeEnMinor
-              : feeCfg.configured
-                ? feeCfg.feeBnMinor + feeCfg.feeEnMinor
-                : 0;
+        const langs = (data.certificateLanguages ?? snapshot?.certificate_language ?? "bn") as "bn" | "en" | "bilingual";
+        const sched = await resolveServiceFeeSchedule(db, r.service_no);
+        const breakdown = calculateApplyBreakdown(sched, langs);
         const orderMinor = Number(snapshot?.total_minor ?? 0);
-        const walletChargeMinor = orderMinor > 0 ? orderMinor : certLangFee > 0 ? certLangFee : 1575 * langCount;
+        const scheduleTotalMinor = breakdown.totalMinor;
+        const walletChargeMinor = orderMinor > 0 ? orderMinor : scheduleTotalMinor > 0 ? scheduleTotalMinor : 1575 * breakdown.langCount;
         if (data.applyGateway === "wallet") {
           const wallet = (
             await db.query(
@@ -3805,10 +3804,40 @@ app.post(
           );
         }
         if (data.applyGateway) {
+          const mode =
+            data.applyGateway === "wallet"
+              ? "WALLET"
+              : data.applyGateway === "manual"
+                ? "OFFLINE_MANUAL"
+                : "GATEWAY";
+          const totalRecordedMinor = orderMinor > 0 ? orderMinor : scheduleTotalMinor;
+          const payerRole = ["citizen", "staff", "admin", "approver"].includes(a.role) ? a.role : "staff";
+          await db.query(
+            `INSERT INTO application_apply_payments(tenant_id,application_id,payer_role,gateway,payment_mode,languages,base_fee_minor,facilitation_minor,extra_minor,commission_minor,total_minor,status,reference_no,created_by)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+             ON CONFLICT (tenant_id, application_id) DO NOTHING`,
+            [
+              r.tenant_id,
+              r.id,
+              payerRole,
+              data.applyGateway,
+              mode,
+              langs,
+              breakdown.baseFeeMinor,
+              breakdown.facilitationTotalMinor,
+              breakdown.extraMinor,
+              breakdown.commissionMinor,
+              data.applyGateway === "wallet" ? walletChargeMinor : totalRecordedMinor,
+              data.applyGateway === "wallet" ? "PAID" : "RECORDED",
+              `PAY-${r.reference}`,
+              a.userId,
+            ],
+          );
           await audit(db, r.tenant_id, a.userId, "APPLICATION_APPLY_PAYMENT", r.id, {
             gateway: data.applyGateway,
-            languages: data.certificateLanguages ?? null,
-            walletChargeMinor: data.applyGateway === "wallet" ? walletChargeMinor : 0,
+            paymentMode: mode,
+            languages: langs,
+            totalRecordedMinor: data.applyGateway === "wallet" ? walletChargeMinor : totalRecordedMinor,
           });
         }
       }
