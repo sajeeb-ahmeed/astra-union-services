@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { identifierHint } from "./identifiers.js";
 import { sendSmsViaHttp, smsHttpConfigured } from "./sms-http.js";
+import { sendSmsViaSimlink, simlinkConfigured } from "./sms-simlink.js";
 
 /**
  * Phase X: status SMS for application events (certificate issued, application rejected),
@@ -42,10 +43,17 @@ export const httpSmsProvider: SmsProvider = {
     await sendSmsViaHttp(mobile, message);
   },
 };
+/** SIM Link gateway (OTP_PROVIDER=simlink, SIMLINK_* env) — see sms-simlink.ts. */
+export const simlinkSmsProvider: SmsProvider = {
+  async send({ mobile, message }) {
+    await sendSmsViaSimlink(mobile, message);
+  },
+};
 function configuredProvider(): SmsProvider | null {
   const name = process.env.OTP_PROVIDER ?? (process.env.NODE_ENV === "production" ? "" : "log");
   if (name === "log") return logSmsProvider;
   if (name === "http") return smsHttpConfigured() ? httpSmsProvider : null;
+  if (name === "simlink") return simlinkConfigured() ? simlinkSmsProvider : null;
   return null;
 }
 let provider = configuredProvider();
@@ -56,7 +64,13 @@ export function setSmsProvider(next: SmsProvider | null) {
 export const smsAvailable = () => provider !== null;
 /** W-010: the configured provider name for the health endpoint (never a secret or a value). */
 export const smsProviderName = () =>
-  provider === null ? null : provider === logSmsProvider ? "log" : "http";
+  provider === null
+    ? null
+    : provider === logSmsProvider
+      ? "log"
+      : provider === simlinkSmsProvider
+        ? "simlink"
+        : "http";
 /** Security Audit 01, F1: lets the server boot path warn when the log provider is live in production. */
 export const smsProviderIsLog = () => provider === logSmsProvider;
 
