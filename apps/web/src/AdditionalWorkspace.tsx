@@ -16,6 +16,10 @@ const CitizenProttoyonProfile = lazyWithRetry(
   () => import("./CitizenProttoyonProfile.js"),
   (m) => m.CitizenProttoyonProfile,
 );
+const HelpdeskPanel = lazyWithRetry(
+  () => import("./PartCImprovements.js"),
+  (m) => m.HelpdeskPanel,
+);
 
 function Field({
   label,
@@ -1098,6 +1102,7 @@ export function AdditionalWorkspace({
       )}
       {tx(
         page === "support" && (
+          <>
           <section className="panel">
             <span className="eyebrow">{t("PLATFORM SUPPORT")}</span>
             <h2>{t("Feedback inbox")}</h2>
@@ -1154,6 +1159,10 @@ export function AdditionalWorkspace({
               ),
             )}
           </section>
+          <React.Suspense fallback={null}>
+            <HelpdeskPanel />
+          </React.Suspense>
+        </>
         ),
       )}
     </div>

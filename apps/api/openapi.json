@@ -23847,6 +23847,396 @@
           "403:ROLE_DENIED"
         ]
       }
+    },
+    "/api/v1/public/guide-videos": {
+      "get": {
+        "summary": "List bilingual tutorial guide videos",
+        "description": "Returns the platform's public bilingual video guide tutorials across roles.",
+        "tags": [
+          "Public"
+        ],
+        "x-visibility": "public",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase4-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/tickets": {
+      "get": {
+        "summary": "List helpdesk support tickets for the signed-in caller",
+        "description": "Returns the caller's submitted helpdesk tickets (or all platform tickets for owner).",
+        "tags": [
+          "Applications"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase4-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a helpdesk support ticket",
+        "description": "Creates a trackable support ticket (HLP-XXXXXX) for citizen, office staff, or owner support.",
+        "tags": [
+          "Applications"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "responses": {
+          "201": {
+            "description": "Successful response; persistent mutation where applicable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/owner/tickets": {
+      "get": {
+        "summary": "List all helpdesk tickets across the platform (Owner only)",
+        "description": "Returns all platform helpdesk support tickets sorted by open priority.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase4-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      }
+    },
+    "/api/v1/owner/tickets/{id}": {
+      "patch": {
+        "summary": "Reply to or update status of a helpdesk ticket (Owner only)",
+        "description": "Updates helpdesk ticket status (OPEN, IN_PROGRESS, RESOLVED, CLOSED) and records admin reply.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-c-phase4-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase4-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "404:TICKET_NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/owner/analytics/charts": {
+      "get": {
+        "summary": "Get daily SVG chart series, auto-commission totals & platform readiness (Owner only)",
+        "description": "Returns 7-day application/issuance counts, top service volume, automatic commission revenue summary, and readiness flags for signature, SMS/OTP, direct payments, QR verify & PWA.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase4-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      }
+    },
+    "/api/v1/applications/{id}/direct-payment-intent": {
+      "post": {
+        "summary": "Create direct payment intent (bKash, Nagad, Card) with auto commission & SMS readiness",
+        "description": "Computes authoritative apply fee and commission breakdown for direct gateway initiation.",
+        "tags": [
+          "Payments"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-auth-scope": "any authenticated tenant member",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-c-phase4-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase4-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "404:APPLICATION_NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/public/verify-enhanced/{number}": {
+      "get": {
+        "summary": "Enhanced public certificate verification badge & metadata",
+        "description": "Verifies certificate number/BN digits cleanly with authentic badge and verification timestamp while keeping strict /verify allowlists unchanged.",
+        "tags": [
+          "Public"
+        ],
+        "x-visibility": "public",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [],
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-c-phase4-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase4-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Bounded retry or rate limit."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND"
+        ]
+      }
     }
   },
   "tags": [
@@ -23937,8 +24327,8 @@
     "All other authenticated mutations": "session + CSRF required; no additional global limiter (per-route limiters are listed on the operation)"
   },
   "x-coverage": {
-    "documentedOperations": 321,
-    "documentedPaths": 282,
+    "documentedOperations": 329,
+    "documentedPaths": 289,
     "generatedBy": "scripts/update-batch-c-openapi.mjs (Batch C / A-001)",
     "note": "Counts are spec-side only; live coverage is enforced by scripts/check-openapi-coverage.mjs against the running Express route table."
   }

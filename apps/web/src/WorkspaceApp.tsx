@@ -104,6 +104,8 @@ const OwnerPricing = lazyWithRetry(() => import("./OwnerPricing.js"), (m) => m.O
 const CertificateFeeDecision = lazyWithRetry(() => import("./CertificateFee.js"), (m) => m.CertificateFeeDecision);
 const OwnerCertificateFees = lazyWithRetry(() => import("./OwnerCertificateFees.js"), (m) => m.OwnerCertificateFees);
 const PartCCertificateBuilder = lazyWithRetry(() => import("./PartCCertificateBuilder.js"), (m) => m.PartCCertificateBuilder);
+const OwnerAnalyticsCharts = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.OwnerAnalyticsCharts);
+const HelpdeskPanel = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.HelpdeskPanel);
 const OwnerPlans = lazyWithRetry(() => import("./OwnerPlans.js"), (m) => m.OwnerPlans);
 const OwnerBranding = lazyWithRetry(() => import("./OwnerBranding.js"), (m) => m.OwnerBranding);
 const OwnerSupportContact = lazyWithRetry(() => import("./OwnerSupportContact.js"), (m) => m.OwnerSupportContact);
@@ -5474,6 +5476,9 @@ export function WorkspaceApp({
             page === "emergency" && (
               <AsyncPanel>
                 <CitizenEmergencyPage />
+                <React.Suspense fallback={null}>
+                  <HelpdeskPanel />
+                </React.Suspense>
               </AsyncPanel>
             ),
           )}
@@ -5819,6 +5824,7 @@ export function WorkspaceApp({
                   <OwnerStatistics tenants={tenants} />
                   <React.Suspense fallback={null}>
                     <OwnerCommandHub />
+                    <OwnerAnalyticsCharts />
                   </React.Suspense>
                 </section>
                 )}

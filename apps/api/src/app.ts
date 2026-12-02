@@ -140,6 +140,10 @@ import {
   partCPhase3Router,
   resolveCustomTemplateForService,
 } from "./part-c-phase3-routes.js";
+import {
+  partCPhase4Router,
+  publicPartCPhase4Router,
+} from "./part-c-phase4-routes.js";
 import { emailAvailable, emailProviderIsLog, emailProviderName } from "./mailer.js";
 import { otpAvailable, otpProviderIsLog, otpProviderName } from "./otp.js";
 import { smsAvailable, smsProviderIsLog, smsProviderName } from "./sms.js";
@@ -659,6 +663,7 @@ app.use("/api/v1", publicOrderPaymentsRouter);
 app.use("/api/v1", publicInclusionRouter);
 app.use("/api/v1", publicWitnessRouter);
 app.use("/api/v1", publicPartCPhase2Router);
+app.use("/api/v1", publicPartCPhase4Router);
 app.get(
   "/api/v1/health",
   wrap(async (_req, res) => {
@@ -1125,6 +1130,7 @@ app.use("/api/v1", partBRouter);
 app.use("/api/v1", partCPhase1Router);
 app.use("/api/v1", partCPhase2Router);
 app.use("/api/v1", partCPhase3Router);
+app.use("/api/v1", partCPhase4Router);
 app.get(
   "/api/v1/auth/me",
   wrap(async (req, res) => {
