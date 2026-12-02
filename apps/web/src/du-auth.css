@@ -14,9 +14,9 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
-  min-height: 92px;
-  padding: 16px 16px 14px;
+  gap: 5px;
+  min-height: 98px;
+  padding: 18px 18px 16px;
   border: 2px solid var(--du-line, #d8ddd6);
   border-radius: 14px;
   background: #fff;
@@ -50,8 +50,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
   background: #eef7f0;
   color: var(--du-green-700, #0b6e3f);
@@ -61,15 +61,25 @@
   color: #fff;
 }
 .du-type-title {
-  font-size: 17px;
+  font-size: 17.5px;
   font-weight: 700;
   color: #123524;
-  line-height: 1.25;
+  line-height: 1.3;
 }
 .du-type-sub {
-  font-size: 13px;
+  font-size: 13.5px;
   color: #5b6b60;
-  line-height: 1.45;
+  line-height: 1.5;
+}
+/* R22 polish: registration heading rhythm inside the split form. */
+.du-register-form .registration-heading .eyebrow {
+  letter-spacing: 0.6px;
+}
+.du-register-form .registration-heading p {
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: #44564a;
+  margin: 0 0 20px;
 }
 .du-type-check {
   position: absolute;
@@ -162,11 +172,41 @@ fieldset.login-account-type legend {
 
 /* ---------- brand panel trust block ---------- */
 .du-auth-tagline {
-  font-size: 19px;
+  font-size: 22px;
   font-weight: 700;
   color: #fff;
   letter-spacing: 0.2px;
-  margin: 2px 0 0;
+  line-height: 1.35;
+  margin: 10px 0 0;
+}
+/* R22 polish (Md, 2 Dec 2026): the brand panels stretched to the tall
+   form column and left one giant void between the facts list and the
+   trust block. Centring the facts list in the free space splits the
+   void into two balanced gaps — presentation only. */
+.login-split .login-brand-facts,
+.du-register-brand .login-brand-facts {
+  margin-block: auto;
+  gap: 14px;
+  font-size: 15.5px;
+  line-height: 1.55;
+}
+.login-split .login-brand-panel,
+.du-register-brand {
+  gap: 22px;
+}
+/* R22 polish: a faint concentric-ring motif in the brand panels' lower
+   corner so the tall panels read as designed space, not an empty void.
+   Pure CSS background layers — no content change. (The register brand
+   panel carries the same motif in its own rule below — it is the last
+   .du-register-brand background in the file and wins the cascade.) */
+.login-split .login-brand-panel {
+  background:
+    radial-gradient(700px 320px at 90% -10%, rgb(46 158 91 / 35%), transparent 60%),
+    radial-gradient(circle at 118% 112%, transparent 118px, rgb(255 255 255 / 0.07) 119px, rgb(255 255 255 / 0.07) 120px, transparent 121px),
+    radial-gradient(circle at 118% 112%, transparent 188px, rgb(255 255 255 / 0.055) 189px, rgb(255 255 255 / 0.055) 190px, transparent 191px),
+    radial-gradient(circle at 118% 112%, transparent 268px, rgb(255 255 255 / 0.045) 269px, rgb(255 255 255 / 0.045) 270px, transparent 271px),
+    radial-gradient(circle at 118% 112%, transparent 356px, rgb(255 255 255 / 0.035) 357px, rgb(255 255 255 / 0.035) 358px, transparent 359px),
+    linear-gradient(165deg, var(--du-green-800, #07331f), var(--du-green-700, #0b6e3f));
 }
 .du-auth-trust {
   margin-top: auto;
@@ -186,36 +226,158 @@ fieldset.login-account-type legend {
 }
 
 /* ---------- registration split ---------- */
+/* R22 polish (Md, 2 Dec 2026): wider frame, form-favoured columns —
+   the administrative form was squeezed into ~575px and its office-info
+   dropdowns truncated to a few characters. */
 .du-register-split {
   display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
   gap: 0;
   padding: 0;
   overflow: hidden;
-  max-width: 1080px;
+  max-width: 1180px;
   margin-inline: auto;
   box-shadow: 0 12px 32px rgb(6 43 24 / 0.1);
 }
 .du-register-brand {
+  /* R22 polish: same faint ring motif as the login brand panel (kept in
+     this rule — it is the last .du-register-brand background in the
+     file, so it is the one that wins the cascade). */
   background:
     radial-gradient(700px 320px at 90% -10%, rgb(46 158 91 / 35%), transparent 60%),
+    radial-gradient(circle at 118% 112%, transparent 118px, rgb(255 255 255 / 0.07) 119px, rgb(255 255 255 / 0.07) 120px, transparent 121px),
+    radial-gradient(circle at 118% 112%, transparent 188px, rgb(255 255 255 / 0.055) 189px, rgb(255 255 255 / 0.055) 190px, transparent 191px),
+    radial-gradient(circle at 118% 112%, transparent 268px, rgb(255 255 255 / 0.045) 269px, rgb(255 255 255 / 0.045) 270px, transparent 271px),
+    radial-gradient(circle at 118% 112%, transparent 356px, rgb(255 255 255 / 0.035) 357px, rgb(255 255 255 / 0.035) 358px, transparent 359px),
     linear-gradient(165deg, var(--du-green-800, #07331f), var(--du-green-700, #0b6e3f));
   color: #fff;
-  padding: 36px 32px;
+  padding: 40px 36px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 22px;
   justify-content: space-between;
 }
 .du-register-brand p {
   margin: 0;
   color: rgb(255 255 255 / 88%);
   line-height: 1.65;
+  font-size: 15.5px;
 }
 .du-register-form {
-  padding: 32px;
+  padding: 36px 40px;
   background: #fff;
   min-width: 0;
+}
+
+/* ---------- administrative form inside the registration split ----------
+   R22 polish (Md, 2 Dec 2026): the employeer form brings its own
+   full-page layout (.pa-wrap / .pa-2col / .pa-grid-3). Nested inside
+   the split's form column it collapsed: office-info selects rendered
+   ~90px wide with labels cut mid-word. Scoped to the embed only —
+   the standalone /register/employeer page keeps its wide layout.
+   Fields, flows and validation untouched. */
+.du-register-form .pa-wrap {
+  max-width: none;
+  padding: 0;
+  gap: 14px;
+}
+.du-register-form .pa-2col {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.du-register-form .pa-grid-3 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+.du-register-form .pa-grid-2 {
+  gap: 14px 16px;
+}
+.du-register-form .pa-card {
+  padding: 22px;
+  border-radius: 14px;
+}
+.du-register-form .pa-subcard {
+  padding: 18px;
+  border-radius: 12px;
+  margin-bottom: 16px;
+}
+.du-register-form .pa-subcard h3 {
+  font-size: 16px;
+  margin-bottom: 14px;
+}
+.du-register-form .pa-field label {
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.du-register-form .pa-field input,
+.du-register-form .pa-field select {
+  min-height: 48px;
+  padding: 11px 14px;
+  border: 1.5px solid var(--du-line, #cfd8cf);
+  border-radius: 10px;
+  font-size: 16px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.du-register-form .pa-field input:focus,
+.du-register-form .pa-field select:focus {
+  border-color: var(--du-green-700, #0b6e3f);
+  box-shadow: 0 0 0 3px rgb(29 122 76 / 0.18);
+  outline: none;
+}
+/* The employeer banner duplicated the page heading as a second green
+   banner whose buttons wrapped awkwardly in the narrow column. Inside
+   the embed it reads as a soft information strip instead. */
+.du-register-form .pa-banner {
+  background: #eef7f0;
+  border: 1px solid #cfe6d6;
+  border-radius: 12px;
+  padding: 16px 18px;
+  color: #123524;
+}
+.du-register-form .pa-banner h1 {
+  font-size: 17px;
+  color: #0b4d2c;
+}
+.du-register-form .pa-banner p {
+  font-size: 14px;
+  color: #33523f;
+  line-height: 1.55;
+}
+.du-register-form .pa-banner-link {
+  background: #fff;
+  color: var(--du-green-700, #0b6e3f);
+  border: 1.5px solid var(--du-green-700, #0b6e3f);
+  border-radius: 9px;
+  padding: 9px 14px;
+  min-height: 40px;
+  font-size: 14px;
+}
+.du-register-form .pa-banner-link:hover {
+  background: #e3f2e7;
+}
+.du-register-form .pa-guide-list {
+  font-size: 14.5px;
+  line-height: 1.65;
+  gap: 10px;
+}
+.du-register-form .pa-actions .pa-opt {
+  flex: 1 1 260px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.du-register-form .pa-btn-primary {
+  min-height: 48px;
+  padding: 12px 24px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 700;
+  flex: 0 0 auto;
+}
+.du-register-form .pa-btn-sec {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 15px;
 }
 
 /* ---------- responsive ---------- */
@@ -233,6 +395,21 @@ fieldset.login-account-type legend {
   }
   .du-register-form {
     padding: 22px;
+  }
+  /* R22 polish: the embed's 2-column office-info grid must still
+     collapse to one column on phones (the scoped desktop override
+     outranks prottoyon-admin.css's own mobile rule). */
+  .du-register-form .pa-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .du-register-form .pa-card {
+    padding: 16px;
+  }
+  .du-register-form .pa-subcard {
+    padding: 14px;
+  }
+  .du-register-form .pa-banner {
+    padding: 14px;
   }
   .du-type-card {
     min-height: 84px;

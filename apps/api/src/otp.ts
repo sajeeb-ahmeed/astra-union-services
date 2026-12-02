@@ -13,11 +13,13 @@ import {
   normalizeIdentifier,
 } from "./identifiers.js";
 import { sendSmsViaHttp, smsHttpConfigured } from "./sms-http.js";
+import { sendSmsViaSimlink, simlinkConfigured } from "./sms-simlink.js";
 
 /**
  * Phase 2c: one-time codes for mobile verification at citizen registration.
  * A code is never returned by the API. Phase 7 adds the real SMS gateway beside
- * the development provider: OTP_PROVIDER=http sends through sms-http.ts.
+ * the development provider: OTP_PROVIDER=http sends through sms-http.ts, and
+ * OTP_PROVIDER=simlink sends through Md's SIM Link gateway (sms-simlink.ts).
  * Security Audit 01, F1: the "log" provider previously wrote the plaintext code to
  * the server log — anyone with log access held a working code. The server log line
  * now records only the recipient hint and purpose, in every environment. Outside
@@ -60,10 +62,41 @@ export const httpOtpProvider: OtpProvider = {
     void purpose;
   },
 };
+/**
+ * SIM Link gateway (OTP_PROVIDER=simlink, SIMLINK_* env) — see sms-simlink.ts.
+ * Unlike the development "log" provider this one must never pretend: when
+ * SIM Link rejects, times out or is unreachable, the citizen gets a clear
+ * 503 OTP_DELIVERY_FAILED instead of a false "code sent". Only the failure
+ * code and the recipient hint are logged (F1) — never the code or the key.
+ */
+export const simlinkOtpProvider: OtpProvider = {
+  async send({ mobile, code, purpose }) {
+    try {
+      await sendSmsViaSimlink(
+        mobile,
+        `DigitalUnion: আপনার যাচাই কোড ${code} / Your verification code is ${code}. It expires in ${CODE_TTL_MINUTES} minutes.`,
+      );
+    } catch (error) {
+      const failureCode =
+        error instanceof Error && "code" in error
+          ? String((error as { code?: unknown }).code ?? "UNKNOWN")
+          : "UNKNOWN";
+      console.error(
+        `[otp:simlink] ${purpose} delivery failed for ${identifierHint("mobile", mobile)}: ${failureCode}`,
+      );
+      fail(
+        503,
+        "OTP_DELIVERY_FAILED",
+        "We could not send the verification code to your mobile number. Please try again in a few minutes.",
+      );
+    }
+  },
+};
 function configuredProvider(): OtpProvider | null {
   const name = process.env.OTP_PROVIDER ?? (process.env.NODE_ENV === "production" ? "" : "log");
   if (name === "log") return logOtpProvider;
   if (name === "http") return smsHttpConfigured() ? httpOtpProvider : null;
+  if (name === "simlink") return simlinkConfigured() ? simlinkOtpProvider : null;
   return null;
 }
 let provider = configuredProvider();
@@ -74,7 +107,13 @@ export function setOtpProvider(next: OtpProvider | null) {
 export const otpAvailable = () => provider !== null && identifiersAvailable();
 /** W-010: the configured provider name for the health endpoint (never a secret or a value). */
 export const otpProviderName = () =>
-  provider === null ? null : provider === logOtpProvider ? "log" : "http";
+  provider === null
+    ? null
+    : provider === logOtpProvider
+      ? "log"
+      : provider === simlinkOtpProvider
+        ? "simlink"
+        : "http";
 /** Security Audit 01, F1: lets the server boot path warn when the log provider is live in production. */
 export const otpProviderIsLog = () => provider === logOtpProvider;
 
