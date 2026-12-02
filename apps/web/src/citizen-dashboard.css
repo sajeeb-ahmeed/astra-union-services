@@ -214,6 +214,10 @@
 
 .cd-modal {
   width: min(520px, 100%);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
   background: var(--du-surface, #fff);
   border-radius: 14px;
   border: 1px solid var(--du-line, #d9e2dc);
@@ -228,6 +232,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
 }
 
 .cd-modal-head h3 {
@@ -244,6 +249,9 @@
 
 .cd-modal-body {
   padding: 18px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   gap: 12px;
 }
@@ -275,6 +283,7 @@
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+  flex-shrink: 0;
 }
 
 @media (max-width: 1120px) {

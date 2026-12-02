@@ -300,6 +300,9 @@
 
 .pa-modal {
   width: min(100%, 480px);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   background: #fff;
   border-radius: 12px;
   padding: 20px;

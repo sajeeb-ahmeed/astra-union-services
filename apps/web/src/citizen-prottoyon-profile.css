@@ -191,6 +191,7 @@
 .cp-modal {
   width: min(860px, 100%);
   max-height: min(92vh, 880px);
+  max-height: min(calc(100dvh - 32px), 880px);
   display: flex;
   flex-direction: column;
   background: var(--du-surface, #fff);
@@ -198,6 +199,17 @@
   border: 1px solid var(--du-line, #d9e2dc);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
   overflow: hidden;
+}
+
+/* The edit modals wrap body+foot in a <form>. As a plain block flex item the
+   form grew to full content height, so the body's overflow-y never engaged
+   and tall content was clipped by the modal's overflow:hidden (Md, live r22
+   2 Dec 2026). Make the form a shrinking flex column so the body scrolls. */
+.cp-modal > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .cp-modal.narrow {
@@ -229,6 +241,8 @@
 .cp-modal-body {
   padding: 18px 20px;
   overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   gap: 14px;
 }
