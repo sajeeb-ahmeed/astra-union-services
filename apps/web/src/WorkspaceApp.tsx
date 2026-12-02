@@ -106,6 +106,7 @@ const OwnerCertificateFees = lazyWithRetry(() => import("./OwnerCertificateFees.
 const PartCCertificateBuilder = lazyWithRetry(() => import("./PartCCertificateBuilder.js"), (m) => m.PartCCertificateBuilder);
 const OwnerAnalyticsCharts = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.OwnerAnalyticsCharts);
 const HelpdeskPanel = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.HelpdeskPanel);
+const AdminTicketsPanel = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.AdminTicketsPanel);
 const OwnerPlans = lazyWithRetry(() => import("./OwnerPlans.js"), (m) => m.OwnerPlans);
 const OwnerBranding = lazyWithRetry(() => import("./OwnerBranding.js"), (m) => m.OwnerBranding);
 const OwnerSupportContact = lazyWithRetry(() => import("./OwnerSupportContact.js"), (m) => m.OwnerSupportContact);
@@ -148,6 +149,7 @@ const OwnerServiceControlPanel = lazyWithRetry(() => import("./PartCOwnerControl
 const OwnerUserControlPanel = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerUserControlPanel);
 const OwnerAuditExplorer = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerAuditExplorer);
 const OwnerPlatformControlSettings = lazyWithRetry(() => import("./PartCOwnerControlExtension.js"), (m) => m.OwnerPlatformControlSettings);
+const AiAssistantWidget = lazyWithRetry(() => import("./AiAssistantWidget.js"), (m) => m.AiAssistantWidget);
 // W-009: one idempotency key per intended wallet adjustment, keyed by
 // tenant. The adjust form lives inside a tenants.map, so it cannot hold
 // per-form state; the key is minted on first submit, reused on retry (a
@@ -5477,6 +5479,7 @@ export function WorkspaceApp({
               <AsyncPanel>
                 <CitizenEmergencyPage />
                 <React.Suspense fallback={null}>
+                  {["admin", "approver"].includes(role) && <AdminTicketsPanel />}
                   <HelpdeskPanel />
                 </React.Suspense>
               </AsyncPanel>
@@ -6691,6 +6694,16 @@ export function WorkspaceApp({
           </nav>
         </>
       )}
+      <React.Suspense fallback={null}>
+        <AiAssistantWidget
+          authenticated={true}
+          role={role}
+          surface="workspace"
+          serviceNo={page === "flow" ? (flowService ?? undefined) : undefined}
+          currentPath={page}
+          onNavigatePage={(p) => nav(p)}
+        />
+      </React.Suspense>
     </div>
   );
 }

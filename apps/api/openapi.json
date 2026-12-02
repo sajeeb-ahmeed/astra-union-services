@@ -24276,6 +24276,425 @@
           "422:IDENTIFIER_INVALID"
         ]
       }
+    },
+    "/api/v1/admin/tickets": {
+      "get": {
+        "summary": "List helpdesk tickets scoped to the union office (admin/approver) or all (owner)",
+        "description": "Allows proshashonik union admin/chairman or platform owner to view support tickets created by citizens or escalated from AI assistant.",
+        "tags": [
+          "Support"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "admin",
+          "approver",
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase4-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      }
+    },
+    "/api/v1/admin/tickets/{id}": {
+      "patch": {
+        "summary": "Reply or update status of a helpdesk ticket within the union office (admin/approver/owner)",
+        "description": "Lets union office admin/approver reply to tickets in their own tenant, or owner globally.",
+        "tags": [
+          "Support"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/part-c-phase4-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "admin",
+          "approver",
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/part-c-phase4-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/part-c-phase4-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "404:TICKET_NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/ai/status": {
+      "get": {
+        "summary": "Check whether AI Support Assistant provider keys are configured",
+        "description": "Public readiness probe indicating whether AI_PROVIDER and AI_API_KEY are configured (never exposes secrets).",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "public",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/ai/public/chat": {
+      "post": {
+        "summary": "Public read-only AI support chat (services, tracking, office info)",
+        "description": "Bangla-first conversational AI support for public visitors grounded strictly in catalog fees, documents, charter days, public tracking, and office hours.",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "public",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [],
+        "x-rate-limit": "aiLimiter",
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Bounded retry or rate limit."
+          },
+          "503": {
+            "description": "Error."
+          }
+        },
+        "x-error-codes": [
+          "503:AI_NOT_CONFIGURED",
+          "503:AI_UNAVAILABLE",
+          "429:RATE_LIMIT"
+        ]
+      }
+    },
+    "/api/v1/ai/history": {
+      "get": {
+        "summary": "Load authenticated user's latest AI support session messages",
+        "description": "Returns the current user's own persisted AI chat history.",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED"
+        ]
+      }
+    },
+    "/api/v1/ai/chat": {
+      "post": {
+        "summary": "Authenticated read-only Bangla-first AI support chat with conversation memory",
+        "description": "Answers service fees/docs/days, application tracking status, step-by-step form field guidance, office address/hours, and suggests Helpdesk escalation when needed.",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "x-rate-limit": "aiLimiter",
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Bounded retry or rate limit."
+          },
+          "503": {
+            "description": "Error."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED",
+          "503:AI_NOT_CONFIGURED",
+          "503:AI_UNAVAILABLE",
+          "429:RATE_LIMIT"
+        ]
+      }
+    },
+    "/api/v1/ai/escalate": {
+      "post": {
+        "summary": "Escalate unresolved AI conversation to a Part C helpdesk ticket",
+        "description": "Creates a helpdesk_tickets row from AI assistant escalation so union/platform admin can reply.",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "x-rate-limit": "aiLimiter",
+        "responses": {
+          "201": {
+            "description": "Successful response; persistent mutation where applicable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Bounded retry or rate limit."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED"
+        ]
+      }
+    },
+    "/api/v1/ai/autofill-suggest": {
+      "post": {
+        "summary": "Suggest citizen application form fields from profile and NID scan (citizen confirms)",
+        "description": "Strictly read-only field suggestion engine combining verified citizen profile, optional NID scan text, and AI mapping; citizen reviews and confirms before form insertion.",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "x-rate-limit": "aiLimiter",
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Bounded retry or rate limit."
+          },
+          "503": {
+            "description": "Error."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED",
+          "404:SERVICE_NOT_FOUND",
+          "503:AI_NOT_CONFIGURED",
+          "503:AI_UNAVAILABLE"
+        ]
+      }
     }
   },
   "tags": [
@@ -24366,8 +24785,8 @@
     "All other authenticated mutations": "session + CSRF required; no additional global limiter (per-route limiters are listed on the operation)"
   },
   "x-coverage": {
-    "documentedOperations": 330,
-    "documentedPaths": 290,
+    "documentedOperations": 338,
+    "documentedPaths": 298,
     "generatedBy": "scripts/update-batch-c-openapi.mjs (Batch C / A-001)",
     "note": "Counts are spec-side only; live coverage is enforced by scripts/check-openapi-coverage.mjs against the running Express route table."
   }

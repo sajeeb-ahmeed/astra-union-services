@@ -181,6 +181,89 @@ export function OwnerAnalyticsCharts() {
 }
 
 // ---------------------------------------------------------------------------
+// 2b. Proshashonik / Union Admin Helpdesk Reply Panel
+// ---------------------------------------------------------------------------
+
+export function AdminTicketsPanel() {
+  const [language] = useLanguage();
+  const [tickets, setTickets] = useState<any[]>([]);
+  const [replyById, setReplyById] = useState<Record<string, string>>({});
+  const [statusMsg, setStatusMsg] = useState("");
+  const [err, setErr] = useState("");
+
+  async function loadTickets() {
+    try {
+      const r = await api<any>("/admin/tickets");
+      setTickets(r.tickets ?? []);
+    } catch (e: any) {
+      setErr(e?.message || "");
+    }
+  }
+
+  useEffect(() => {
+    void loadTickets();
+  }, []);
+
+  async function replyTicket(id: string, nextStatus: "IN_PROGRESS" | "RESOLVED") {
+    setErr("");
+    setStatusMsg("");
+    try {
+      const reply = (replyById[id] ?? "").trim();
+      await api(`/admin/tickets/${id}`, "PATCH", {
+        status: nextStatus,
+        ...(reply ? { adminReply: reply } : {}),
+      });
+      setStatusMsg(label("টিকেট উত্তর সংরক্ষিত হয়েছে।", "Ticket reply saved."));
+      await loadTickets();
+    } catch (e2: any) {
+      setErr(e2?.message || label("টিকেট আপডেট করা যায়নি।", "Could not update ticket."));
+    }
+  }
+
+  return (
+    <section className="panel" data-testid="admin-helpdesk-panel" style={{ marginTop: "1rem" }}>
+      <span className="eyebrow">{label("অফিস হেল্পডেস্ক", "OFFICE HELPDESK")}</span>
+      <h2>{label("নাগরিক সহায়তা টিকেট ও উত্তর", "Citizen Helpdesk Tickets & Replies")} ({localDigits(tickets.length, language)})</h2>
+      {err && <p className="error" role="alert">{err}</p>}
+      {statusMsg && <p className="working" role="status">{statusMsg}</p>}
+      {tickets.length === 0 ? (
+        <p className="muted" style={{ margin: 0 }}>
+          {label("এই অফিসের কোনো হেল্পডেস্ক টিকেট এখনো নেই।", "No helpdesk tickets for this office yet.")}
+        </p>
+      ) : (
+        <div style={{ display: "grid", gap: "0.65rem" }}>
+          {tickets.map((t) => (
+            <div key={t.id} data-testid={`admin-ticket-${t.ticketNo}`} style={{ border: "1px solid #d5e2da", borderRadius: 8, padding: "0.7rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.4rem" }}>
+                <strong>#{t.ticketNo} · {t.subject}</strong>
+                <span>{t.status} · {t.category}</span>
+              </div>
+              <p style={{ margin: "0.35rem 0", fontSize: "0.9rem" }}>{t.message}</p>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
+                <input
+                  type="text"
+                  data-testid={`admin-ticket-reply-${t.ticketNo}`}
+                  placeholder={label("অ্যাডমিনের উত্তর লিখুন...", "Write admin reply...")}
+                  value={replyById[t.id] ?? t.adminReply ?? ""}
+                  onChange={(e) => setReplyById((p) => ({ ...p, [t.id]: e.target.value }))}
+                  style={{ flex: 1, minWidth: 200 }}
+                />
+                <button type="button" className="btn-secondary" onClick={() => void replyTicket(t.id, "IN_PROGRESS")}>
+                  {label("চলমান", "In Progress")}
+                </button>
+                <button type="button" data-testid={`admin-ticket-resolve-${t.ticketNo}`} onClick={() => void replyTicket(t.id, "RESOLVED")}>
+                  {label("উত্তর ও সমাধান", "Reply & Resolve")}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // 2. Citizen / Office Support Helpdesk Ticket Panel
 // ---------------------------------------------------------------------------
 
@@ -385,18 +468,35 @@ export function parseNidScanText(raw: string): Record<string, string> {
 }
 
 export function ServiceFlowAssistBar({
+  serviceNo,
   serviceTitle,
   fieldIds,
+  currentPayload,
   onApplyParsed,
 }: {
+  serviceNo?: number;
   serviceTitle: string;
   fieldIds: string[];
+  currentPayload?: Record<string, unknown>;
   onApplyParsed: (patch: Record<string, string>) => void;
 }) {
+  const [language] = useLanguage();
   const [speaking, setSpeaking] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [scanText, setScanText] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [suggestions, setSuggestions] = useState<
+    Array<{
+      fieldId: string;
+      labelBn: string;
+      labelEn: string;
+      value: string;
+      source: "profile" | "nid_scan" | "ai_suggestion";
+      checked: boolean;
+    }>
+  >([]);
 
   function toggleVoiceHelp() {
     const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
@@ -445,6 +545,66 @@ export function ServiceFlowAssistBar({
     setScanOpen(false);
   }
 
+  async function requestAiAutofillSuggestions() {
+    if (!serviceNo || aiBusy) return;
+    setAiBusy(true);
+    setAiError("");
+    setStatusMsg("");
+    try {
+      const res = await api<{
+        suggestions: Array<{
+          fieldId: string;
+          labelBn: string;
+          labelEn: string;
+          value: string;
+          source: "profile" | "nid_scan" | "ai_suggestion";
+        }>;
+      }>("/ai/autofill-suggest", "POST", {
+        serviceNo,
+        ...(scanText.trim() ? { nidScanText: scanText.trim() } : {}),
+        ...(currentPayload ? { currentPayload } : {}),
+        language,
+      });
+      const rows = (res.suggestions ?? []).map((s) => ({ ...s, checked: true }));
+      setSuggestions(rows);
+      if (rows.length === 0) {
+        setStatusMsg(
+          label(
+            "প্রোফাইল বা স্ক্যান টেক্সট থেকে নতুন কোনো ঘরের পরামর্শ পাওয়া যায়নি।",
+            "No additional field suggestions found from profile or NID text.",
+          ),
+        );
+      }
+    } catch (e: any) {
+      setAiError(
+        e?.message ||
+          label(
+            "AI অটো-ফিল এখন চালু নেই — অনুগ্রহ করে প্রোফাইল বা এনআইডি স্ক্যান ব্যবহার করুন।",
+            "AI auto-fill unavailable right now.",
+          ),
+      );
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
+  function applyCheckedSuggestions() {
+    const patch: Record<string, string> = {};
+    for (const s of suggestions) {
+      if (s.checked && s.value.trim()) patch[s.fieldId] = s.value.trim();
+    }
+    onApplyParsed(patch);
+    const count = Object.keys(patch).length;
+    setStatusMsg(
+      label(
+        `AI পরামর্শ থেকে ${count}টি ঘর বসানো হয়েছে — অনুগ্রহ করে যাচাই করে পরবর্তী ধাপে যান।`,
+        `Applied ${count} reviewed suggestion(s) — please review before submitting.`,
+      ),
+    );
+    setSuggestions([]);
+    setScanOpen(false);
+  }
+
   return (
     <div
       data-testid="serviceflow-assist-bar"
@@ -467,10 +627,75 @@ export function ServiceFlowAssistBar({
           data-testid="nid-scan-toggle-btn"
           onClick={() => setScanOpen((v) => !v)}
         >
-          {label("এনআইডি স্ক্যান অটো-ফিল", "NID Scan Auto-Fill")}
+          {label("এনআইডি স্ক্যান / AI অটো-ফিল", "NID Scan / AI Auto-Fill")}
         </button>
+        {serviceNo && (
+          <button
+            type="button"
+            className="secondary"
+            data-testid="ai-autofill-suggest-btn"
+            disabled={aiBusy}
+            onClick={() => void requestAiAutofillSuggestions()}
+          >
+            {aiBusy
+              ? label("AI পরামর্শ তৈরি হচ্ছে…", "Generating AI suggestions…")
+              : label("AI দিয়ে ফর্ম সাজান (যাচাইসহ)", "AI Form Suggestions")}
+          </button>
+        )}
         {statusMsg && <span style={{ fontSize: "0.84rem", color: "#0b6e4f" }}>{statusMsg}</span>}
       </div>
+
+      {aiError && (
+        <p role="alert" data-testid="ai-autofill-unavailable" style={{ margin: "0.45rem 0 0", fontSize: "0.84rem", color: "#92400e" }}>
+          {aiError}
+        </p>
+      )}
+
+      {suggestions.length > 0 && (
+        <div
+          data-testid="ai-autofill-review"
+          style={{ marginTop: "0.65rem", padding: "0.65rem", background: "#ffffff", border: "1px solid #9bd1b5", borderRadius: 8, display: "grid", gap: "0.45rem" }}
+        >
+          <strong>
+            {label(
+              "AI ও প্রোফাইল পরামর্শ — দেখে নিশ্চিত করে ফর্মে বসান:",
+              "AI & Profile Suggestions — review before applying:",
+            )}
+          </strong>
+          <div style={{ display: "grid", gap: "0.35rem" }}>
+            {suggestions.map((s, idx) => (
+              <label
+                key={s.fieldId}
+                style={{ display: "flex", gap: "0.5rem", alignItems: "center", fontSize: "0.88rem", cursor: "pointer" }}
+              >
+                <input
+                  type="checkbox"
+                  checked={s.checked}
+                  onChange={(e) =>
+                    setSuggestions((prev) =>
+                      prev.map((row, i) => (i === idx ? { ...row, checked: e.target.checked } : row)),
+                    )
+                  }
+                />
+                <span>
+                  <strong>{language === "en" ? s.labelEn : s.labelBn}:</strong> {s.value}{" "}
+                  <small style={{ color: "#0b6e4f" }}>
+                    ({s.source === "nid_scan" ? label("এনআইডি স্ক্যান", "NID Scan") : s.source === "ai_suggestion" ? label("AI পরামর্শ", "AI Suggestion") : label("প্রোফাইল", "Profile")})
+                  </small>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem" }}>
+            <button type="button" data-testid="ai-autofill-apply-btn" onClick={applyCheckedSuggestions}>
+              {label("নির্বাচিত তথ্য ফর্মে বসান", "Apply selected to form")}
+            </button>
+            <button type="button" className="secondary" onClick={() => setSuggestions([])}>
+              {label("বাতিল", "Cancel")}
+            </button>
+          </div>
+        </div>
+      )}
 
       {scanOpen && (
         <div style={{ marginTop: "0.55rem", display: "grid", gap: "0.45rem" }}>
@@ -481,10 +706,20 @@ export function ServiceFlowAssistBar({
             onChange={(e) => setScanText(e.target.value)}
             placeholder={label("স্মার্ট কার্ড QR / OCR টেক্সট পেস্ট করুন (যেমন Name: ... Father: ... 19922617401000123)", "Paste NID Smart-Card QR/OCR text")}
           />
-          <div>
+          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
             <button type="button" data-testid="nid-scan-apply-btn" onClick={applyNidScan}>
-              {label("ফর্মে অটো-ফিল করুন", "Auto-fill form")}
+              {label("স্ক্যান টেক্সট সরাসরি বসান", "Apply scan directly")}
             </button>
+            {serviceNo && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={aiBusy}
+                onClick={() => void requestAiAutofillSuggestions()}
+              >
+                {label("প্রোফাইল + স্ক্যান থেকে AI পরামর্শ নিন", "Get AI suggestions from Profile + Scan")}
+              </button>
+            )}
           </div>
         </div>
       )}

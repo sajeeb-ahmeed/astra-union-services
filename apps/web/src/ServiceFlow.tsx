@@ -912,8 +912,10 @@ export function ServiceFlow({
             )}
             <React.Suspense fallback={null}>
               <ServiceFlowAssistBar
+                serviceNo={serviceNo}
                 serviceTitle={title}
                 fieldIds={formSchema.sections.flatMap((s) => s.fields.map((f) => f.id))}
+                currentPayload={payload}
                 onApplyParsed={(patch) => setPayload((cur) => ({ ...cur, ...patch }))}
               />
             </React.Suspense>

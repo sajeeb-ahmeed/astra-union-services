@@ -177,6 +177,67 @@ partCPhase4Router.get(
   }),
 );
 
+function officeAdmin(req: Req) {
+  const a = authUser(req);
+  if (a.role === "owner") return a;
+  if ((a.role === "admin" || a.role === "approver") && a.tenantId) return a;
+  fail(403, "ROLE_DENIED", "Union admin or owner access required.");
+}
+
+partCPhase4Router.get(
+  "/admin/tickets",
+  wrap(async (req, res) => {
+    const a = officeAdmin(req);
+    if (a.role === "owner") {
+      const { rows } = await pool.query("SELECT * FROM owner_list_helpdesk_tickets()");
+      return res.json({ tickets: rows.map((r) => camelRow(r)) });
+    }
+    const { rows } = await pool.query(
+      "SELECT * FROM tenant_list_helpdesk_tickets($1)",
+      [a.tenantId],
+    );
+    return res.json({ tickets: rows.map((r) => camelRow(r)) });
+  }),
+);
+
+partCPhase4Router.patch(
+  "/admin/tickets/:id",
+  wrap(async (req, res) => {
+    const a = officeAdmin(req);
+    const id = uuidSchema.parse(req.params.id);
+    const body = updateTicketSchema.parse(req.body);
+    let updated: any;
+    if (a.role === "owner") {
+      const { rows } = await pool.query(
+        `UPDATE helpdesk_tickets
+         SET status = COALESCE($2, status),
+             admin_reply = COALESCE($3, admin_reply),
+             replied_by = $4,
+             updated_at = clock_timestamp()
+         WHERE id = $1
+         RETURNING id, ticket_no, user_id, tenant_id, subject, category, message,
+                   priority, status, admin_reply, created_at, updated_at`,
+        [id, body.status ?? null, body.adminReply ?? null, a.userId],
+      );
+      updated = rows[0];
+    } else {
+      const { rows } = await pool.query(
+        "SELECT * FROM tenant_reply_helpdesk_ticket($1, $2, $3, $4, $5)",
+        [id, a.tenantId, body.status ?? null, body.adminReply ?? null, a.userId],
+      );
+      updated = rows[0];
+    }
+    if (!updated) fail(404, "TICKET_NOT_FOUND", "Helpdesk ticket not found.");
+    await logPlatformSecurityEvent(pool, {
+      actorId: a.userId,
+      actorRole: a.role,
+      action: "HELPDESK_TICKET_UPDATED",
+      metadata: { ticketId: id, tenantId: a.tenantId ?? null, status: updated.status },
+    });
+    res.json({ ticket: camelRow(updated) });
+  }),
+);
+
 partCPhase4Router.patch(
   "/owner/tickets/:id",
   wrap(async (req, res) => {

@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { choose, LanguageSwitcher, useLanguage } from "./i18n.js";
 import { useSupportContact } from "./support-contact.js";
+import { lazyWithRetry } from "./AsyncPanel.js";
 import "./public-help.css";
+
+const AiAssistantWidget = lazyWithRetry(
+  () => import("./AiAssistantWidget.js"),
+  (m) => m.AiAssistantWidget,
+);
 
 /**
  * HOME-REDESIGN-02: the thin utility bar above the header — today's date
@@ -122,6 +128,13 @@ export function HelpWidget() {
   ];
   return (
     <div className="help-fab-wrap">
+      <React.Suspense fallback={null}>
+        <AiAssistantWidget
+          authenticated={false}
+          surface="public"
+          currentPath={typeof location !== "undefined" ? location.pathname : "/"}
+        />
+      </React.Suspense>
       {scrolled && (
         <button
           type="button"
