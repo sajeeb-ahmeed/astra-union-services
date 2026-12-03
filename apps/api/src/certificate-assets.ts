@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { transaction, audit, type DB } from "./db.js";
 import { fail } from "./models.js";
-import { decodeUpload } from "./attachments.js";
+import { decodeUpload, imageUploadMimeSchema } from "./attachments.js";
 import { generatePdf, type PdfInput } from "./pdf.js";
 import {
   certificateAssetsBundle,
@@ -224,7 +224,7 @@ certificateAssetsRouter.put(
     const kind = kindOf(String(req.params.kind).toLowerCase());
     const input = z
       .object({
-        mimeType: z.enum(["image/png", "image/jpeg"]),
+        mimeType: imageUploadMimeSchema,
         base64: z.string().max(2796204),
         // Reason is optional (owner order, 29 Nov 2026): any non-empty text
         // up to 500 chars is recorded; absent or blank stores NULL.

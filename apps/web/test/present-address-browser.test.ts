@@ -55,6 +55,8 @@ test(
       });
       await openProfile(page);
       await page.getByTestId("edit-present-btn").click();
+      const sameChk = page.locator("#present-same-as-permanent");
+      if (await sameChk.isChecked()) await sameChk.uncheck();
       await page.locator("#present-address-type").selectOption("UNION");
       await page.locator("#present-ownership").selectOption("tenant");
       await page.locator("#present-post-office").fill("বেলাব");

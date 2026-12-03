@@ -3,10 +3,41 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { deflateSync } from "node:zlib";
 import { chromium, type Browser, type Page } from "playwright";
 
-const proofDir = path.resolve("execution/qa-2026-12-01/part-b-proofs");
+const proofDir = path.resolve("execution/qa-2026-12-01/part-c-proofs");
 const distDir = path.resolve("apps/web/dist");
+
+function buildBrowserSamplePngBuffer(width = 400, height = 260): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const rowSize = 1 + width * 3;
+  const raw = Buffer.alloc(rowSize * height);
+  for (let y = 0; y < height; y++) {
+    raw[y * rowSize] = 0;
+    for (let x = 0; x < width; x++) {
+      const idx = y * rowSize + 1 + x * 3;
+      raw[idx] = (x * 19 + y * 29) & 0xff;
+      raw[idx + 1] = (x * 37 + y * 11) & 0xff;
+      raw[idx + 2] = (x * 7 + y * 53) & 0xff;
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    return Buffer.concat([len, Buffer.from(type, "ascii"), data, Buffer.alloc(4)]);
+  };
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 async function launch(): Promise<Browser> {
   const local = path.join(process.env.LOCALAPPDATA || "", "ms-playwright");
@@ -74,9 +105,12 @@ test(
           reply = JSON.stringify([
             { fieldId: "reason_bn", value: "পাসপোর্ট ও দাপ্তরিক কাজের জন্য" },
           ]);
-        } else if (last.includes("ওয়ারিশ") || last.includes("ওয়ারিশ")) {
+        } else if (last.includes("ওয়ারিশ") || last.includes("ওয়ারিশ") || last.toLowerCase().includes("warish")) {
           reply =
             "ওয়ারিশ সনদের জন্য আপনার ইউনিয়ন অফিসের নির্ধারিত ফি ও মৃত ব্যক্তির মৃত্যু সনদসহ ওয়ারিশদের তথ্য প্রয়োজন হয়। আবেদন শুরু করলে আমি প্রতিটি ঘর ধাপে ধাপে বুঝিয়ে দেবো।";
+        } else if (last.includes("রিপোর্ট") || last.includes("পেন্ডিং") || last.includes("আয়")) {
+          reply =
+            "আজকের অফিস ও প্ল্যাটফর্ম রিপোর্টের সারসংক্ষেপ নিচের কার্ডে সংযুক্ত করা হয়েছে।";
         } else if (last.includes("সমাধান") || last.includes("টিকেট") || last.includes("অ্যাডমিন")) {
           reply =
             "আপনার বিষয়টি সরাসরি ইউনিয়ন অ্যাডমিনের দেখা প্রয়োজন। আমি নিচে একটি হেল্পডেস্ক টিকেট খোলার ব্যবস্থা করে দিচ্ছি — শুধু পাঠান চাপুন!\n[[ESCALATE_TICKET:certificate|নাগরিক সনদের তথ্য সহায়তা]]";
@@ -142,7 +176,7 @@ test(
       process.env.AI_BASE_URL = mockAiBase;
       process.env.AI_API_KEY = "e2e-local-ai-key";
 
-      // B1. Public home page (1440x900) Bangla chat
+      // B1. Public home page (1440x900): Dark mode, Banglish fee card, source badges & document clarity check
       const pubCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       await pubCtx.addInitScript(() => localStorage.setItem("astra.language", "bn"));
       const pubPage = await pubCtx.newPage();
@@ -151,14 +185,28 @@ test(
       await pubPage.goto(`${localOrigin}/`);
       await pubPage.getByTestId("ai-chat-launcher-btn").click();
       await pubPage.getByTestId("ai-chat-drawer").waitFor();
-      await pubPage.getByTestId("ai-chat-input").fill("ওয়ারিশ সনদের নিয়ম জানতে চাই");
+      await pubPage.getByTestId("ai-theme-toggle-btn").click();
+      assert.equal(await pubPage.getByTestId("ai-chat-drawer").getAttribute("data-theme"), "dark");
+
+      await pubPage.getByTestId("ai-chat-input").fill("warish sonoder fee koto taka Bangla ar English e?");
       await pubPage.getByTestId("ai-chat-send-btn").click();
-      await pubPage.getByText(/মৃত ব্যক্তির মৃত্যু সনদ/).waitFor();
+      await pubPage.getByTestId("ai-card-fee").waitFor();
+      await pubPage.getByTestId("ai-sources-list").waitFor();
       assert.equal(
         await pubPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
         true,
       );
-      await pubPage.screenshot({ path: path.join(proofDir, "ai-public-chat-1440.png") });
+      await pubPage.screenshot({ path: path.join(proofDir, "ai-partc-dark-fee-1440.png") });
+
+      // Upload a clean synthetic PNG in memory for Document Clarity Check (Feature #10, Security #15)
+      await pubPage.getByTestId("ai-theme-toggle-btn").click();
+      assert.equal(await pubPage.getByTestId("ai-chat-drawer").getAttribute("data-theme"), "light");
+      const samplePngPath = path.join(proofDir, "_tmp-sample-nid.png");
+      fs.writeFileSync(samplePngPath, buildBrowserSamplePngBuffer(480, 300));
+      await pubPage.getByTestId("ai-doc-check-input").setInputFiles(samplePngPath);
+      await pubPage.getByTestId("ai-card-clarity").waitFor();
+      await pubPage.screenshot({ path: path.join(proofDir, "ai-partc-clarity-1440.png") });
+      fs.rmSync(samplePngPath, { force: true });
       await pubCtx.close();
 
       // B2. Citizen mobile (390x640) escalation + Desktop form AI Auto-Fill confirmation
@@ -210,16 +258,23 @@ test(
       await formPage.locator('[data-testid="serviceflow-assist-bar"]').getByText(/বসানো হয়েছে/).waitFor();
       await formCtx.close();
 
-      // B4. Proshashonik Admin (1440x900): AI button visible + replies to escalated ticket #HLP-...
+      // B4. Proshashonik Admin (1440x900): Admin AI report card + sees chat transcript + replies to escalated ticket #HLP-...
       const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       await adminCtx.addInitScript(() => localStorage.setItem("astra.language", "bn"));
       const adminPage = await adminCtx.newPage();
       adminPage.on("pageerror", (e) => errors.push(`admin: ${e.message}`));
 
       await signIn(adminPage, localOrigin, "administrative", "admin@alpha.local.test");
-      await adminPage.getByTestId("ai-chat-launcher-btn").waitFor();
+      await adminPage.getByTestId("ai-chat-launcher-btn").click();
+      await adminPage.getByTestId("ai-chat-input").fill("আজকের পেন্ডিং ও দৈনিক অফিস রিপোর্ট দিন");
+      await adminPage.getByTestId("ai-chat-send-btn").click();
+      await adminPage.getByTestId("ai-card-report").last().waitFor();
+      await adminPage.screenshot({ path: path.join(proofDir, "ai-partc-admin-report-1440.png") });
+      await adminPage.locator('.ai-chat-header button[aria-label="বন্ধ করুন"]').click();
+
       await adminPage.getByRole("button", { name: "অফিস ব্যবস্থাপনা", exact: true }).click();
       await adminPage.getByTestId(`admin-ticket-${ticketNo}`).waitFor();
+      await adminPage.getByTestId(`admin-ticket-transcript-${ticketNo}`).waitFor();
       await adminPage
         .getByTestId(`admin-ticket-reply-${ticketNo}`)
         .fill("আপনার বিষয়টি যাচাই করা হয়েছে, অনুগ্রহ করে সংশোধিত আবেদন জমা দিন।");
@@ -227,6 +282,21 @@ test(
       await adminPage.locator('[data-testid="admin-helpdesk-panel"]').getByText("RESOLVED").first().waitFor();
       await adminPage.screenshot({ path: path.join(proofDir, "ai-admin-reply-1440.png") });
       await adminCtx.close();
+
+      // B5. Platform Owner (1440x900): Owner AI report card + Owner AI Audit Panel
+      const ownerCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await ownerCtx.addInitScript(() => localStorage.setItem("astra.language", "bn"));
+      const ownerPage = await ownerCtx.newPage();
+      ownerPage.on("pageerror", (e) => errors.push(`owner: ${e.message}`));
+
+      await signIn(ownerPage, localOrigin, "administrative", "owner@astra.demo.test");
+      await ownerPage.getByTestId("owner-ai-audit-panel").waitFor();
+      await ownerPage.getByTestId("ai-chat-launcher-btn").click();
+      await ownerPage.getByTestId("ai-chat-input").fill("ওনার রিপোর্ট — মোট আবেদন ও আয় কত?");
+      await ownerPage.getByTestId("ai-chat-send-btn").click();
+      await ownerPage.getByTestId("ai-card-report").last().waitFor();
+      await ownerPage.screenshot({ path: path.join(proofDir, "ai-partc-owner-report-1440.png") });
+      await ownerCtx.close();
 
       assert.deepEqual(errors, []);
     } finally {

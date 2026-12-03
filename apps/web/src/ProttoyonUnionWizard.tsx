@@ -3,6 +3,7 @@ import { serviceCatalog } from "@astra/shared-schemas";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { applyPageHead } from "./seo/head.js";
+import { IMAGE_ACCEPT, readImageUpload } from "./photo-upload.js";
 import "./prottoyon-admin.css";
 
 type Place = { code: string; nameBn: string; nameEn: string; parentCode?: string };
@@ -70,20 +71,13 @@ function makeReferenceId(): string {
 
 async function readUploadImage(file: File | undefined): Promise<ImagePayload | null> {
   if (!file) return null;
-  if (!["image/png", "image/jpeg"].includes(file.type)) {
-    throw new Error("শুধুমাত্র PNG বা JPG ছবি আপলোড করা যাবে। / Only PNG or JPG images are supported.");
-  }
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(new Error("ফাইল পড়া যায়নি। / Failed to read file."));
-    reader.readAsDataURL(file);
+  const loaded = await readImageUpload(file, {
+    typeError: "শুধু JPG, JPEG বা PNG ছবি আপলোড করা যাবে। / Only JPG, JPEG or PNG images are supported.",
+    sizeError: "ছবির আকার ৮ বাইট থেকে ২ MB-এর মধ্যে হতে হবে। / Image must be between 8 bytes and 2 MB.",
+    readError: "ফাইল পড়া যায়নি। / Failed to read file.",
   });
-  const base64 = dataUrl.split(",")[1] ?? "";
   return {
-    mimeType: file.type as "image/png" | "image/jpeg",
-    base64,
-    preview: dataUrl,
+    ...loaded,
     name: file.name,
   };
 }
@@ -460,14 +454,14 @@ export function ProttoyonUnionWizard() {
               <div className="pa-field">
                 <label htmlFor="u-logo">{pick("ইউনিয়নের লোগো", "Union logo")} <span className="pa-opt">{pick("(ঐচ্ছিক)", "(optional)")}</span></label>
                 <div className="pa-upload-row">
-                  <input id="u-logo" type="file" accept="image/png,image/jpeg" onChange={(e) => void handleFileSelect(e, setLogo)} />
+                  <input id="u-logo" type="file" accept={IMAGE_ACCEPT} onChange={(e) => void handleFileSelect(e, setLogo)} />
                   {logo && <img className="pa-thumb" src={logo.preview} alt="Logo preview" />}
                 </div>
               </div>
               <div className="pa-field">
                 <label htmlFor="u-watermark">{pick("লোগোর জলছাপ (সনদে ব্যবহারের জন্য)", "Logo watermark (for certificates)")} <span className="pa-opt">{pick("(ঐচ্ছিক)", "(optional)")}</span></label>
                 <div className="pa-upload-row">
-                  <input id="u-watermark" type="file" accept="image/png,image/jpeg" onChange={(e) => void handleFileSelect(e, setWatermark)} />
+                  <input id="u-watermark" type="file" accept={IMAGE_ACCEPT} onChange={(e) => void handleFileSelect(e, setWatermark)} />
                   {watermark && <img className="pa-thumb" src={watermark.preview} alt="Watermark preview" />}
                 </div>
               </div>
@@ -518,14 +512,14 @@ export function ProttoyonUnionWizard() {
               <div className="pa-field">
                 <label htmlFor="uc-nid-photo">{pick("জাতীয় পরিচয়পত্রের ছবি", "NID image")} <span className="pa-opt">{pick("(ঐচ্ছিক)", "(optional)")}</span></label>
                 <div className="pa-upload-row">
-                  <input id="uc-nid-photo" type="file" accept="image/png,image/jpeg" onChange={(e) => void handleFileSelect(e, setNidPhoto)} />
+                  <input id="uc-nid-photo" type="file" accept={IMAGE_ACCEPT} onChange={(e) => void handleFileSelect(e, setNidPhoto)} />
                   {nidPhoto && <img className="pa-thumb" src={nidPhoto.preview} alt="NID preview" />}
                 </div>
               </div>
               <div className="pa-field">
                 <label htmlFor="uc-photo">{pick("ছবি", "Photo")} <span className="pa-opt">{pick("(ঐচ্ছিক)", "(optional)")}</span></label>
                 <div className="pa-upload-row">
-                  <input id="uc-photo" type="file" accept="image/png,image/jpeg" onChange={(e) => void handleFileSelect(e, setPhoto)} />
+                  <input id="uc-photo" type="file" accept={IMAGE_ACCEPT} onChange={(e) => void handleFileSelect(e, setPhoto)} />
                   {photo && <img className="pa-thumb" src={photo.preview} alt="Photo preview" />}
                 </div>
               </div>

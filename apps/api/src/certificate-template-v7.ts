@@ -3166,11 +3166,12 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
   // office's own UP SEAL (bundle.watermark — profile SEAL first per
   // tenant, then the deployment drop-in). The pre-faded drop-in
   // (seal-watermark.png) prints at full opacity; a full-strength seal
-  // (watermarkDerived) is faded to .08 (.05 on the
-  // trade licence, per CERT-REFINE-01 §42). With no seal asset there is
-  // NO watermark — never the Government emblem, never the platform logo.
+  // (watermarkDerived) is faded to 0.18 (0.15 on trade licences) so the
+  // watermark stays behind the text while remaining clearly visible on print.
+  // With no seal asset there is NO watermark — never the Government emblem,
+  // never the platform logo.
   const sealImg = official && bundle.watermark
-    ? `<img class="seal-wm" alt="" src="${bundle.watermark}"${bundle.watermarkDerived ? ` style="opacity:${isTrade ? ".05" : ".08"}"` : ""}>`
+    ? `<img class="seal-wm" alt="" src="${bundle.watermark}"${bundle.watermarkDerived ? ` style="opacity:${isTrade ? "0.15" : "0.18"}"` : ""}>`
     : "";
   const pageSize = format.size.includes("mm")
     ? format.size

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { fail } from "./models.js";
+import { fail, fieldFail } from "./models.js";
 import { normalizeIdentifier } from "./identifiers.js";
 
 /**
@@ -110,10 +110,13 @@ export function citizenDetailColumns(details: CitizenDetails, tenantId: string):
     }
     const value = normalizeIdentifier(kind, raw!);
     if (!value)
-      fail(
+      fieldFail(
         422,
         "IDENTIFIER_INVALID",
-        kind === "nid" ? "Enter a 10, 13 or 17 digit NID number." : "Enter a 17-digit birth registration number.",
+        kind === "nid"
+          ? "১০, ১৩ বা ১৭ সংখ্যার সঠিক NID নম্বর দিন। / Enter a 10, 13 or 17 digit NID number."
+          : "১৭ সংখ্যার সঠিক জন্ম নিবন্ধন নম্বর দিন। / Enter a 17-digit birth registration number.",
+        field,
       );
     Object.assign(columns, {
       [`${prefix}_cipher`]: encryptNumber(value, tenantId, kind),
@@ -138,13 +141,16 @@ export function citizenDetailColumns(details: CitizenDetails, tenantId: string):
 }
 /** Readable mapping for the database's duplicate-number index violations. */
 export function duplicateNumberError(error: any): never {
-  if (error?.code === "23505" && /citizens_(nid|birth_reg)_per_office/.test(error?.constraint ?? ""))
-    fail(
+  if (error?.code === "23505" && /citizens_(nid|birth_reg)_per_office/.test(error?.constraint ?? "")) {
+    const isNid = error.constraint.includes("nid");
+    fieldFail(
       409,
       "CITIZEN_NUMBER_TAKEN",
-      error.constraint.includes("nid")
-        ? "Another citizen in this office already has this NID number."
-        : "Another citizen in this office already has this birth registration number.",
+      isNid
+        ? "এই অফিসে অন্য একজন নাগরিকের এই NID নম্বর আগে থেকেই আছে। / Another citizen in this office already has this NID number."
+        : "এই অফিসে অন্য একজন নাগরিকের এই জন্ম নিবন্ধন নম্বর আগে থেকেই আছে। / Another citizen in this office already has this birth registration number.",
+      isNid ? "nid" : "birthReg",
     );
+  }
   throw error;
 }

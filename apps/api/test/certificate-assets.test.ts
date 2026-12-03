@@ -381,7 +381,7 @@ test("certassets: template renders the signature but no logo, and the profile se
     // HTML engine). Never the Government emblem.
     assert.ok(html.includes('class="seal-wm"'), "seal watermark element present");
     assert.ok(html.includes(dataUrlOf(belaboSealPng)), "the profile seal is the watermark source");
-    assert.ok(html.includes('style="opacity:.08"'), "full-strength profile seal is faded by the engine");
+    assert.ok(html.includes('style="opacity:0.18"'), "full-strength profile seal is faded by the engine to 0.18");
     assert.ok(!html.includes("emblem-wm"), "no emblem watermark — CERTNO-01 superseded");
   } finally {
     delete process.env.ISSUANCE_MODE;
@@ -550,18 +550,10 @@ test("certassets: end-to-end — alpha issues with signature and its profile-sea
       }
     }
     const betaApp = await issueCertificate("betaStaff", "betaCitizen", 45);
-    // CERT-REFINE-01 (A7): beta has NO signature asset, so official-mode
-    // issuance is now blocked at approval with SIGNATURE_MISSING instead of
-    // silently issuing an unsigned-looking certificate. (The plain-fallback
-    // render without artwork remains covered at render level.)
-    const betaApprove = await req(
-      "POST",
-      `/applications/${betaApp}/transition`,
-      { action: "approve" },
-      "betaApprover",
-    );
-    assert.equal(betaApprove.status, 422, JSON.stringify(betaApprove.body));
-    assert.equal(betaApprove.body.error.code, "SIGNATURE_MISSING");
+    // Issue #4: beta has NO signature asset, and issuance succeeds cleanly
+    // printing the dotted signature line + chairman name/title.
+    const betaIssued = await approveAndFetch(betaApp, "betaApprover");
+    assert.ok(betaIssued.pdf.length > 10000, "certificate without signature asset issues & downloads PDF");
     if (saved.length) console.log(`certassets proof pack: ${saved.join(" · ")}`);
   } finally {
     delete process.env.ISSUANCE_MODE;

@@ -4,6 +4,7 @@ import { api } from "./api.js";
 import { citizenProfileCompleteness } from "@astra/shared-schemas/web";
 import { ProfileCompleteness } from "./ProfileCompleteness.js";
 import { IdentityDocument } from "./IdentityDocument.js";
+import { IMAGE_ACCEPT, readImageUpload } from "./photo-upload.js";
 
 /**
  * Phase 3a: personal and identity details of a citizen record. NID and birth-registration numbers are sent
@@ -213,17 +214,14 @@ export function CitizenPhoto({
     setBusy(true);
     setError("");
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Could not read the file."));
-        reader.readAsDataURL(file);
+      const { mimeType, base64 } = await readImageUpload(file, {
+        typeError: "শুধু JPG, JPEG বা PNG ছবি দিন। / Use a JPG, JPEG or PNG photo.",
+        sizeError: "ছবির আকার ৮ বাইট থেকে ২ MB-এর মধ্যে হতে হবে। / Photo must be between 8 bytes and 2 MB.",
+        readError: "ছবিটি পড়া যায়নি। / Could not read the file.",
       });
-      const match = /^data:([^;,]+);base64,(.+)$/.exec(dataUrl);
-      if (!match) throw new Error("Could not read the file.");
       const updated = await api(`/citizens/${citizen.id}/photo`, "PUT", {
-        mimeType: match[1],
-        base64: match[2],
+        mimeType,
+        base64,
       });
       setStamp((s) => s + 1);
       onChanged(updated);
@@ -264,7 +262,7 @@ export function CitizenPhoto({
             {t(citizen.hasPhoto ? "ছবি বদলান / Replace photo" : "ছবি আপলোড / Upload photo")}
             <input
               type="file"
-              accept="image/png,image/jpeg"
+              accept={IMAGE_ACCEPT}
               hidden
               disabled={busy}
               onChange={(e) => {

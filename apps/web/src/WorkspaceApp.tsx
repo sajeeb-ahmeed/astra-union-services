@@ -12,6 +12,7 @@ import {
   operationalServiceNumbers,
   getServiceSchema,
   effectiveDeliveryLanguage,
+  validateForm,
   type FormSchema,
 } from "@astra/shared-schemas/web";
 import { api, clearSessionToken, items } from "./api.js";
@@ -4218,11 +4219,13 @@ export function WorkspaceApp({
                         disabled={busy}
                         onClick={() =>
                           run(async () => {
+                            const valid = validateForm(detailSchema, detailPayload).valid;
                             await api(
                               `/applications/${application.id}`,
                               "PATCH",
                               {
                                 payload: detailPayload,
+                                ...(application.state === "DRAFT" && !valid ? { partial: true } : {}),
                               },
                             );
                             await openApplication(application.id);

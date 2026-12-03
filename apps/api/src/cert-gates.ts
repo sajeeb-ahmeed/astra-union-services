@@ -1,5 +1,4 @@
 import { ApiError } from "./models.js";
-import { certificateAssetsBundle } from "./template-assets.js";
 
 /**
  * CERT-REFINE-01 issuance gates. W-002 (Phase 4 Stage 1): these apply in
@@ -23,11 +22,11 @@ import { certificateAssetsBundle } from "./template-assets.js";
  * same messages. Dev previews are unaffected (the preview route never
  * calls the gates and stores nothing).
  *
- * 1. SIGNATURE_MISSING — the QA found every production certificate printing
- *    an empty signature line (G5). When no chairman signature asset is
- *    configured for the office (profile upload only — filesystem drop-ins
- *    provide seal/logo, never a signature), the approval is recorded but
- *    issuance blocks until one is uploaded.
+ * Certificate issuance gates (CERT-REFINE-01 / W-002):
+ *
+ * 1. Chairman signature image is optional: Template v7 renders the uploaded
+ *    signature image above the dotted line when present, and renders the dotted
+ *    line + chairman name/title alone when no signature asset is configured.
  * 2. AMOUNTS_REQUIRED — money documents never issue blank (A10): service 1
  *    needs its order snapshot; services 41/42 need fee components captured
  *    on the application or an order snapshot. A zero total is data; a
@@ -117,19 +116,7 @@ export function assertCertificateGates(prepared: any): void {
   const payload: Record<string, unknown> = prepared?.payload ?? {};
   const order = prepared?.pdfExtras?.order ?? null;
 
-  // 1 — signature asset gate.
-  const bundle = certificateAssetsBundle(
-    prepared?.tenant?.id,
-    prepared?.pdfExtras?.assets,
-    prepared?.pdfExtras?.issuer,
-  );
-  if (!bundle.signature) {
-    throw new ApiError(
-      422,
-      "SIGNATURE_MISSING",
-      "স্বাক্ষর আপলোড করা হয়নি — no chairman signature is configured for this office. Upload the signature under the office certificate assets, then complete the issuance.",
-    );
-  }
+  // 1 — chairman signature image is optional (template renders dotted line + name/title).
 
   // 2 — mandatory money data for the money documents.
   if (serviceNo === 1 && !order) {

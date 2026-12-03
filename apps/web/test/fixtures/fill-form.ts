@@ -92,7 +92,7 @@ async function uploadSyntheticPdf(scope: Locator, file: Locator): Promise<void> 
  * The internal API refuses browser traffic, so this uses plain
  * node fetch (no Cookie/Origin headers) against the suite API.
  */
-async function scanAttachmentClean(pdf: Buffer): Promise<void> {
+export async function scanAttachmentClean(pdf: Buffer): Promise<void> {
   const secret = process.env.ATTACHMENT_SCANNER_SECRET;
   if (!secret) return;
   const digest = createHash("sha256").update(pdf).digest("hex");

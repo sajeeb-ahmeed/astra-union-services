@@ -50,6 +50,7 @@ import {
   attachmentsRouter,
   attachmentScannerRouter,
   decodeUpload,
+  imageUploadMimeSchema,
   validateAttachmentReferences,
 } from "./attachments.js";
 import { mfaRouter, publicMfaRouter, passwordLogin, sendLogin } from "./mfa.js";
@@ -1593,7 +1594,7 @@ app.put(
     const id = uuid.parse(req.params.id);
     const input = z
       .object({
-        mimeType: z.enum(["image/png", "image/jpeg"]),
+        mimeType: imageUploadMimeSchema,
         base64: z.string().min(1).max(3_000_000),
       })
       .strict()

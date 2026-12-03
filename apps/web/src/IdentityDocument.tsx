@@ -2,8 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { t, useLanguage } from "./i18n.js";
 import { AttachmentStatus, type AttachmentHandle } from "./AttachmentStatus.js";
-
-const accepted = ["image/jpeg", "image/png", "application/pdf"];
+import { DOCUMENT_ACCEPT, readFileAsBase64, resolveUploadMimeType } from "./photo-upload.js";
 const kindLabel: Record<string, string> = {
   nid: "জাতীয় পরিচয়পত্র / NID",
   birth_reg: "জন্ম নিবন্ধন / Birth registration",
@@ -84,7 +83,7 @@ export function IdentityDocument({
             <input
               id={`identity-file-${citizen.id.slice(0, 8)}`}
               type="file"
-              accept={accepted.join(",")}
+              accept={DOCUMENT_ACCEPT}
               disabled={busy}
               aria-describedby={`identity-file-hint-${citizen.id.slice(0, 8)}`}
               onChange={(e) => {
@@ -92,16 +91,14 @@ export function IdentityDocument({
                 e.target.value = "";
                 if (!file) return;
                 void run(async () => {
-                  if (!accepted.includes(file.type)) throw Error("Select a PDF, PNG or JPEG document.");
-                  if (file.size > 2 * 1024 * 1024) throw Error("Uploads must be between 8 bytes and 2 MiB.");
-                  const bytes = new Uint8Array(await file.arrayBuffer());
-                  let binary = "";
-                  for (let offset = 0; offset < bytes.length; offset += 16_384)
-                    binary += String.fromCharCode(...bytes.subarray(offset, offset + 16_384));
+                  const mimeType = resolveUploadMimeType(file, true);
+                  if (!mimeType) throw Error("শুধু PDF, JPG, JPEG বা PNG নথি দিন। / Select a PDF, JPG, JPEG or PNG document.");
+                  if (file.size < 8 || file.size > 2 * 1024 * 1024) throw Error("Uploads must be between 8 bytes and 2 MiB.");
+                  const base64 = await readFileAsBase64(file);
                   const uploaded = await api("/attachments", "POST", {
                     citizenId: citizen.id,
-                    mimeType: file.type,
-                    base64: btoa(binary),
+                    mimeType,
+                    base64,
                   });
                   onChanged(
                     await api(`/citizens/${citizen.id}/identity-document`, "PUT", {

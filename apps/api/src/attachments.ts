@@ -234,8 +234,19 @@ export async function validateAttachmentReferences(
     );
 }
 
+const normalizeUploadMime = (mime: string) =>
+  (mime === "image/jpg" ? "image/jpeg" : mime) as "application/pdf" | "image/png" | "image/jpeg";
+
+export const imageUploadMimeSchema = z
+  .enum(["image/png", "image/jpeg", "image/jpg"])
+  .transform((m) => normalizeUploadMime(m) as "image/png" | "image/jpeg");
+
+export const attachmentUploadMimeSchema = z
+  .enum(["application/pdf", "image/png", "image/jpeg", "image/jpg"])
+  .transform((m) => normalizeUploadMime(m));
+
 /** Decode and check an upload: base64, size limits and a file signature matching its declared type. */
-export function decodeUpload(input: { mimeType: "application/pdf" | "image/png" | "image/jpeg"; base64: string }) {
+export function decodeUpload(input: { mimeType: "application/pdf" | "image/png" | "image/jpeg" | "image/jpg"; base64: string }) {
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(input.base64))
     fail(422, "UPLOAD_INVALID", "Malformed base64 upload.");
   const bytes = Buffer.from(input.base64, "base64");
@@ -243,11 +254,12 @@ export function decodeUpload(input: { mimeType: "application/pdf" | "image/png" 
     fail(422, "UPLOAD_SIZE", "Uploads must be between 8 bytes and 2 MiB.");
   if (bytes.toString("base64") !== input.base64)
     fail(422, "UPLOAD_INVALID", "Malformed base64 upload.");
+  const mime = normalizeUploadMime(input.mimeType);
   const valid =
-    input.mimeType === "application/pdf"
+    mime === "application/pdf"
       ? bytes.subarray(0, 5).toString() === "%PDF-" &&
         bytes.subarray(-1024).includes(Buffer.from("%%EOF"))
-      : input.mimeType === "image/png"
+      : mime === "image/png"
         ? bytes.length >= 45 &&
           bytes
             .subarray(0, 8)
@@ -257,8 +269,7 @@ export function decodeUpload(input: { mimeType: "application/pdf" | "image/png" 
         : bytes[0] === 255 &&
           bytes[1] === 216 &&
           bytes[2] === 255 &&
-          bytes.at(-2) === 255 &&
-          bytes.at(-1) === 217;
+          bytes.subarray(Math.max(3, bytes.length - 64)).includes(Buffer.from([0xff, 0xd9]));
   if (!valid)
     fail(
       422,
@@ -276,7 +287,7 @@ attachmentsRouter.post(
     const input = z
       .object({
         citizenId: uuid,
-        mimeType: z.enum(["application/pdf", "image/png", "image/jpeg"]),
+        mimeType: attachmentUploadMimeSchema,
         base64: z.string().max(2796204),
       })
       .strict()

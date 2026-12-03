@@ -122,7 +122,9 @@ test("operational labels switch languages and private upload accept rules render
     }
   }
   assert.ok(html.includes('type="file"'));
-  assert.ok(html.includes('accept="application/pdf,image/png,image/jpeg"'));
+  assert.ok(
+    html.includes('accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg,image/jpg"'),
+  );
   assert.ok(controls(html).every((control) => control.id));
 });
 

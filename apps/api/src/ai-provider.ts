@@ -154,6 +154,8 @@ export async function generateAiCompletion({
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: "application/json",
+          "User-Agent": "DigitalUnion-AI-Support/1.0",
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({

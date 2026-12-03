@@ -31,6 +31,8 @@ export function OwnerStatistics({ tenants }: { tenants: any[] }) {
   const [to, setTo] = useState("");
   const [tenantId, setTenantId] = useState("");
   const [data, setData] = useState<any>(null);
+  const [aiLogs, setAiLogs] = useState<any[]>([]);
+  const [aiSummary, setAiSummary] = useState<any>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const load = async () => {
@@ -42,7 +44,15 @@ export function OwnerStatistics({ tenants }: { tenants: any[] }) {
         ...(to ? { to } : {}),
         ...(tenantId ? { tenantId } : {}),
       });
-      setData(await api(`/owner/statistics?${params}`));
+      const [statsRes, logsRes] = await Promise.all([
+        api(`/owner/statistics?${params}`),
+        api<any>("/owner/ai-logs").catch(() => null),
+      ]);
+      setData(statsRes);
+      if (logsRes) {
+        setAiLogs(Array.isArray(logsRes.logs) ? logsRes.logs : []);
+        setAiSummary(logsRes.summary ?? null);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -184,6 +194,42 @@ export function OwnerStatistics({ tenants }: { tenants: any[] }) {
           </p>
         </>
       ) : null}
+
+      {aiSummary && (
+        <div data-testid="owner-ai-audit-panel" style={{ marginTop: "1rem", paddingTop: "0.75rem", borderTop: "1px solid #d7e2ea" }}>
+          <h4>{choose({ bn: "AI সহায়তা ব্যবহার ও নিরাপত্তা লগ", en: "AI Assistant Usage & Security Audit Log" })}</h4>
+          <p className="hint">
+            {choose({
+              bn: `মোট প্রশ্ন: ${localDigits(String(aiSummary.total ?? 0), language)} · নিরাপত্তা ব্লক/সতর্কতা: ${localDigits(String(aiSummary.flagged_count ?? 0), language)} · গেস্ট প্রশ্ন: ${localDigits(String(aiSummary.guest_count ?? 0), language)}`,
+              en: `Total queries: ${aiSummary.total ?? 0} · Security alerts: ${aiSummary.flagged_count ?? 0} · Guest queries: ${aiSummary.guest_count ?? 0}`,
+            })}
+          </p>
+          {aiLogs.length > 0 && (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{choose({ bn: "ভূমিকা", en: "Role" })}</th>
+                    <th>{choose({ bn: "ধরন", en: "Category" })}</th>
+                    <th>{choose({ bn: "সংক্ষিপ্ত বিষয় (PII মুক্ত)", en: "Redacted Topic" })}</th>
+                    <th>{choose({ bn: "নিরাপত্তা ফ্ল্যাগ", en: "Security Flag" })}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {aiLogs.slice(0, 15).map((l: any) => (
+                    <tr key={l.id}>
+                      <td>{l.userRole}</td>
+                      <td>{l.intentCategory}</td>
+                      <td>{l.redactedTopic}</td>
+                      <td>{l.securityFlag || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

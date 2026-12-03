@@ -355,13 +355,6 @@ export function ServiceFlow({
   const [requestKey, setRequestKey] = useState(() => randomUUID());
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ id: string; reference?: string; state: string; note?: string; partial?: boolean } | null>(null);
-  // W-013: whether this office has an order policy for the service. A
-  // partial (half-filled) draft can only be saved before the delivery step
-  // when no policy exists — with a policy, the draft needs the order
-  // snapshot, which is only chosen at the delivery step. Resolved from the
-  // same prefetched options the delivery step uses.
-  const [orderPolicyConfigured, setOrderPolicyConfigured] = useState<boolean | null>(null);
-  const [orderProbeFailed, setOrderProbeFailed] = useState(false);
   const [paymentGateway, setPaymentGateway] = useState<"sonali" | "sslcommerz" | "manual" | "wallet" | "">("manual");
   // W-006: the fee outcome of this submit, fetched when the review step is
   // reached so the citizen / responsible office sees it BEFORE committing.
@@ -424,25 +417,7 @@ export function ServiceFlow({
   // and the application creation re-read the policy server-side.
   useEffect(() => {
     if (step === 1 && citizen) {
-      prefetchOrderOptions(serviceNo);
-      // W-013: learn whether a policy exists so the form step knows if an
-      // incomplete draft can be saved here (no policy) or only after the
-      // delivery step (policy configured).
-      let active = true;
-      prefetchOrderOptions(serviceNo)
-        .then((options) => {
-          if (active) setOrderPolicyConfigured(Boolean(options?.configured));
-        })
-        // R19 dead-end fix: a failed probe used to leave the state null
-        // forever — the draft-save button and its hint both vanished.
-        // Flag the failure so the button still renders; the server
-        // decides and its refusal surfaces as an error.
-        .catch(() => {
-          if (active) setOrderProbeFailed(true);
-        });
-      return () => {
-        active = false;
-      };
+      prefetchOrderOptions(serviceNo).catch(() => {});
     }
   }, [step, citizen, serviceNo]);
   // QAFIX-01 (§1 bug 5): the record handed in at mount is the workspace's
@@ -729,13 +704,30 @@ export function ServiceFlow({
     setBusy(true);
     setError("");
     try {
+      let draftOrder = order?.order;
+      if (!draftOrder) {
+        const options = await prefetchOrderOptions(serviceNo).catch(() => null);
+        if (options?.configured && options.policy) {
+          const policy = options.policy;
+          const lang = effectiveDeliveryLanguage(payload);
+          draftOrder = {
+            policyVersion: policy.version,
+            preferences: {
+              addressBasis: "registered_profile",
+              certificateLanguage: lang === "en" || lang === "bilingual" ? lang : "bn",
+              deliveryMode: policy.deliveryModes?.[0] ?? "office_collection",
+              urgency: policy.urgencies?.[0] ?? "normal",
+            },
+          };
+        }
+      }
       const created = await api("/applications", "POST", {
         citizenId: citizen.id,
         serviceNo,
         payload,
         requestKey,
         partial: true,
-        ...(order?.order ? { order: order.order } : {}),
+        ...(draftOrder ? { order: draftOrder } : {}),
       });
       const createdApplication = created.application || created;
       onChanged();
@@ -973,20 +965,17 @@ export function ServiceFlow({
                   {choose({ bn: "← নাগরিক", en: "← Citizen" })}
                 </button>
               )}
-              {/* W-013: save the half-filled form. Only when this office has no
-                  order policy for the service — with a policy the draft needs
-                  the delivery options, which are chosen at the next step, and
-                  a draft can be saved at the review step instead. */}
-              {(orderPolicyConfigured === false || orderProbeFailed) && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => void savePartialDraft()}
-                >
-                  {choose({ bn: "অসম্পূর্ণ খসড়া সংরক্ষণ", en: "Save incomplete draft" })}
-                </button>
-              )}
+              {/* Issue #3 fix: allow saving a partial draft directly on Step 1 for ALL
+                  services (including policy-configured money services like svc42), so
+                  citizens are not forced through full-form validation just to save a draft. */}
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => void savePartialDraft()}
+              >
+                {choose({ bn: "অসম্পূর্ণ খসড়া সংরক্ষণ", en: "Save incomplete draft" })}
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1005,14 +994,6 @@ export function ServiceFlow({
                 {choose({ bn: "পরবর্তী: ফি ও সরবরাহ", en: "Next: fees and delivery" })}
               </button>
             </div>
-            {orderPolicyConfigured === true && (
-              <p className="hint">
-                {choose({
-                  bn: "এই সেবায় ডেলিভারি অপশন বেছে নেওয়ার পর পরের ধাপেই খসড়া সংরক্ষণ করা যাবে।",
-                  en: "For this service, a draft can be saved once the delivery options are chosen, at the next step.",
-                })}
-              </p>
-            )}
           </>
         )}
 

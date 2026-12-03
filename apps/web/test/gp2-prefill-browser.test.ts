@@ -50,6 +50,8 @@ test(
       await goToWorkspacePage(page, "My profile");
       await page.getByTestId("profile-tab-present").click();
       await page.getByTestId("edit-present-btn").click();
+      const sameChk = page.locator("#present-same-as-permanent");
+      if (await sameChk.isChecked()) await sameChk.uncheck();
       await page.locator("#present-post-office").waitFor();
 
       const area = page.locator(".present-address .geography-fields select");
@@ -88,6 +90,8 @@ test(
       await goToWorkspacePage(page, "My profile");
       await page.getByTestId("profile-tab-present").click();
       await page.getByTestId("edit-present-btn").click();
+      const sameChk2 = page.locator("#present-same-as-permanent");
+      if (await sameChk2.isChecked()) await sameChk2.uncheck();
       await page.locator("#present-road-bn").fill("স্থানীয় গ্রাম, স্থানীয় ইউনিয়ন");
       await page.locator("#present-road-en").fill("Local village, local union");
       await page.locator("#present-post-office").fill("সাভার");

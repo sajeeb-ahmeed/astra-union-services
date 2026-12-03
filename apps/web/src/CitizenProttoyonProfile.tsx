@@ -112,6 +112,7 @@ export function CitizenProttoyonProfile({
       spouseNameBn: details?.spouseNameBn ?? "",
       spouseNameEn: details?.spouseNameEn ?? "",
       contactEmail: profile?.contactEmail || session?.user?.email || "",
+      nid: "",
       birthReg: "",
       dateOfBirth: profile?.dateOfBirth || ownCitizen?.dateOfBirth || "",
       birthPlaceBn: profile?.birthPlaceBn || ownCitizen?.birthPlaceBn || "",
@@ -137,6 +138,7 @@ export function CitizenProttoyonProfile({
 
   // Tab 2 (Present address) draft
   const [presentDraft, setPresentDraft] = useState<{
+    sameAsPermanent: boolean;
     addressType: "UNION" | "MUNICIPALITY" | "CITY_CORPORATION";
     geography: GeographyValue;
     postOffice: string;
@@ -147,6 +149,7 @@ export function CitizenProttoyonProfile({
     villageEn: string;
     ownershipType: "owner" | "tenant" | "";
   }>({
+    sameAsPermanent: false,
     addressType: "UNION",
     geography: emptyGeography(),
     postOffice: "",
@@ -158,31 +161,36 @@ export function CitizenProttoyonProfile({
     ownershipType: "owner",
   });
 
+  const permanentAddressBnVal = (profile?.permanentAddressBn || ownCitizen?.addressBn || "").trim();
+  const permanentAddressEnVal = (profile?.permanentAddressEn || ownCitizen?.addressEn || "").trim();
+  const permanentGeoVal = profile?.geography || ownCitizen?.geography;
+  const hasPermanentAddress = Boolean(
+    permanentAddressBnVal || permanentAddressEnVal || permanentGeoVal?.divisionCode,
+  );
+  const presentMirrorsPermanent =
+    hasPermanentAddress && profile?.presentAddress?.sameAsPermanent !== false;
+
   const openPresentModal = () => {
     setFormErrors({});
     setError("");
-    const currentPresentGeo =
-      profile?.presentAddress?.sameAsPermanent === false
-        ? readGeography(profile.presentAddress.geography)
-        : readGeography(profile?.geography);
+    const same = hasPermanentAddress && profile?.presentAddress?.sameAsPermanent !== false;
+    const currentPresentGeo = same
+      ? readGeography(permanentGeoVal)
+      : readGeography(profile?.presentAddress?.geography);
     setPresentDraft({
-      addressType:
-        (profile?.presentAddressType as "UNION" | "MUNICIPALITY" | "CITY_CORPORATION") || "UNION",
+      sameAsPermanent: same,
+      addressType: same
+        ? "UNION"
+        : ((profile?.presentAddressType as "UNION" | "MUNICIPALITY" | "CITY_CORPORATION") || "UNION"),
       geography: currentPresentGeo,
-      postOffice: profile?.presentPostOffice || profile?.postOffice || "",
-      postCode: profile?.presentPostCode || profile?.postCode || "",
-      addressBn:
-        (profile?.presentAddress?.sameAsPermanent === false
-          ? profile.presentAddress.addressBn
-          : "") ||
-        profile?.permanentAddressBn ||
-        "",
-      addressEn:
-        (profile?.presentAddress?.sameAsPermanent === false
-          ? profile.presentAddress.addressEn
-          : "") ||
-        profile?.permanentAddressEn ||
-        "",
+      postOffice: same ? (profile?.postOffice || "") : (profile?.presentPostOffice || profile?.postOffice || ""),
+      postCode: same ? (profile?.postCode || "") : (profile?.presentPostCode || profile?.postCode || ""),
+      addressBn: same
+        ? permanentAddressBnVal
+        : (profile?.presentAddress?.addressBn || permanentAddressBnVal || ""),
+      addressEn: same
+        ? permanentAddressEnVal
+        : (profile?.presentAddress?.addressEn || permanentAddressEnVal || ""),
       villageBn: profile?.villageBn || "",
       villageEn: profile?.villageEn || "",
       ownershipType: (profile?.presentOwnershipType as "owner" | "tenant") || "owner",
@@ -295,6 +303,7 @@ export function CitizenProttoyonProfile({
         gender: genDraft.gender || null,
         bloodGroup: genDraft.bloodGroup || null,
       };
+      if (genDraft.nid.trim()) detailsBody.nid = genDraft.nid.trim();
       if (genDraft.birthReg.trim()) detailsBody.birthReg = genDraft.birthReg.trim();
       const updated = await api(`/citizens/${citizenId}/details`, "PATCH", detailsBody);
       onCitizenSaved(updated);
@@ -323,23 +332,32 @@ export function CitizenProttoyonProfile({
       const geo = geographyPayload(presentDraft.geography);
       const addrBn = presentDraft.addressBn.trim();
       const addrEn = presentDraft.addressEn.trim() || addrBn;
-      const saved = await api("/profile", "PATCH", {
-        displayName: profile.displayName || profile.citizenNameEn || "Citizen",
-        presentAddressType: presentDraft.addressType,
-        presentPostOffice: presentDraft.postOffice.trim() || null,
-        presentPostCode: presentDraft.postCode.trim() || null,
-        presentOwnershipType: presentDraft.ownershipType || null,
-        villageBn: addrBn || presentDraft.villageBn.trim() || null,
-        villageEn: addrEn || presentDraft.villageEn.trim() || null,
-        postOffice: presentDraft.postOffice.trim() || null,
-        postCode: presentDraft.postCode.trim() || null,
-        presentAddress: {
-          sameAsPermanent: false,
-          addressBn: addrBn,
-          addressEn: addrEn,
-          ...(geo.divisionCode ? { geography: geo } : {}),
-        },
-      });
+      const body = presentDraft.sameAsPermanent && hasPermanentAddress
+        ? {
+            displayName: profile.displayName || profile.citizenNameEn || "Citizen",
+            presentAddressType: "UNION" as const,
+            presentPostOffice: null,
+            presentPostCode: null,
+            presentAddress: { sameAsPermanent: true },
+          }
+        : {
+            displayName: profile.displayName || profile.citizenNameEn || "Citizen",
+            presentAddressType: presentDraft.addressType,
+            presentPostOffice: presentDraft.postOffice.trim() || null,
+            presentPostCode: presentDraft.postCode.trim() || null,
+            presentOwnershipType: presentDraft.ownershipType || null,
+            villageBn: addrBn || presentDraft.villageBn.trim() || null,
+            villageEn: addrEn || presentDraft.villageEn.trim() || null,
+            postOffice: presentDraft.postOffice.trim() || null,
+            postCode: presentDraft.postCode.trim() || null,
+            presentAddress: {
+              sameAsPermanent: false,
+              addressBn: addrBn,
+              addressEn: addrEn,
+              ...(geo.divisionCode ? { geography: geo } : {}),
+            },
+          };
+      const saved = await api("/profile", "PATCH", body);
       if (saved.citizenNameBn) saved.nameBn = saved.citizenNameBn;
       onProfileSaved(saved);
       setModal(null);
@@ -697,6 +715,21 @@ export function CitizenProttoyonProfile({
                     en: "Certificate applications resolve to your current-address union office.",
                   })}
                 </p>
+                {hasPermanentAddress && (
+                  <p className="hint" data-testid="present-same-status">
+                    <strong>
+                      {presentMirrorsPermanent
+                        ? choose({
+                            bn: "✓ স্থায়ী ও বর্তমান ঠিকানা একই (স্থায়ী ঠিকানা থেকে স্বয়ংক্রিয়ভাবে প্রদর্শিত)",
+                            en: "✓ Permanent and present address are the same (mirrored from permanent address)",
+                          })
+                        : choose({
+                            bn: "বর্তমান ঠিকানা স্থায়ী ঠিকানা থেকে আলাদা",
+                            en: "Separate present address",
+                          })}
+                    </strong>
+                  </p>
+                )}
               </div>
               <button type="button" data-testid="edit-present-btn" onClick={openPresentModal}>
                 {choose({ bn: "সম্পাদনা করুন", en: "Edit present address" })}
@@ -709,7 +742,7 @@ export function CitizenProttoyonProfile({
                 </div>
                 <div className="cp-info-value">
                   {choose(
-                    ADDRESS_TYPE_LABELS[profile?.presentAddressType || "UNION"] ??
+                    ADDRESS_TYPE_LABELS[(presentMirrorsPermanent ? "UNION" : profile?.presentAddressType) || "UNION"] ??
                       ADDRESS_TYPE_LABELS.UNION,
                   )}
                 </div>
@@ -727,9 +760,11 @@ export function CitizenProttoyonProfile({
                   <span>{choose({ bn: "ডাকঘর", en: "Post office" })}</span>
                 </div>
                 <div
-                  className={`cp-info-value${profile?.presentPostOffice || profile?.postOffice ? "" : " empty"}`}
+                  className={`cp-info-value${(presentMirrorsPermanent ? profile?.postOffice : profile?.presentPostOffice || profile?.postOffice) ? "" : " empty"}`}
                 >
-                  {profile?.presentPostOffice || profile?.postOffice || emptyText}
+                  {(presentMirrorsPermanent
+                    ? profile?.postOffice
+                    : profile?.presentPostOffice || profile?.postOffice) || emptyText}
                 </div>
               </div>
               <div className="cp-info-cell">
@@ -737,9 +772,11 @@ export function CitizenProttoyonProfile({
                   <span>{choose({ bn: "পোস্ট কোড", en: "Post code" })}</span>
                 </div>
                 <div
-                  className={`cp-info-value${profile?.presentPostCode || profile?.postCode ? "" : " empty"}`}
+                  className={`cp-info-value${(presentMirrorsPermanent ? profile?.postCode : profile?.presentPostCode || profile?.postCode) ? "" : " empty"}`}
                 >
-                  {profile?.presentPostCode || profile?.postCode || emptyText}
+                  {(presentMirrorsPermanent
+                    ? profile?.postCode
+                    : profile?.presentPostCode || profile?.postCode) || emptyText}
                 </div>
               </div>
               <div className="cp-info-cell">
@@ -747,9 +784,11 @@ export function CitizenProttoyonProfile({
                   <span>{choose({ bn: "গ্রাম / রাস্তা (বাংলা)", en: "Village / road (Bangla)" })}</span>
                 </div>
                 <div className="cp-info-value">
-                  {(profile?.presentAddress?.sameAsPermanent === false
-                    ? profile.presentAddress.addressBn
-                    : profile?.villageBn || profile?.permanentAddressBn) || emptyText}
+                  {(presentMirrorsPermanent
+                    ? permanentAddressBnVal || profile?.villageBn
+                    : profile?.presentAddress?.sameAsPermanent === false
+                      ? profile.presentAddress.addressBn
+                      : profile?.villageBn || profile?.permanentAddressBn) || emptyText}
                 </div>
               </div>
               <div className="cp-info-cell">
@@ -1319,19 +1358,38 @@ export function CitizenProttoyonProfile({
                     {choose({ bn: "ফোন নম্বর * (অপরিবর্তনীয়)", en: "Phone number * (Read-only)" })}
                     <input id="gen-phone-ro" value={phoneDisplay} readOnly />
                   </label>
-                  <label htmlFor="gen-nid-ro" className="cp-readonly-field">
+                  <label htmlFor="gen-nid">
                     {choose({
-                      bn: "জাতীয় পরিচয়পত্র নং * (অপরিবর্তনীয়)",
-                      en: "National ID no. * (Read-only)",
+                      bn: "জাতীয় পরিচয়পত্র নং (NID)",
+                      en: "National ID no. (NID)",
                     })}
-                    <input id="gen-nid-ro" value={nidDisplay} readOnly />
+                    <input
+                      id="gen-nid"
+                      value={genDraft.nid || ""}
+                      onChange={(e) => {
+                        setGenDraft({ ...genDraft, nid: e.target.value });
+                        if (formErrors.nid) setFormErrors(({ nid: _drop, ...rest }) => rest);
+                      }}
+                      aria-invalid={!!formErrors.nid}
+                      aria-describedby={formErrors.nid ? "gen-nid-error" : undefined}
+                      placeholder={
+                        ownCitizen?.nidHint
+                          ? `${ownCitizen.nidHint}`
+                          : choose({ bn: "১০, ১৩ বা ১৭ সংখ্যার NID নম্বর", en: "10, 13 or 17 digit NID number" })
+                      }
+                    />
                   </label>
                   <label htmlFor="gen-birth-reg">
                     {choose({ bn: "জন্ম নিবন্ধন নং", en: "Birth registration no." })}
                     <input
                       id="gen-birth-reg"
                       value={genDraft.birthReg || ""}
-                      onChange={(e) => setGenDraft({ ...genDraft, birthReg: e.target.value })}
+                      onChange={(e) => {
+                        setGenDraft({ ...genDraft, birthReg: e.target.value });
+                        if (formErrors.birthReg) setFormErrors(({ birthReg: _drop, ...rest }) => rest);
+                      }}
+                      aria-invalid={!!formErrors.birthReg}
+                      aria-describedby={formErrors.birthReg ? "gen-birth-reg-error" : undefined}
                       placeholder={
                         ownCitizen?.birthRegHint
                           ? `${ownCitizen.birthRegHint}`
@@ -1402,11 +1460,23 @@ export function CitizenProttoyonProfile({
                     {tx(error)}
                   </p>
                 )}
+                {formErrors.nid && (
+                  <p id="gen-nid-error" className="error" role="alert">
+                    {tx(formErrors.nid)}
+                  </p>
+                )}
                 {formErrors.birthReg && (
-                  <p className="error" role="alert">
+                  <p id="gen-birth-reg-error" className="error" role="alert">
                     {tx(formErrors.birthReg)}
                   </p>
                 )}
+                {Object.entries(formErrors)
+                  .filter(([k]) => k !== "nid" && k !== "birthReg")
+                  .map(([k, msg]) => (
+                    <p key={k} className="error" role="alert">
+                      {tx(msg)}
+                    </p>
+                  ))}
               </div>
               <div className="cp-modal-foot">
                 <button type="button" className="secondary" onClick={() => setModal(null)}>
@@ -1441,12 +1511,55 @@ export function CitizenProttoyonProfile({
             </div>
             <form onSubmit={savePresentModal}>
               <div className="cp-modal-body">
+                <label
+                  htmlFor="present-same-as-permanent"
+                  style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem", fontWeight: 600 }}
+                >
+                  <input
+                    id="present-same-as-permanent"
+                    type="checkbox"
+                    checked={presentDraft.sameAsPermanent}
+                    disabled={!hasPermanentAddress}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      if (checked) {
+                        setPresentDraft({
+                          ...presentDraft,
+                          sameAsPermanent: true,
+                          addressType: "UNION",
+                          geography: readGeography(permanentGeoVal),
+                          postOffice: profile?.postOffice || "",
+                          postCode: profile?.postCode || "",
+                          addressBn: permanentAddressBnVal,
+                          addressEn: permanentAddressEnVal,
+                        });
+                      } else {
+                        setPresentDraft({ ...presentDraft, sameAsPermanent: false });
+                      }
+                    }}
+                  />
+                  <span>
+                    {choose({
+                      bn: "স্থায়ী ও বর্তমান ঠিকানা একই",
+                      en: "Permanent and present address are the same",
+                    })}
+                  </span>
+                </label>
+                {!hasPermanentAddress && (
+                  <p className="hint" style={{ marginTop: 0, marginBottom: "0.75rem" }}>
+                    {choose({
+                      bn: "আগে স্থায়ী ঠিকানা থাকলে তবেই এটি নির্বাচন করা যাবে।",
+                      en: "Available once a permanent address is saved on your profile.",
+                    })}
+                  </p>
+                )}
                 <div className="form-grid">
                   <label htmlFor="present-address-type">
                     {choose({ bn: "ঠিকানার ধরণ *", en: "Address type *" })}
                     <select
                       id="present-address-type"
                       value={presentDraft.addressType}
+                      disabled={presentDraft.sameAsPermanent}
                       onChange={(e) =>
                         setPresentDraft({
                           ...presentDraft,
@@ -1464,7 +1577,7 @@ export function CitizenProttoyonProfile({
                                 },
                         })
                       }
-                      required
+                      required={!presentDraft.sameAsPermanent}
                     >
                       <option value="CITY_CORPORATION">
                         {choose(ADDRESS_TYPE_LABELS.CITY_CORPORATION)}
@@ -1480,13 +1593,14 @@ export function CitizenProttoyonProfile({
                     <select
                       id="present-ownership"
                       value={presentDraft.ownershipType}
+                      disabled={presentDraft.sameAsPermanent}
                       onChange={(e) =>
                         setPresentDraft({
                           ...presentDraft,
                           ownershipType: e.target.value as "owner" | "tenant",
                         })
                       }
-                      required
+                      required={!presentDraft.sameAsPermanent}
                     >
                       <option value="owner">{choose(OWNERSHIP_LABELS.owner)}</option>
                       <option value="tenant">{choose(OWNERSHIP_LABELS.tenant)}</option>
@@ -1503,7 +1617,8 @@ export function CitizenProttoyonProfile({
                     }
                     through={presentDraft.addressType === "UNION" ? "ward" : "upazila"}
                     legend={presentAreaLabel}
-                    required
+                    disabled={presentDraft.sameAsPermanent}
+                    required={!presentDraft.sameAsPermanent}
                   />
                 </div>
 
@@ -1513,10 +1628,12 @@ export function CitizenProttoyonProfile({
                     <input
                       id="present-post-office"
                       value={presentDraft.postOffice}
+                      readOnly={presentDraft.sameAsPermanent}
+                      disabled={presentDraft.sameAsPermanent}
                       onChange={(e) =>
                         setPresentDraft({ ...presentDraft, postOffice: e.target.value })
                       }
-                      required
+                      required={!presentDraft.sameAsPermanent}
                     />
                   </label>
                   <label htmlFor="present-post-code">
@@ -1524,6 +1641,8 @@ export function CitizenProttoyonProfile({
                     <input
                       id="present-post-code"
                       value={presentDraft.postCode}
+                      readOnly={presentDraft.sameAsPermanent}
+                      disabled={presentDraft.sameAsPermanent}
                       onChange={(e) =>
                         setPresentDraft({ ...presentDraft, postCode: e.target.value })
                       }
@@ -1534,11 +1653,13 @@ export function CitizenProttoyonProfile({
                     <input
                       id="present-road-bn"
                       value={presentDraft.addressBn}
+                      readOnly={presentDraft.sameAsPermanent}
+                      disabled={presentDraft.sameAsPermanent}
                       onChange={(e) =>
                         setPresentDraft({ ...presentDraft, addressBn: e.target.value })
                       }
-                      required
-                      minLength={4}
+                      required={!presentDraft.sameAsPermanent}
+                      minLength={presentDraft.sameAsPermanent ? undefined : 4}
                     />
                   </label>
                   <label htmlFor="present-road-en">
@@ -1546,6 +1667,8 @@ export function CitizenProttoyonProfile({
                     <input
                       id="present-road-en"
                       value={presentDraft.addressEn}
+                      readOnly={presentDraft.sameAsPermanent}
+                      disabled={presentDraft.sameAsPermanent}
                       onChange={(e) =>
                         setPresentDraft({ ...presentDraft, addressEn: e.target.value })
                       }

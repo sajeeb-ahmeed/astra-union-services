@@ -21,7 +21,13 @@ import {
   placeholderEmail,
   sendEmail,
 } from "./mailer.js";
-import { decodeUpload } from "./attachments.js";
+import { decodeUpload, imageUploadMimeSchema } from "./attachments.js";
+import {
+  citizenDataAvailable,
+  citizenDetailColumns,
+  duplicateNumberError,
+  numberDigest,
+} from "./citizen-data.js";
 import {
   issueEmailVerificationToken,
   sendEmailVerificationMessage,
@@ -167,10 +173,19 @@ const shortSignupInput = z
       (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
       email.optional(),
     ),
+    // Optional identity numbers at short signup (Issue 1, 2–3 Dec 2026).
+    nid: z.preprocess(
+      (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+      z.string().trim().max(40).optional(),
+    ),
+    birthReg: z.preprocess(
+      (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+      z.string().trim().max(40).optional(),
+    ),
     // Optional profile photo (ঐচ্ছিক) — the same PNG/JPEG rule as PUT /citizens/:id/photo.
     photo: z
       .object({
-        mimeType: z.enum(["image/png", "image/jpeg"]),
+        mimeType: imageUploadMimeSchema,
         base64: z.string().min(1).max(3_000_000),
       })
       .strict()
@@ -195,6 +210,8 @@ type SignupRecord = {
   dateOfBirth: string | null;
   addressBn: string | null;
   addressEn: string | null;
+  nid?: string;
+  birthReg?: string;
   syntheticReference?: string;
   geography?: z.infer<typeof geographyInput>;
   presentAddress?: z.infer<typeof presentAddressInput>;
@@ -780,6 +797,51 @@ publicManagementRouter.get(
     });
   }),
 );
+function validateOptionalSignupIdentity(input: { nid?: string; birthReg?: string }) {
+  const result: { nid?: string; birthReg?: string } = {};
+  if (input.nid) {
+    const normalized = normalizeIdentifier("nid", input.nid);
+    if (!normalized)
+      fieldFail(
+        422,
+        "IDENTIFIER_INVALID",
+        "১০, ১৩ বা ১৭ সংখ্যার সঠিক NID নম্বর দিন। / Enter a 10, 13 or 17 digit NID number.",
+        "nid",
+      );
+    result.nid = normalized;
+  }
+  if (input.birthReg) {
+    const normalized = normalizeIdentifier("birth_reg", input.birthReg);
+    if (!normalized)
+      fieldFail(
+        422,
+        "IDENTIFIER_INVALID",
+        "১৭ সংখ্যার সঠিক জন্ম নিবন্ধন নম্বর দিন। / Enter a 17-digit birth registration number.",
+        "birthReg",
+      );
+    result.birthReg = normalized;
+  }
+  if ((result.nid || result.birthReg) && !citizenDataAvailable()) {
+    fail(
+      503,
+      "CITIZEN_DATA_UNAVAILABLE",
+      "Storing NID or birth registration numbers is not enabled on this server.",
+    );
+  }
+  return result;
+}
+
+async function resolveDefaultSignupTenantId() {
+  const slug = process.env.DEFAULT_SIGNUP_OFFICE_SLUG?.trim();
+  if (!slug) return undefined;
+  return (
+    await pool.query(
+      "SELECT id FROM tenants WHERE slug=$1 AND status='ACTIVE' AND verification_status='VERIFIED'",
+      [slug],
+    )
+  ).rows[0]?.id as string | undefined;
+}
+
 async function validateShortSignupAvailability(short: z.infer<typeof shortSignupInput>) {
   const mobile = normalizeIdentifier("mobile", short.mobile);
   if (!mobile)
@@ -796,6 +858,7 @@ async function validateShortSignupAvailability(short: z.infer<typeof shortSignup
       "এই সার্ভারে শুধু মোবাইল দিয়ে সাইন ইন চালু নেই — একটি ইমেইল দিন। / Mobile sign-in is not configured on this server — please add an email.",
       "email",
     );
+  const identity = validateOptionalSignupIdentity(short);
   if (short.photo) decodeUpload(short.photo);
   if (
     short.email &&
@@ -812,6 +875,43 @@ async function validateShortSignupAvailability(short: z.infer<typeof shortSignup
     ).rowCount
   )
     mobileTaken();
+  if (identity.nid || identity.birthReg) {
+    const targetTenantId = short.tenantId ?? (await resolveDefaultSignupTenantId());
+    if (targetTenantId) {
+      await transaction(targetTenantId, async (db) => {
+        if (identity.nid) {
+          const dup = (
+            await db.query(
+              "SELECT 1 FROM citizens WHERE tenant_id=$1 AND nid_digest=$2",
+              [targetTenantId, numberDigest(identity.nid, "nid")],
+            )
+          ).rowCount;
+          if (dup)
+            fieldFail(
+              409,
+              "CITIZEN_NUMBER_TAKEN",
+              "এই অফিসে অন্য একজন নাগরিকের এই NID নম্বর আগে থেকেই আছে। / Another citizen in this office already has this NID number.",
+              "nid",
+            );
+        }
+        if (identity.birthReg) {
+          const dup = (
+            await db.query(
+              "SELECT 1 FROM citizens WHERE tenant_id=$1 AND birth_reg_digest=$2",
+              [targetTenantId, numberDigest(identity.birthReg, "birth_reg")],
+            )
+          ).rowCount;
+          if (dup)
+            fieldFail(
+              409,
+              "CITIZEN_NUMBER_TAKEN",
+              "এই অফিসে অন্য একজন নাগরিকের এই জন্ম নিবন্ধন নম্বর আগে থেকেই আছে। / Another citizen in this office already has this birth registration number.",
+              "birthReg",
+            );
+        }
+      });
+    }
+  }
   return mobile;
 }
 
@@ -888,8 +988,11 @@ publicManagementRouter.post(
           mobile: short.mobile,
           otpToken: short.otpToken,
           photo: short.photo,
+          nid: short.nid,
+          birthReg: short.birthReg,
         }
       : full();
+    const signupIdentity = validateOptionalSignupIdentity(d);
     const mobile = d.mobile ? normalizeIdentifier("mobile", d.mobile) : null;
     if (d.mobile && !mobile)
       fieldFail(
@@ -933,16 +1036,7 @@ publicManagementRouter.post(
       else uncoveredSignup.current = true;
     }
     if (!d.tenantId) {
-      const slug = process.env.DEFAULT_SIGNUP_OFFICE_SLUG?.trim();
-      const fallback = slug
-        ? (
-            await pool.query(
-              "SELECT id FROM tenants WHERE slug=$1 AND status='ACTIVE' AND verification_status='VERIFIED'",
-              [slug],
-            )
-          ).rows[0]
-        : undefined;
-      if (fallback) d.tenantId = fallback.id;
+      d.tenantId = await resolveDefaultSignupTenantId();
     }
     if (!d.tenantId) fail(404, "NOT_FOUND", "Active office not found.");
     const tenantId = d.tenantId;
@@ -1052,6 +1146,31 @@ publicManagementRouter.post(
         // the mobile stays PENDING (verified_at NULL, self_declared true)
         // until the holder proves it via POST /auth/otp/verify-mobile.
         // A provider outage can therefore never mark a mobile verified.
+        const identityCols =
+          signupIdentity.nid || signupIdentity.birthReg
+            ? citizenDetailColumns(
+                {
+                  ...(signupIdentity.nid ? { nid: signupIdentity.nid } : {}),
+                  ...(signupIdentity.birthReg ? { birthReg: signupIdentity.birthReg } : {}),
+                },
+                tenantId,
+              )
+            : {};
+        const identityNames = Object.keys(identityCols);
+        if (identityNames.length) {
+          await db.query("SAVEPOINT signup_identity");
+          try {
+            const setSql = identityNames.map((col, idx) => `${col}=$${idx + 3}`).join(",");
+            await db.query(
+              `UPDATE citizens SET ${setSql} WHERE tenant_id=$1 AND id=$2`,
+              [tenantId, citizenId, ...identityNames.map((col) => identityCols[col])],
+            );
+            await db.query("RELEASE SAVEPOINT signup_identity");
+          } catch (err) {
+            await db.query("ROLLBACK TO SAVEPOINT signup_identity");
+            duplicateNumberError(err);
+          }
+        }
         await db.query(
           "UPDATE citizens SET contact_mobile=$3, photo=$4, photo_mime=$5, photo_updated_at=CASE WHEN $4::bytea IS NULL THEN NULL ELSE now() END WHERE tenant_id=$1 AND id=$2",
           [tenantId, citizenId, mobile, photoBytes, photoBytes ? d.photo!.mimeType : null],
