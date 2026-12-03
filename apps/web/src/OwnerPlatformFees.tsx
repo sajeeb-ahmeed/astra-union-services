@@ -16,7 +16,7 @@ const validTaka = (text: string) =>
   text.trim() !== "" && Number.isFinite(Number(text)) && Number(text) >= 0 && Number(text) <= 100000;
 
 type Office = { tenantId: string; slug: string; nameBn: string; nameEn: string };
-type Override = Office & { feeBnMinor: number; feeEnMinor: number; updatedAt: string };
+type Override = Office & { feeBnMinor: number; feeEnMinor: number; platformEnabled: boolean; updatedAt: string };
 type Summary = {
   defaultMinor: number;
   global: { configured: boolean; feeBnMinor: number; feeEnMinor: number };
@@ -29,11 +29,12 @@ function UnionOverrides({ summary, reload }: { summary: Summary; reload: () => v
   const [bn, setBn] = useState("");
   const [en, setEn] = useState("");
   const [reason, setReason] = useState("");
+  const [platformOn, setPlatformOn] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const name = (o: Office) => label(o.nameBn, o.nameEn);
-  const ok = tenantId && validTaka(bn) && validTaka(en) && reason.trim().length >= 3;
+  const ok = tenantId && (!platformOn || (validTaka(bn) && validTaka(en))) && reason.trim().length >= 3;
   const act = (p: Promise<unknown>, done: string) => {
     setBusy(true);
     setError("");
@@ -70,9 +71,15 @@ function UnionOverrides({ summary, reload }: { summary: Summary; reload: () => v
             {summary.overrides.map((o) => (
               <tr key={o.tenantId}>
                 <td>{name(o)}</td>
-                <td>{taka(o.feeBnMinor)}</td>
-                <td>{taka(o.feeEnMinor)}</td>
-                <td>{taka(o.feeBnMinor + o.feeEnMinor)}</td>
+                {o.platformEnabled ? (
+                  <>
+                    <td>{taka(o.feeBnMinor)}</td>
+                    <td>{taka(o.feeEnMinor)}</td>
+                    <td>{taka(o.feeBnMinor + o.feeEnMinor)}</td>
+                  </>
+                ) : (
+                  <td colSpan={3}>{label("এই ইউনিয়নে বন্ধ", "Off for this union")}</td>
+                )}
                 <td>
                   <button
                     type="button"
@@ -101,8 +108,9 @@ function UnionOverrides({ summary, reload }: { summary: Summary; reload: () => v
           e.preventDefault();
           act(
             api(`/owner/platform-fees/unions/${tenantId}`, "PUT", {
-              feeBnMinor: toMinor(bn),
-              feeEnMinor: toMinor(en),
+              feeBnMinor: platformOn ? toMinor(bn) : 0,
+              feeEnMinor: platformOn ? toMinor(en) : 0,
+              platformEnabled: platformOn,
               reason: reason.trim(),
             }),
             label("ইউনিয়নের ফি সংরক্ষিত হয়েছে।", "Union fee saved."),
@@ -130,6 +138,10 @@ function UnionOverrides({ summary, reload }: { summary: Summary; reload: () => v
             <input id="union-fee-en" inputMode="decimal" value={en} onChange={(e) => setEn(e.target.value)} required />
           </div>
         </div>
+        <label className="checkbox-line">
+          <input type="checkbox" checked={platformOn} onChange={(e) => setPlatformOn(e.target.checked)} />{" "}
+          {label("এই ইউনিয়নে এই ফি চালু", "This fee is on for this union")}
+        </label>
         <label htmlFor="union-fee-reason">{label("কারণ (সংরক্ষণ বা মুছতে লাগবে)", "Reason (needed to save or remove)")}</label>
         <input id="union-fee-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
         <button disabled={busy || !ok}>{label("ইউনিয়নের ফি সংরক্ষণ", "Save union fee")}</button>
@@ -358,6 +370,223 @@ function FeeCodes({ offices }: { offices: Office[] }) {
   );
 }
 
+type Charges = {
+  platform: { enabled: boolean; labelBn: string; labelEn: string };
+  office: { enabled: boolean; defaultCredits: number; defaultConfigured: boolean; labelBn: string; labelEn: string };
+  officeOverrides: Array<{ tenantId: string; nameBn: string; nameEn: string; enabled: boolean; priceCredits: number | null }>;
+};
+
+/** Add-on 3 (Md, 3 Dec 2026): both charges, fully owner-managed, with distinct names. */
+function ChargeSettingsPanel({ offices }: { offices: Office[] }) {
+  const [c, setC] = useState<Charges | null>(null);
+  const [draft, setDraft] = useState<Charges | null>(null);
+  const [reason, setReason] = useState("");
+  const [ovTenant, setOvTenant] = useState("");
+  const [ovOn, setOvOn] = useState(true);
+  const [ovCredits, setOvCredits] = useState("");
+  const [ovReason, setOvReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const load = () =>
+    api("/owner/charge-settings")
+      .then((r: Charges) => {
+        setC(r);
+        setDraft(r);
+      })
+      .catch((e) => setError((e as Error).message));
+  useEffect(() => {
+    void load();
+  }, []);
+  const act = (p: Promise<unknown>, done: string) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    p.then(() => {
+      setMessage(done);
+      return load();
+    })
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setBusy(false));
+  };
+  if (!draft || !c) return error ? <p className="error" role="alert">{error}</p> : null;
+  const same =
+    draft.platform.labelBn.trim() === draft.office.labelBn.trim() || draft.platform.labelEn.trim() === draft.office.labelEn.trim();
+  return (
+    <section className="panel" aria-labelledby="owner-charges-title" data-testid="owner-charge-settings">
+      <h3 id="owner-charges-title">{label("দুটি চার্জ — চালু/বন্ধ, পরিমাণ ও নাম", "Both charges — on/off, amount and name")}</h3>
+      <p className="hint">
+        {label(
+          "নাগরিক ফি ধাপে ও AI উত্তরে এই নামগুলোই দেখাবে; দুটির নাম আলাদা হতে হবে। পরিবর্তন সাথে সাথে সব জায়গায় প্রযোজ্য।",
+          "The fee step and the AI show exactly these names; the two names must differ. Changes apply everywhere at once.",
+        )}
+      </p>
+      <div className="form-grid">
+        <fieldset className="charge-card">
+          <legend>{label("নাগরিকের প্ল্যাটফর্ম ফি", "Citizen platform fee")}</legend>
+          <label className="checkbox-line">
+            <input
+              type="checkbox"
+              checked={draft.platform.enabled}
+              onChange={(e) => setDraft({ ...draft, platform: { ...draft.platform, enabled: e.target.checked } })}
+            />{" "}
+            {label("চালু", "On")}
+          </label>
+          <label htmlFor="ch-p-bn">{label("নাম (বাংলা)", "Name (Bangla)")}</label>
+          <input id="ch-p-bn" value={draft.platform.labelBn} onChange={(e) => setDraft({ ...draft, platform: { ...draft.platform, labelBn: e.target.value } })} />
+          <label htmlFor="ch-p-en">{label("নাম (ইংরেজি)", "Name (English)")}</label>
+          <input id="ch-p-en" value={draft.platform.labelEn} onChange={(e) => setDraft({ ...draft, platform: { ...draft.platform, labelEn: e.target.value } })} />
+          <p className="hint">{label("পরিমাণ: উপরের \"প্রতি সনদের প্ল্যাটফর্ম ফি\" ও ইউনিয়নভিত্তিক ফি থেকে।", "Amount: from \"Platform fee per certificate\" above and the per-union fees.")}</p>
+        </fieldset>
+        <fieldset className="charge-card">
+          <legend>{label("অফিসের ক্রেডিট চার্জ", "Office credit charge")}</legend>
+          <label className="checkbox-line">
+            <input
+              type="checkbox"
+              checked={draft.office.enabled}
+              onChange={(e) => setDraft({ ...draft, office: { ...draft.office, enabled: e.target.checked } })}
+            />{" "}
+            {label("চালু", "On")}
+          </label>
+          <label htmlFor="ch-o-cr">{label("সাধারণ পরিমাণ (ক্রেডিট / আবেদন)", "Global amount (credits / application)")}</label>
+          <input
+            id="ch-o-cr"
+            inputMode="numeric"
+            value={String(draft.office.defaultCredits)}
+            onChange={(e) => setDraft({ ...draft, office: { ...draft.office, defaultCredits: Number(e.target.value.replace(/\D/g, "") || 0) } })}
+          />
+          <label htmlFor="ch-o-bn">{label("নাম (বাংলা)", "Name (Bangla)")}</label>
+          <input id="ch-o-bn" value={draft.office.labelBn} onChange={(e) => setDraft({ ...draft, office: { ...draft.office, labelBn: e.target.value } })} />
+          <label htmlFor="ch-o-en">{label("নাম (ইংরেজি)", "Name (English)")}</label>
+          <input id="ch-o-en" value={draft.office.labelEn} onChange={(e) => setDraft({ ...draft, office: { ...draft.office, labelEn: e.target.value } })} />
+          <p className="hint">{label("কোনো সেবার আলাদা ক্রেডিট মূল্য (মূল্য নির্ধারণ) থাকলে সেটি আগে।", "A service's own credit price (Pricing) comes first.")}</p>
+        </fieldset>
+      </div>
+      {same && (
+        <p className="error" role="alert">
+          {label("দুটি চার্জের নাম একই — আলাদা নাম দিন।", "Both charges have the same name — give them different names.")}
+        </p>
+      )}
+      <label htmlFor="ch-reason">{label("কারণ", "Reason")}</label>
+      <input id="ch-reason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+      <button
+        type="button"
+        disabled={busy || same || reason.trim().length < 3}
+        onClick={() =>
+          act(
+            api("/owner/charge-settings", "PUT", {
+              platform: { enabled: draft.platform.enabled, labelBn: draft.platform.labelBn, labelEn: draft.platform.labelEn },
+              office: {
+                enabled: draft.office.enabled,
+                defaultCredits: draft.office.defaultCredits,
+                labelBn: draft.office.labelBn,
+                labelEn: draft.office.labelEn,
+              },
+              reason: reason.trim(),
+            }).then(() => setReason("")),
+            label("চার্জের সেটিং সংরক্ষিত।", "Charge settings saved."),
+          )
+        }
+      >
+        {label("সংরক্ষণ করুন", "Save")}
+      </button>
+
+      <h4>{label("ইউনিয়নভিত্তিক অফিস ক্রেডিট", "Office credit per union")}</h4>
+      {c.officeOverrides.length > 0 ? (
+        <table className="table">
+          <thead>
+            <tr>
+              <th>{label("ইউনিয়ন", "Union")}</th>
+              <th>{label("অবস্থা", "Status")}</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {c.officeOverrides.map((o) => (
+              <tr key={o.tenantId}>
+                <td>{label(o.nameBn, o.nameEn)}</td>
+                <td>
+                  {!o.enabled
+                    ? label("বন্ধ", "Off")
+                    : o.priceCredits === null
+                      ? label("সাধারণ মূল্য", "Global price")
+                      : label(`${o.priceCredits} ক্রেডিট`, `${o.priceCredits} credit(s)`)}
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || ovReason.trim().length < 3}
+                    title={label("নিচে কারণ লিখে সরান", "Write a reason below, then remove")}
+                    onClick={() =>
+                      act(
+                        api(`/owner/office-credit/unions/${o.tenantId}`, "DELETE", { reason: ovReason.trim() }),
+                        label("সাধারণ সেটিংয়ে ফেরানো হয়েছে।", "Back to the global setting."),
+                      )
+                    }
+                  >
+                    {label("সাধারণে ফেরান", "Use global")}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="hint">{label("কোনো ইউনিয়নের আলাদা সেটিং নেই।", "No union has its own setting.")}</p>
+      )}
+      <div className="form-grid">
+        <div className="field">
+          <label htmlFor="ov-office">{label("ইউনিয়ন", "Union")}</label>
+          <select id="ov-office" value={ovTenant} onChange={(e) => setOvTenant(e.target.value)}>
+            <option value="">{label("নির্বাচন করুন", "Choose")}</option>
+            {offices.map((o) => (
+              <option key={o.tenantId} value={o.tenantId}>
+                {label(o.nameBn, o.nameEn)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="ov-credits">{label("ক্রেডিট (খালি = সাধারণ মূল্য)", "Credits (empty = global price)")}</label>
+          <input id="ov-credits" inputMode="numeric" value={ovCredits} disabled={!ovOn} onChange={(e) => setOvCredits(e.target.value.replace(/\D/g, ""))} />
+        </div>
+      </div>
+      <label className="checkbox-line">
+        <input type="checkbox" checked={ovOn} onChange={(e) => setOvOn(e.target.checked)} /> {label("এই ইউনিয়নে চালু", "On for this union")}
+      </label>
+      <label htmlFor="ov-reason">{label("কারণ", "Reason")}</label>
+      <input id="ov-reason" value={ovReason} maxLength={500} onChange={(e) => setOvReason(e.target.value)} />
+      <button
+        type="button"
+        disabled={busy || !ovTenant || ovReason.trim().length < 3}
+        onClick={() =>
+          act(
+            api(`/owner/office-credit/unions/${ovTenant}`, "PUT", {
+              enabled: ovOn,
+              priceCredits: ovOn && ovCredits !== "" ? Number(ovCredits) : null,
+              reason: ovReason.trim(),
+            }).then(() => setOvReason("")),
+            label("ইউনিয়নের সেটিং সংরক্ষিত।", "Union setting saved."),
+          )
+        }
+      >
+        {label("ইউনিয়নের সেটিং সংরক্ষণ", "Save union setting")}
+      </button>
+      {message && (
+        <p className="notice" role="status">
+          {message}
+        </p>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function OwnerPlatformFees() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState("");
@@ -385,6 +614,7 @@ export function OwnerPlatformFees() {
           )}
         </p>
       )}
+      <ChargeSettingsPanel offices={summary.offices} />
       <UnionOverrides summary={summary} reload={load} />
       <FeeCodes offices={summary.offices} />
     </>

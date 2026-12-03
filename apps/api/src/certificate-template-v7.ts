@@ -3235,7 +3235,7 @@ table.fees td{padding:.5mm 1mm;border-bottom:.6px dotted #888}
 table.fees td.fee-val{text-align:right;width:34mm}
 table.fees tr.total td{font-weight:700;border-bottom:none}
 .sign-img{display:block;height:11mm;max-width:42mm;object-fit:contain;margin:0 auto .5mm}
-.draft-wm{position:fixed;left:24%;top:42%;transform:rotate(-30deg);font:bold 68px sans-serif;color:rgba(179,38,30,.09);z-index:0}
+.draft-wm{position:fixed;left:24%;top:42%;transform:rotate(-30deg);font-weight:700;font-size:68px;color:rgba(179,38,30,.09);z-index:0}
 main{position:relative;z-index:1;padding:5mm 6mm 0;display:flex;flex-direction:column}
 /* REFINE (25 Nov 2026): bottom-anchored signature + footer, as on the
  * references (the signature block sits at ~78-85% of the page height
@@ -3252,7 +3252,7 @@ main{position:relative;z-index:1;padding:5mm 6mm 0;display:flex;flex-direction:c
 .anchor-l{min-height:184mm}
 .anchor-t{min-height:277mm}
 .foot-wrap{margin-top:auto}
-.draft-banner{border:2px solid #b3261e;color:#b3261e;padding:6px;text-align:center;font:bold 14px sans-serif;margin-bottom:4mm}
+.draft-banner{border:2px solid #b3261e;color:#b3261e;padding:6px;text-align:center;font-weight:700;font-size:14px;margin-bottom:4mm}
 /* QR-MOVE (Md's order 25 Nov 2026 15:00) + PHOTO-CORNER (15:20):
  * three-column header row — QR top-left (21mm, same size as the old
  * footer QR), centred header, citizen photo top-right corner (35mm,

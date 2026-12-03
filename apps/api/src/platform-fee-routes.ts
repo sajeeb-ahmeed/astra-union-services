@@ -5,6 +5,7 @@ import { fail } from "./models.js";
 import { certificateFeeSettings, certificateLanguagesInput } from "./certificate-fees.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
 import { DEFAULT_PLATFORM_FEE_MINOR, quotePlatformFee } from "./platform-fee.js";
+import { chargeSettings, saveChargeSettings } from "./charge-settings.js";
 import type { Auth } from "./app.js";
 import { createSharedRateLimiter, sharedRateLimitsEnabled } from "./shared-rate-limit.js";
 
@@ -74,7 +75,7 @@ platformFeeRouter.get(
     const global = await certificateFeeSettings(pool);
     const overrides = (
       await pool.query(
-        `SELECT o.tenant_id, t.slug, t.name_bn, t.name_en, o.fee_bn_minor, o.fee_en_minor, o.updated_at
+        `SELECT o.tenant_id, t.slug, t.name_bn, t.name_en, o.fee_bn_minor, o.fee_en_minor, o.platform_enabled, o.updated_at
          FROM owner_union_fee_overrides o JOIN tenants t ON t.id = o.tenant_id
          ORDER BY t.name_en`,
       )
@@ -85,6 +86,7 @@ platformFeeRouter.get(
       nameEn: r.name_en,
       feeBnMinor: Number(r.fee_bn_minor),
       feeEnMinor: Number(r.fee_en_minor),
+      platformEnabled: r.platform_enabled !== false,
       updatedAt: r.updated_at,
     }));
     const offices = (
@@ -109,23 +111,26 @@ platformFeeRouter.put(
   wrap(async (req, res) => {
     const a = owner(req);
     const tenantId = uuid.parse(req.params.tenantId);
-    const d = z.object({ feeBnMinor: minor, feeEnMinor: minor, reason }).strict().parse(req.body);
+    const d = z
+      .object({ feeBnMinor: minor, feeEnMinor: minor, platformEnabled: z.boolean().default(true), reason })
+      .strict()
+      .parse(req.body);
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
       const t = (await client.query("SELECT id FROM tenants WHERE id=$1", [tenantId])).rows[0];
       if (!t) fail(404, "OFFICE_NOT_FOUND", "Union office not found.");
       await client.query(
-        `INSERT INTO owner_union_fee_overrides(tenant_id, fee_bn_minor, fee_en_minor, updated_by, updated_at)
-         VALUES($1,$2,$3,$4,now())
+        `INSERT INTO owner_union_fee_overrides(tenant_id, fee_bn_minor, fee_en_minor, platform_enabled, updated_by, updated_at)
+         VALUES($1,$2,$3,$4,$5,now())
          ON CONFLICT (tenant_id) DO UPDATE SET fee_bn_minor=EXCLUDED.fee_bn_minor, fee_en_minor=EXCLUDED.fee_en_minor,
-           updated_by=EXCLUDED.updated_by, updated_at=now()`,
-        [tenantId, d.feeBnMinor, d.feeEnMinor, a.userId],
+           platform_enabled=EXCLUDED.platform_enabled, updated_by=EXCLUDED.updated_by, updated_at=now()`,
+        [tenantId, d.feeBnMinor, d.feeEnMinor, d.platformEnabled, a.userId],
       );
       await client.query(
-        `INSERT INTO owner_union_fee_override_changes(tenant_id, fee_bn_minor, fee_en_minor, reason, changed_by)
-         VALUES($1,$2,$3,$4,$5)`,
-        [tenantId, d.feeBnMinor, d.feeEnMinor, d.reason, a.userId],
+        `INSERT INTO owner_union_fee_override_changes(tenant_id, fee_bn_minor, fee_en_minor, platform_enabled, reason, changed_by)
+         VALUES($1,$2,$3,$4,$5,$6)`,
+        [tenantId, d.feeBnMinor, d.feeEnMinor, d.platformEnabled, d.reason, a.userId],
       );
       await client.query("COMMIT");
     } catch (e) {
@@ -138,9 +143,9 @@ platformFeeRouter.put(
       actorId: a.userId,
       actorRole: a.role,
       action: "CERTIFICATE_FEES_CHANGED",
-      metadata: { kind: "union_override_set", tenantId, feeBnMinor: d.feeBnMinor, feeEnMinor: d.feeEnMinor },
+      metadata: { kind: "union_override_set", tenantId, feeBnMinor: d.feeBnMinor, feeEnMinor: d.feeEnMinor, platformEnabled: d.platformEnabled },
     });
-    res.json({ tenantId, feeBnMinor: d.feeBnMinor, feeEnMinor: d.feeEnMinor });
+    res.json({ tenantId, feeBnMinor: d.feeBnMinor, feeEnMinor: d.feeEnMinor, platformEnabled: d.platformEnabled });
   }),
 );
 
@@ -342,6 +347,153 @@ publicPlatformFeeRouter.get(
       totalMinor: quote.totalMinor,
       codeApplied: quote.code ? { code: quote.code.code, kind: quote.code.kind } : null,
       codeError: quote.codeError,
+    });
+  }),
+);
+
+// ---------------------------------------------------------------------------
+// Add-on 3 (Md, 3 Dec 2026): both charges fully owner-managed.
+// ---------------------------------------------------------------------------
+const labelText = z.string().trim().min(2).max(60);
+
+/** Both charges' global settings (on/off, office default credits, labels). */
+platformFeeRouter.get(
+  "/owner/charge-settings",
+  wrap(async (req, res) => {
+    owner(req);
+    const settings = await chargeSettings(pool);
+    const officeOverrides = (
+      await pool.query(
+        `SELECT o.tenant_id, t.name_bn, t.name_en, o.enabled, o.price_credits, o.updated_at
+         FROM owner_union_credit_overrides o JOIN tenants t ON t.id = o.tenant_id ORDER BY t.name_en`,
+      )
+    ).rows.map((r) => ({
+      tenantId: r.tenant_id,
+      nameBn: r.name_bn,
+      nameEn: r.name_en,
+      enabled: r.enabled,
+      priceCredits: r.price_credits === null ? null : Number(r.price_credits),
+      updatedAt: r.updated_at,
+    }));
+    res.json({ ...settings, officeOverrides });
+  }),
+);
+
+platformFeeRouter.put(
+  "/owner/charge-settings",
+  wrap(async (req, res) => {
+    const a = owner(req);
+    const d = z
+      .object({
+        platform: z
+          .object({ enabled: z.boolean().optional(), labelBn: labelText.optional(), labelEn: labelText.optional() })
+          .strict()
+          .optional(),
+        office: z
+          .object({
+            enabled: z.boolean().optional(),
+            defaultCredits: z.number().int().min(0).max(100000).optional(),
+            labelBn: labelText.optional(),
+            labelEn: labelText.optional(),
+          })
+          .strict()
+          .optional(),
+        reason: z.string().trim().min(3).max(500),
+      })
+      .strict()
+      .parse(req.body);
+    const saved = await saveChargeSettings(pool, { platform: d.platform, office: d.office }, a.userId);
+    await logPlatformSecurityEvent(pool, {
+      actorId: a.userId,
+      actorRole: a.role,
+      action: "CERTIFICATE_FEES_CHANGED",
+      metadata: { kind: "charge_settings", platform: d.platform ?? null, office: d.office ?? null, reason: d.reason },
+    });
+    res.json(saved);
+  }),
+);
+
+/** Office credit charge for one union: a custom credit price, or switched off. */
+platformFeeRouter.put(
+  "/owner/office-credit/unions/:tenantId",
+  wrap(async (req, res) => {
+    const a = owner(req);
+    const tenantId = uuid.parse(req.params.tenantId);
+    const d = z
+      .object({ enabled: z.boolean(), priceCredits: z.number().int().min(0).max(100000).nullable(), reason })
+      .strict()
+      .parse(req.body);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      if (!(await client.query("SELECT 1 FROM tenants WHERE id=$1", [tenantId])).rowCount)
+        fail(404, "OFFICE_NOT_FOUND", "Union office not found.");
+      await client.query(
+        `INSERT INTO owner_union_credit_overrides(tenant_id, enabled, price_credits, updated_by, updated_at) VALUES($1,$2,$3,$4,now())
+         ON CONFLICT (tenant_id) DO UPDATE SET enabled=EXCLUDED.enabled, price_credits=EXCLUDED.price_credits, updated_by=EXCLUDED.updated_by, updated_at=now()`,
+        [tenantId, d.enabled, d.priceCredits, a.userId],
+      );
+      await client.query(
+        "INSERT INTO owner_union_credit_override_changes(tenant_id, enabled, price_credits, reason, changed_by) VALUES($1,$2,$3,$4,$5)",
+        [tenantId, d.enabled, d.priceCredits, d.reason, a.userId],
+      );
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
+    await logPlatformSecurityEvent(pool, {
+      actorId: a.userId,
+      actorRole: a.role,
+      action: "CERTIFICATE_FEES_CHANGED",
+      metadata: { kind: "office_credit_union_override", tenantId, enabled: d.enabled, priceCredits: d.priceCredits },
+    });
+    res.json({ tenantId, enabled: d.enabled, priceCredits: d.priceCredits });
+  }),
+);
+
+platformFeeRouter.delete(
+  "/owner/office-credit/unions/:tenantId",
+  wrap(async (req, res) => {
+    const a = owner(req);
+    const tenantId = uuid.parse(req.params.tenantId);
+    const d = z.object({ reason }).strict().parse(req.body ?? {});
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const removed = await client.query("DELETE FROM owner_union_credit_overrides WHERE tenant_id=$1", [tenantId]);
+      if (!removed.rowCount) fail(404, "OVERRIDE_NOT_FOUND", "This union has no office credit override.");
+      await client.query(
+        "INSERT INTO owner_union_credit_override_changes(tenant_id, removed, reason, changed_by) VALUES($1,true,$2,$3)",
+        [tenantId, d.reason, a.userId],
+      );
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
+    await logPlatformSecurityEvent(pool, {
+      actorId: a.userId,
+      actorRole: a.role,
+      action: "CERTIFICATE_FEES_CHANGED",
+      metadata: { kind: "office_credit_union_override_removed", tenantId },
+    });
+    res.json({ tenantId, removed: true });
+  }),
+);
+
+/** Citizen-facing labels of both charges (public: the fee step and AI use them). */
+publicPlatformFeeRouter.get(
+  "/public/charge-labels",
+  wrap(async (_req, res) => {
+    const s = await chargeSettings(pool);
+    res.json({
+      platform: { bn: s.platform.labelBn, en: s.platform.labelEn, enabled: s.platform.enabled },
+      office: { bn: s.office.labelBn, en: s.office.labelEn, enabled: s.office.enabled },
     });
   }),
 );

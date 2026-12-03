@@ -25696,6 +25696,704 @@
           "403:ROLE_DENIED"
         ]
       }
+    },
+    "/api/v1/owner/certificate-studio/starter": {
+      "get": {
+        "summary": "Starter certificate design (Owner only)",
+        "description": "Add-on 2: a clean layout that passes the certificate guardrails, to build a new format from.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/certificate-studio-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/certificate-studio-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      }
+    },
+    "/api/v1/owner/certificate-formats": {
+      "get": {
+        "summary": "Certificate formats, assignments and services (Owner only)",
+        "description": "Add-on 2: every format with its latest version, issued count and the services it is assigned to.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/certificate-studio-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/certificate-studio-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      },
+      "post": {
+        "summary": "Create a certificate format (Owner only)",
+        "description": "Add-on 2: version 1 from the given design or the starter; the design must pass the guardrails.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/certificate-studio-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response; persistent mutation where applicable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "422:DESIGN_GUARDRAIL"
+        ]
+      }
+    },
+    "/api/v1/owner/certificate-formats/{id}": {
+      "get": {
+        "summary": "One certificate format with its versions and a design (Owner only)",
+        "description": "Add-on 2: ?version=N returns that version's design (default: latest).",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/certificate-studio-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/certificate-studio-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/certificate-studio-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "404:FORMAT_NOT_FOUND"
+        ]
+      },
+      "patch": {
+        "summary": "Rename or archive a format (Owner only)",
+        "description": "Add-on 2: an assigned format cannot be archived.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/certificate-studio-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/certificate-studio-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/certificate-studio-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "404:FORMAT_NOT_FOUND",
+          "409:FORMAT_IN_USE"
+        ]
+      }
+    },
+    "/api/v1/owner/certificate-formats/{id}/versions": {
+      "post": {
+        "summary": "Save a new version of a format (Owner only)",
+        "description": "Add-on 2: append-only; certificates already issued keep their version.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/certificate-studio-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/certificate-studio-routes.ts)."
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response; persistent mutation where applicable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "404:FORMAT_NOT_FOUND",
+          "422:DESIGN_GUARDRAIL"
+        ]
+      }
+    },
+    "/api/v1/owner/certificate-format-assignments/{scope}": {
+      "put": {
+        "summary": "Assign a format to a service or globally (Owner only)",
+        "description": "Add-on 2: scope is global or service:N; formatId null returns that scope to Template v7.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/certificate-studio-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/certificate-studio-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/certificate-studio-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "404:FORMAT_NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/owner/certificate-studio/preview": {
+      "post": {
+        "summary": "Preview a design with sample data (Owner only)",
+        "description": "Add-on 2: the issuance renderer; html or pdf-base64; 422 lists guardrail issues.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/certificate-studio-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/certificate-studio-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "422:DESIGN_GUARDRAIL"
+        ]
+      }
+    },
+    "/api/v1/owner/charge-settings": {
+      "get": {
+        "summary": "Both charges' owner settings (Owner only)",
+        "description": "Add-on 3: platform fee and office credit charge — on/off, office default credits, distinct labels, office credit union overrides.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/platform-fee-routes.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/platform-fee-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED"
+        ]
+      },
+      "put": {
+        "summary": "Change both charges' settings (Owner only)",
+        "description": "Add-on 3: on/off, office default credits and labels; the two labels must differ.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/platform-fee-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/platform-fee-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "422:CHARGE_LABELS_NOT_DISTINCT"
+        ]
+      }
+    },
+    "/api/v1/owner/office-credit/unions/{tenantId}": {
+      "put": {
+        "summary": "Office credit for one union: custom credits or off (Owner only)",
+        "description": "Add-on 3.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/platform-fee-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/platform-fee-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/platform-fee-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "404:OFFICE_NOT_FOUND"
+        ]
+      },
+      "delete": {
+        "summary": "Remove a union's office credit override (Owner only)",
+        "description": "Add-on 3: the union returns to the global setting.",
+        "tags": [
+          "Owner"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/platform-fee-routes.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/platform-fee-routes.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/platform-fee-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "403:ROLE_DENIED",
+          "404:OVERRIDE_NOT_FOUND"
+        ]
+      }
+    },
+    "/api/v1/public/charge-labels": {
+      "get": {
+        "summary": "Citizen-facing names of both charges",
+        "description": "Add-on 3: the owner-set Bangla/English labels and on/off of the platform fee and the office credit charge.",
+        "tags": [
+          "Public"
+        ],
+        "x-visibility": "public",
+        "x-source": "apps/api/src/platform-fee-routes.ts",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/platform-fee-routes.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
     }
   },
   "tags": [
@@ -25786,8 +26484,8 @@
     "All other authenticated mutations": "session + CSRF required; no additional global limiter (per-route limiters are listed on the operation)"
   },
   "x-coverage": {
-    "documentedOperations": 356,
-    "documentedPaths": 312,
+    "documentedOperations": 369,
+    "documentedPaths": 321,
     "generatedBy": "scripts/update-batch-c-openapi.mjs (Batch C / A-001)",
     "note": "Counts are spec-side only; live coverage is enforced by scripts/check-openapi-coverage.mjs against the running Express route table."
   }

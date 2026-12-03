@@ -105,6 +105,8 @@ import {
 import { assertCertificateGates, missingLanguagePairValues } from "./cert-gates.js";
 import { applySubscriptionAction } from "./subscriptions.js";
 import { settlePlatformFeeAtSubmit } from "./platform-fee.js";
+import { resolveStudioFormat } from "./certificate-studio.js";
+import { certificateStudioRouter } from "./certificate-studio-routes.js";
 import { platformFeeRouter, publicPlatformFeeRouter } from "./platform-fee-routes.js";
 import { aiProviderRouter } from "./ai-provider-routes.js";
 import { rechargeRouter } from "./recharge.js";
@@ -1133,6 +1135,7 @@ app.use("/api/v1", partBRouter);
 app.use("/api/v1", partCPhase1Router);
 app.use("/api/v1", platformFeeRouter);
 app.use("/api/v1", aiProviderRouter);
+app.use("/api/v1", certificateStudioRouter);
 app.use("/api/v1", partCPhase2Router);
 app.use("/api/v1", partCPhase3Router);
 app.use("/api/v1", partCPhase4Router);
@@ -3197,6 +3200,8 @@ async function prepareIssuance(
           ? `data:${citizen.photo_mime};base64,${Buffer.from(citizen.photo).toString("base64")}`
           : null,
       customTemplate: await resolveCustomTemplateForService(db, Number(r.service_no)),
+      // Design studio (add-on 2): the owner's assigned format, latest version.
+      studioFormat: await resolveStudioFormat(db, Number(r.service_no)),
     };
     return {
       r,
@@ -3242,6 +3247,8 @@ async function finalizeIssuance(
     verificationUrl: string;
     pdf: Buffer | null;
     pdfEn: Buffer | null;
+    /** Design studio: the format version this certificate was rendered with. */
+    format?: { formatId: string; version: number } | null;
   },
   opts: {
     states: string[];
@@ -3288,7 +3295,7 @@ async function finalizeIssuance(
       if (!config) fail(422, "SERVICE_DISABLED", "Service is disabled.");
       const c = (
         await db.query(
-          "INSERT INTO certificates(id,tenant_id,application_id,number,service_no,token_hash,pdf,pdf_en,issued_by,template_version,languages) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *",
+          "INSERT INTO certificates(id,tenant_id,application_id,number,service_no,token_hash,pdf,pdf_en,issued_by,template_version,languages,format_id,format_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *",
           [
             meta.certId,
             a.tenantId,
@@ -3301,6 +3308,8 @@ async function finalizeIssuance(
             a.userId,
             DEMO_TEMPLATE_VERSION,
             opts.issuance.languages,
+            meta.format?.formatId ?? null,
+            meta.format?.version ?? null,
           ],
         )
       ).rows[0];
@@ -3499,7 +3508,17 @@ async function issueWithFreshNumber(
     const certificate = await finalizeIssuance(
       a,
       id,
-      { certId, token, number, verificationUrl, pdf, pdfEn },
+      {
+        certId,
+        token,
+        number,
+        verificationUrl,
+        pdf,
+        pdfEn,
+        format: prepared.pdfExtras?.studioFormat
+          ? { formatId: prepared.pdfExtras.studioFormat.formatId, version: prepared.pdfExtras.studioFormat.version }
+          : null,
+      },
       opts,
     );
     return { certificate, number };

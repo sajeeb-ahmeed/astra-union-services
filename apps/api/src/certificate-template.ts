@@ -106,6 +106,11 @@ export interface PdfInput {
   citizenPhoto?: string | null;
   /** Part C Phase 3: optional owner-customized template configuration (locked chrome preserved). */
   customTemplate?: CustomCertificateTemplate | null;
+  /**
+   * Design studio (add-on 2): the owner format version this certificate is
+   * issued with. When set, it replaces Template v7 for this document.
+   */
+  studioFormat?: { formatId: string; version: number; design: import("./certificate-studio.js").StudioDesign } | null;
 }
 
 export interface CustomCertificateTemplate {

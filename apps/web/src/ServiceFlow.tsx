@@ -384,13 +384,18 @@ export function ServiceFlow({
   const [feeCodeInput, setFeeCodeInput] = useState("");
   const [appliedFeeCode, setAppliedFeeCode] = useState("");
   const [platformQuote, setPlatformQuote] = useState<any>(null);
+  // Add-on 3: the owner's distinct names for the two charges.
+  const [chargeLabels, setChargeLabels] = useState<any>(null);
   useEffect(() => {
     if (step !== 3) return;
     let active = true;
     const q = appliedFeeCode ? `?code=${encodeURIComponent(appliedFeeCode)}` : "";
     api(`/services/${serviceNo}/fee-preview${q}`)
       .then((r) => {
-        if (active) setPlatformQuote(r?.platformFee ?? null);
+        if (active) {
+          setPlatformQuote(r?.platformFee ?? null);
+          setChargeLabels(r?.labels ?? null);
+        }
       })
       .catch(() => {
         if (active) setPlatformQuote(null);
@@ -1125,12 +1130,12 @@ export function ServiceFlow({
                       })}
                     </p>
                   ) : null}
-                  {platformFee ? (
+                  {platformFee && platformFee.source !== "disabled" ? (
                     <div className="ax-flow-platform-fee" data-testid="platform-fee">
                       <p>
                         {choose({
-                          bn: `প্ল্যাটফর্ম (ডিজিটাল সেবা) ফি: ${money(platformFee.totalMinor)} ৳${platformLang === "bilingual" ? " (বাংলা ও ইংরেজি — দুটি সনদ)" : ""}${platformFee.discountMinor > 0 ? ` — কোডে ছাড় ${money(platformFee.discountMinor)} ৳` : ""}`,
-                          en: `Platform (digital service) fee: ৳${money(platformFee.totalMinor)}${platformLang === "bilingual" ? " (Bangla and English — two certificates)" : ""}${platformFee.discountMinor > 0 ? ` — code saves ৳${money(platformFee.discountMinor)}` : ""}`,
+                          bn: `${chargeLabels?.platform?.bn ?? "ডিজিটাল সেবা ফি"}: ${money(platformFee.totalMinor)} ৳${platformLang === "bilingual" ? " (বাংলা ও ইংরেজি — দুটি সনদ)" : ""}${platformFee.discountMinor > 0 ? ` — কোডে ছাড় ${money(platformFee.discountMinor)} ৳` : ""}`,
+                          en: `${chargeLabels?.platform?.en ?? "Digital service fee"}: ৳${money(platformFee.totalMinor)}${platformLang === "bilingual" ? " (Bangla and English — two certificates)" : ""}${platformFee.discountMinor > 0 ? ` — code saves ৳${money(platformFee.discountMinor)}` : ""}`,
                         })}
                       </p>
                       <div className="ax-flow-fee-code">
@@ -1155,22 +1160,22 @@ export function ServiceFlow({
                   {feePreview.method === "ALLOWANCE" ? (
                     <p>
                       {choose({
-                        bn: `প্ল্যাটফর্ম ফি: সাবস্ক্রিপশন সুবিধা থেকে কাটা হবে — ০ ক্রেডিট। এই মাসে ব্যবহৃত ${feePreview.allowance.used} / সীমা ${feePreview.allowance.limit ?? "সীমাহীন"}।`,
-                        en: `Platform fee: covered by the subscription allowance — 0 credits. Used this month ${feePreview.allowance.used} of ${feePreview.allowance.limit ?? "unlimited"}.`,
+                        bn: `${feePreview.label?.bn ?? "অফিস সেবা ক্রেডিট"}: সাবস্ক্রিপশন সুবিধা থেকে কাটা হবে — ০ ক্রেডিট। এই মাসে ব্যবহৃত ${feePreview.allowance.used} / সীমা ${feePreview.allowance.limit ?? "সীমাহীন"}।`,
+                        en: `${feePreview.label?.en ?? "Office service credit"}: covered by the subscription allowance — 0 credits. Used this month ${feePreview.allowance.used} of ${feePreview.allowance.limit ?? "unlimited"}.`,
                       })}
                     </p>
                   ) : feePreview.method === "FREE" ? (
                     <p>
                       {choose({
-                        bn: "প্ল্যাটফর্ম ফি: এই সেবার জন্য কোনো ফি নেই।",
-                        en: "Platform fee: no fee for this service.",
+                        bn: `${feePreview.label?.bn ?? "অফিস সেবা ক্রেডিট"}: এই সেবার জন্য কোনো চার্জ নেই।`,
+                        en: `${feePreview.label?.en ?? "Office service credit"}: no charge for this service.`,
                       })}
                     </p>
                   ) : (
                     <p>
                       {choose({
-                        bn: `প্ল্যাটফর্ম ফি: অফিসের ওয়ালেট থেকে ${feePreview.credits} ক্রেডিট কাটা হবে। ওয়ালেট ব্যালেন্স: ${feePreview.walletBalance} ক্রেডিট।`,
-                        en: `Platform fee: ${feePreview.credits} credit${feePreview.credits === 1 ? "" : "s"} will be taken from the office wallet. Wallet balance: ${feePreview.walletBalance} credits.`,
+                        bn: `${feePreview.label?.bn ?? "অফিস সেবা ক্রেডিট"}: অফিসের ওয়ালেট থেকে ${feePreview.credits} ক্রেডিট কাটা হবে। ওয়ালেট ব্যালেন্স: ${feePreview.walletBalance} ক্রেডিট।`,
+                        en: `${feePreview.label?.en ?? "Office service credit"}: ${feePreview.credits} credit${feePreview.credits === 1 ? "" : "s"} will be taken from the office wallet. Wallet balance: ${feePreview.walletBalance} credits.`,
                       })}
                       {feePreview.allowance && feePreview.allowance.remaining === 0
                         ? choose({

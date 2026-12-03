@@ -44,6 +44,15 @@ type AiReplyCard =
       digitalCopyFeeBdt: number;
       officeCollectionFeeBdt: number;
       charterDays: number | null;
+      platformBnBdt?: number;
+      platformEnBdt?: number;
+      platformBilingualBdt?: number;
+      platformLabelBn?: string;
+      platformLabelEn?: string;
+      platformEnabled?: boolean;
+      officeCreditLabelBn?: string;
+      officeCreditLabelEn?: string;
+      officeCredits?: number;
     }
   | {
       type: "steps";
@@ -836,6 +845,26 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                                 `Statutory ৳${card.statutoryBdt} · Processing ৳${card.processingBdt} · Digital ৳${card.digitalCopyFeeBdt}`,
                               )}
                             </div>
+                            {/* Add-on 3: both owner-managed charges, each under its own owner-set name. */}
+                            {card.platformLabelBn ? (
+                              <div data-testid="ai-fee-platform-line">
+                                {bn ? card.platformLabelBn : card.platformLabelEn}:{" "}
+                                {card.platformEnabled === false
+                                  ? lbl("প্রযোজ্য নয়", "not charged")
+                                  : lbl(
+                                      `বাংলা ৳${card.platformBnBdt} · ইংরেজি ৳${card.platformEnBdt} · দুটোই ৳${card.platformBilingualBdt}`,
+                                      `Bangla ৳${card.platformBnBdt} · English ৳${card.platformEnBdt} · Both ৳${card.platformBilingualBdt}`,
+                                    )}
+                              </div>
+                            ) : null}
+                            {card.officeCreditLabelBn ? (
+                              <div data-testid="ai-fee-office-line">
+                                {bn ? card.officeCreditLabelBn : card.officeCreditLabelEn}:{" "}
+                                {card.officeCredits
+                                  ? lbl(`${card.officeCredits} ক্রেডিট (অফিসের ওয়ালেট থেকে)`, `${card.officeCredits} credit(s) (from the office wallet)`)
+                                  : lbl("প্রযোজ্য নয়", "not charged")}
+                              </div>
+                            ) : null}
                           </div>
                         );
                       }

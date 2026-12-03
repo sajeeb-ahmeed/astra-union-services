@@ -1,6 +1,7 @@
 import { type DB } from "./db.js";
 import { ApiError } from "./models.js";
 import { certificateFeeSettings, type CertificateLanguages } from "./certificate-fees.js";
+import { chargeSettings } from "./charge-settings.js";
 
 /**
  * Part B (Md, 3 Dec 2026): the ONE place that answers "what platform fee does
@@ -19,7 +20,7 @@ import { certificateFeeSettings, type CertificateLanguages } from "./certificate
  */
 export const DEFAULT_PLATFORM_FEE_MINOR = 1500;
 
-export type PlatformFeeSource = "union_override" | "service_schedule" | "global" | "global_default";
+export type PlatformFeeSource = "union_override" | "service_schedule" | "global" | "global_default" | "disabled";
 
 export type FeeCodeInfo = {
   code: string;
@@ -65,10 +66,14 @@ export async function basePlatformFee(
   tenantId: string | null,
   serviceNo: number,
 ): Promise<{ source: PlatformFeeSource; bnMinor: number; enMinor: number; extraMinor: number; commissionBps: number }> {
+  // Add-on 3: the owner can switch the platform fee off globally or per union.
+  const off = { source: "disabled" as const, bnMinor: 0, enMinor: 0, extraMinor: 0, commissionBps: 0 };
+  if (!(await chargeSettings(db)).platform.enabled) return off;
   if (tenantId) {
     const o = (
-      await db.query("SELECT fee_bn_minor, fee_en_minor FROM owner_union_fee_overrides WHERE tenant_id=$1", [tenantId])
+      await db.query("SELECT fee_bn_minor, fee_en_minor, platform_enabled FROM owner_union_fee_overrides WHERE tenant_id=$1", [tenantId])
     ).rows[0];
+    if (o && o.platform_enabled === false) return off;
     if (o)
       return {
         source: "union_override",

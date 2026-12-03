@@ -6,42 +6,43 @@ import path from "node:path";
 import { certificateBengaliFont, certificateBengaliFontFace } from "../src/certificate-fonts.js";
 
 /**
- * Part D #4 (Md, 3 Dec 2026): Kalpurush becomes the certificate's Bangla font
- * as soon as its file is installed; until then Noto Sans Bengali stays. The
- * stand-in file here is a copy of the bundled Noto font renamed — the test
- * proves the switch, not the typeface (no font is downloaded).
+ * Part D #4 (Md, 3 Dec 2026): Kalpurush is the certificate's Bangla font.
+ * Md supplied the file (apps/api/assets/fonts/Kalpurush.ttf); the resolver
+ * picks it up by itself, and CERTIFICATE_BENGALI_FONT=noto switches back.
  */
-test("FONT-01: without Kalpurush.ttf the bundled Noto Sans Bengali is used", () => {
-  const saved = process.env.CERTIFICATE_FONT_DIR;
-  process.env.CERTIFICATE_FONT_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "nofont-"));
+const restore = (saved: Record<string, string | undefined>) => {
+  for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
+  else process.env[k] = v;
+};
+
+test("FONT-01: the bundled Kalpurush.ttf is the certificate Bangla font for both engines", () => {
+  const font = certificateBengaliFont();
+  assert.equal(font.name, "Kalpurush");
+  assert.equal(path.basename(font.regular), "Kalpurush.ttf");
+  const head = fs.readFileSync(font.regular).subarray(0, 4).toString("hex");
+  assert.equal(head, "00010000", "a real TrueType file");
+  assert.match(certificateBengaliFontFace(), /@font-face\{font-family:'Kalpurush'/);
+});
+
+test("FONT-02: CERTIFICATE_BENGALI_FONT=noto switches back to Noto Sans Bengali", () => {
+  const saved = { CERTIFICATE_BENGALI_FONT: process.env.CERTIFICATE_BENGALI_FONT };
+  process.env.CERTIFICATE_BENGALI_FONT = "noto";
   try {
     assert.equal(certificateBengaliFont().name, "Noto Sans Bengali");
-    assert.equal(certificateBengaliFontFace(), "");
   } finally {
-    if (saved === undefined) delete process.env.CERTIFICATE_FONT_DIR;
-    else process.env.CERTIFICATE_FONT_DIR = saved;
+    restore(saved);
   }
 });
 
-test("FONT-02: dropping Kalpurush.ttf in switches both engines to it; CERTIFICATE_BENGALI_FONT=noto switches back", () => {
-  const saved = { dir: process.env.CERTIFICATE_FONT_DIR, pick: process.env.CERTIFICATE_BENGALI_FONT };
+test("FONT-03: a Kalpurush file in CERTIFICATE_FONT_DIR is found first", () => {
+  const saved = { CERTIFICATE_FONT_DIR: process.env.CERTIFICATE_FONT_DIR };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kalpurush-"));
-  const noto = certificateBengaliFont().regular; // resolves the bundled file
-  fs.copyFileSync(noto, path.join(dir, "Kalpurush.ttf"));
+  fs.copyFileSync(certificateBengaliFont().regular, path.join(dir, "Kalpurush.ttf"));
   process.env.CERTIFICATE_FONT_DIR = dir;
   try {
-    const font = certificateBengaliFont();
-    assert.equal(font.name, "Kalpurush");
-    assert.equal(path.basename(font.regular), "Kalpurush.ttf");
-    assert.equal(font.bold, font.regular, "a single-weight Kalpurush serves bold too");
-    assert.match(certificateBengaliFontFace(), /@font-face\{font-family:'Kalpurush'/);
-    process.env.CERTIFICATE_BENGALI_FONT = "noto";
-    assert.equal(certificateBengaliFont().name, "Noto Sans Bengali");
+    assert.equal(path.dirname(certificateBengaliFont().regular), dir);
   } finally {
-    if (saved.dir === undefined) delete process.env.CERTIFICATE_FONT_DIR;
-    else process.env.CERTIFICATE_FONT_DIR = saved.dir;
-    if (saved.pick === undefined) delete process.env.CERTIFICATE_BENGALI_FONT;
-    else process.env.CERTIFICATE_BENGALI_FONT = saved.pick;
+    restore(saved);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -6632,6 +6632,377 @@ const ROUTES = [
   },
   {
     "method": "get",
+    "path": "/api/v1/owner/certificate-studio/starter",
+    "summary": "Starter certificate design (Owner only)",
+    "description": "Add-on 2: a clean layout that passes the certificate guardrails, to build a new format from.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "certificate-studio-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
+    "method": "get",
+    "path": "/api/v1/owner/certificate-formats",
+    "summary": "Certificate formats, assignments and services (Owner only)",
+    "description": "Add-on 2: every format with its latest version, issued count and the services it is assigned to.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "certificate-studio-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
+    "method": "get",
+    "path": "/api/v1/owner/certificate-formats/{id}",
+    "summary": "One certificate format with its versions and a design (Owner only)",
+    "description": "Add-on 2: ?version=N returns that version's design (default: latest).",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "certificate-studio-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "404:FORMAT_NOT_FOUND"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
+    "method": "post",
+    "path": "/api/v1/owner/certificate-formats",
+    "summary": "Create a certificate format (Owner only)",
+    "description": "Add-on 2: version 1 from the given design or the starter; the design must pass the guardrails.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "certificate-studio-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      201
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "422:DESIGN_GUARDRAIL"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "post",
+    "path": "/api/v1/owner/certificate-formats/{id}/versions",
+    "summary": "Save a new version of a format (Owner only)",
+    "description": "Add-on 2: append-only; certificates already issued keep their version.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "certificate-studio-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      201
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "404:FORMAT_NOT_FOUND",
+      "422:DESIGN_GUARDRAIL"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "patch",
+    "path": "/api/v1/owner/certificate-formats/{id}",
+    "summary": "Rename or archive a format (Owner only)",
+    "description": "Add-on 2: an assigned format cannot be archived.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "certificate-studio-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "404:FORMAT_NOT_FOUND",
+      "409:FORMAT_IN_USE"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "put",
+    "path": "/api/v1/owner/certificate-format-assignments/{scope}",
+    "summary": "Assign a format to a service or globally (Owner only)",
+    "description": "Add-on 2: scope is global or service:N; formatId null returns that scope to Template v7.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "certificate-studio-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "404:FORMAT_NOT_FOUND"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "post",
+    "path": "/api/v1/owner/certificate-studio/preview",
+    "summary": "Preview a design with sample data (Owner only)",
+    "description": "Add-on 2: the issuance renderer; html or pdf-base64; 422 lists guardrail issues.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "certificate-studio-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "422:DESIGN_GUARDRAIL"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "get",
+    "path": "/api/v1/owner/charge-settings",
+    "summary": "Both charges' owner settings (Owner only)",
+    "description": "Add-on 3: platform fee and office credit charge — on/off, office default credits, distinct labels, office credit union overrides.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "platform-fee-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
+    "method": "put",
+    "path": "/api/v1/owner/charge-settings",
+    "summary": "Change both charges' settings (Owner only)",
+    "description": "Add-on 3: on/off, office default credits and labels; the two labels must differ.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "platform-fee-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "422:CHARGE_LABELS_NOT_DISTINCT"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "put",
+    "path": "/api/v1/owner/office-credit/unions/{tenantId}",
+    "summary": "Office credit for one union: custom credits or off (Owner only)",
+    "description": "Add-on 3.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "platform-fee-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "404:OFFICE_NOT_FOUND"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "delete",
+    "path": "/api/v1/owner/office-credit/unions/{tenantId}",
+    "summary": "Remove a union's office credit override (Owner only)",
+    "description": "Add-on 3: the union returns to the global setting.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "platform-fee-routes.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "404:OVERRIDE_NOT_FOUND"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "get",
+    "path": "/api/v1/public/charge-labels",
+    "summary": "Citizen-facing names of both charges",
+    "description": "Add-on 3: the owner-set Bangla/English labels and on/off of the platform fee and the office credit charge.",
+    "tag": "Public",
+    "visibility": "public",
+    "source": "platform-fee-routes.ts",
+    "roles": [],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": false,
+    "usesAuth": false,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
+    "method": "get",
     "path": "/api/v1/office/apply-payments",
     "summary": "List recorded apply-time fee payments for the office",
     "description": "Lists manual/gateway/wallet apply-time payment records scoped to the caller's office.",

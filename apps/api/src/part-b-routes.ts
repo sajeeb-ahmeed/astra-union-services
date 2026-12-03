@@ -20,6 +20,7 @@ import { resolveCertificateAssets } from "./certificate-assets.js";
 import { certificateFeeSettings } from "./certificate-fees.js";
 import { resolveServiceFeeSchedule } from "./part-c-phase1-routes.js";
 import { quotePlatformFee, type PlatformFeeQuote } from "./platform-fee.js";
+import { chargeSettings, resolveOfficeCredit } from "./charge-settings.js";
 import {
   citizenDataAvailable,
   decryptNumber,
@@ -186,6 +187,15 @@ partBRouter.get(
           bilingual: asBreakdown(quotes.bilingual),
         },
         platformFee: quotes,
+        // Add-on 3: both charges, each with the owner's own label.
+        labels: await (async () => {
+          const s = await chargeSettings(db);
+          return {
+            platform: { bn: s.platform.labelBn, en: s.platform.labelEn, enabled: s.platform.enabled },
+            office: { bn: s.office.labelBn, en: s.office.labelEn, enabled: s.office.enabled },
+          };
+        })(),
+        officeCredit: await resolveOfficeCredit(db, a.tenantId, no),
         orderPolicyConfigured: Boolean(policy),
         orderPolicy: policy ? camelRow(policy) : null,
         walletBalanceMinor: wallet ? Number(wallet.balance_minor) : null,

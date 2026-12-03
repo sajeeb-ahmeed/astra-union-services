@@ -107,6 +107,7 @@ const CertificateFeeDecision = lazyWithRetry(() => import("./CertificateFee.js")
 const OwnerCertificateFees = lazyWithRetry(() => import("./OwnerCertificateFees.js"), (m) => m.OwnerCertificateFees);
 const OwnerPlatformFees = lazyWithRetry(() => import("./OwnerPlatformFees.js"), (m) => m.OwnerPlatformFees);
 const PartCCertificateBuilder = lazyWithRetry(() => import("./PartCCertificateBuilder.js"), (m) => m.PartCCertificateBuilder);
+const OwnerCertificateStudio = lazyWithRetry(() => import("./OwnerCertificateStudio.js"), (m) => m.OwnerCertificateStudio);
 const OwnerAnalyticsCharts = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.OwnerAnalyticsCharts);
 const HelpdeskPanel = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.HelpdeskPanel);
 const AdminTicketsPanel = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.AdminTicketsPanel);
@@ -6106,6 +6107,7 @@ export function WorkspaceApp({
                     <OwnerCertificateFees />
                     <OwnerPlatformFees />
                     <PartCCertificateBuilder />
+                    <OwnerCertificateStudio />
                     <OwnerServiceFeesPanel />
                     <OwnerWalletQueues />
                   </React.Suspense>

@@ -2,6 +2,7 @@ import { serviceCatalog } from "@astra/shared-schemas";
 import type { AiUserMemoryState } from "./ai-crypto.js";
 import { maskPersonName, normalizeBanglaDigits } from "./ai-security.js";
 import { quotePlatformFee } from "./platform-fee.js";
+import { chargeSettings, resolveOfficeCredit } from "./charge-settings.js";
 import { pool, transaction } from "./db.js";
 import type { Auth } from "./app.js";
 
@@ -51,6 +52,14 @@ export type AiReplyCard =
       /** Union office fee (statutory + processing); 0 when no office is known (guests). */
       officeFeeBdt: number;
       feeSource: string;
+      /** Add-on 3: the owner's labels and the office credit charge, from the same resolvers. */
+      platformLabelBn: string;
+      platformLabelEn: string;
+      platformEnabled: boolean;
+      officeCreditLabelBn: string;
+      officeCreditLabelEn: string;
+      officeCredits: number;
+      officeCreditSource: string;
     }
   | {
       type: "steps";
@@ -609,6 +618,8 @@ export async function buildFeeCardForService(
   ).rows[0];
   // Part A #2 + Part B: the same resolver the fee step and the submit use.
   const tenantId = auth?.tenantId ?? null;
+  const charges = await chargeSettings(pool);
+  const officeCredit = await resolveOfficeCredit(pool, tenantId, serviceNo);
   const [qBn, qEn, qBoth] = await Promise.all(
     (["bn", "en", "bilingual"] as const).map((languages) =>
       quotePlatformFee(pool, { tenantId, serviceNo, languages }),
@@ -631,6 +642,13 @@ export async function buildFeeCardForService(
     officeEn: selected?.name_en,
     ...calc,
     feeSource: qBn.source,
+    platformLabelBn: charges.platform.labelBn,
+    platformLabelEn: charges.platform.labelEn,
+    platformEnabled: qBn.source !== "disabled",
+    officeCreditLabelBn: charges.office.labelBn,
+    officeCreditLabelEn: charges.office.labelEn,
+    officeCredits: officeCredit.price,
+    officeCreditSource: officeCredit.source,
   };
 }
 

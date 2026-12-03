@@ -277,3 +277,82 @@ test("PFEE-03: an owner coupon discounts and a subscription code makes it free; 
   assert.equal(codes.find((c: any) => c.code === coupon).uses, 1);
   assert.equal(codes.find((c: any) => c.code === sub).uses, 1);
 });
+
+test("PFEE-04 (add-on 3): both charges are owner-managed — amount, on/off, union override, distinct labels — and the fee step and AI follow", async () => {
+  const settingsBefore = (await req("GET", "/owner/charge-settings", undefined, owner)).body;
+  try {
+    // Labels must differ.
+    const same = await req(
+      "PUT",
+      "/owner/charge-settings",
+      { platform: { labelBn: "একই নাম", labelEn: "Same name" }, office: { labelBn: "একই নাম", labelEn: "Other" }, reason: "QA same labels" },
+      owner,
+    );
+    assert.equal(same.status, 422);
+    assert.equal(same.body.error.code, "CHARGE_LABELS_NOT_DISTINCT");
+    const saved = await req(
+      "PUT",
+      "/owner/charge-settings",
+      {
+        platform: { enabled: true, labelBn: "ডিজিটাল সেবা চার্জ", labelEn: "Digital service charge" },
+        office: { enabled: true, defaultCredits: 2, labelBn: "অফিস ক্রেডিট খরচ", labelEn: "Office credit cost" },
+        reason: "QA labels and office default",
+      },
+      owner,
+    );
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal((await req("PUT", "/owner/charge-settings", { office: { enabled: false }, reason: "not owner" }, other.staff)).status, 403);
+
+    const fp = (await req("GET", `/fee-preview?serviceNo=${SERVICE}`, undefined, other.staff)).body;
+    assert.deepEqual(fp.label, { bn: "অফিস ক্রেডিট খরচ", en: "Office credit cost" });
+    const p = await preview(other);
+    assert.equal(p.labels.platform.bn, "ডিজিটাল সেবা চার্জ");
+    assert.notEqual(p.labels.platform.bn, p.labels.office.bn);
+    const card1 = await buildFeeCardForService(SERVICE, { userId: other.citizen.user.id, tenantId: other.tenant.id, role: "citizen" } as any);
+    assert.equal(card1?.platformLabelBn, "ডিজিটাল সেবা চার্জ");
+    assert.equal(card1?.officeCreditLabelBn, "অফিস ক্রেডিট খরচ");
+    // A service's own published credit price outranks the owner's global default.
+    const servicePrice = (await admin.query("SELECT price_credits FROM service_credit_prices WHERE service_no=$1 ORDER BY version DESC LIMIT 1", [SERVICE])).rows[0];
+    assert.equal(card1?.officeCredits, servicePrice ? Number(servicePrice.price_credits) : 2, "service price, else the owner's global default");
+
+    // Office credit: union override 5, then off for the union, then off globally.
+    const ov = await req("PUT", `/owner/office-credit/unions/${other.tenant.id}`, { enabled: true, priceCredits: 5, reason: "QA union credits" }, owner);
+    assert.equal(ov.status, 200, JSON.stringify(ov.body));
+    assert.equal((await preview(other)).officeCredit.price, 5);
+    assert.equal((await buildFeeCardForService(SERVICE, { userId: other.citizen.user.id, tenantId: other.tenant.id, role: "citizen" } as any))?.officeCredits, 5);
+    await req("PUT", `/owner/office-credit/unions/${other.tenant.id}`, { enabled: false, priceCredits: null, reason: "QA union credits off" }, owner);
+    assert.deepEqual((await preview(other)).officeCredit, { price: 0, version: 0, source: "union_off" });
+    await req("DELETE", `/owner/office-credit/unions/${other.tenant.id}`, { reason: "QA remove" }, owner);
+    await req("PUT", "/owner/charge-settings", { office: { enabled: false }, reason: "QA office off" }, owner);
+    assert.equal((await preview(other)).officeCredit.source, "global_off");
+
+    // Platform fee: off for one union, then off globally — the citizen pays nothing for it.
+    await req("PUT", `/owner/platform-fees/unions/${other.tenant.id}`, { feeBnMinor: 0, feeEnMinor: 0, platformEnabled: false, reason: "QA platform off" }, owner);
+    const off = await preview(other);
+    assert.equal(off.platformFee.bn.source, "disabled");
+    assert.equal(off.platformFee.bn.totalMinor, 0);
+    assert.equal((await buildFeeCardForService(SERVICE, { userId: other.citizen.user.id, tenantId: other.tenant.id, role: "citizen" } as any))?.platformEnabled, false);
+    assert.equal((await preview(office)).platformFee.bn.source !== "disabled", true, "other unions unaffected");
+    await req("DELETE", `/owner/platform-fees/unions/${other.tenant.id}`, { reason: "QA remove" }, owner);
+    await req("PUT", "/owner/charge-settings", { platform: { enabled: false }, reason: "QA platform off globally" }, owner);
+    assert.equal((await preview(office)).platformFee.bn.totalMinor, 0);
+    const id = await draft(office, "bn");
+    assert.equal((await submit(office, id, {})).status, 200);
+    const row = await payment(id);
+    assert.equal(row.fee_source, "disabled");
+    assert.equal(Number(row.platform_fee_minor), 0);
+  } finally {
+    await req(
+      "PUT",
+      "/owner/charge-settings",
+      {
+        platform: { enabled: settingsBefore.platform.enabled, labelBn: settingsBefore.platform.labelBn, labelEn: settingsBefore.platform.labelEn },
+        office: { enabled: settingsBefore.office.enabled, labelBn: settingsBefore.office.labelBn, labelEn: settingsBefore.office.labelEn },
+        reason: "Restore after QA",
+      },
+      owner,
+    );
+    await admin.query("DELETE FROM platform_settings WHERE key='office_credit_default_price'");
+  }
+});
+
