@@ -197,6 +197,18 @@ export async function generatePdf(
     // the black modules stays ~19:1 — fully scannable.
     color: { dark: "#000000ff", light: `${CERT_PAPER_BG}ff` },
   });
+  // Design studio (add-on 2): an owner format renders through Chromium with a
+  // white-backed QR (the format may use any page colour; the QR stays crisp).
+  if (input.studioFormat) {
+    const { renderStudioHtml } = await import("./certificate-studio.js");
+    const studioQr = await QRCode.toDataURL(qrUrl, {
+      width: 360,
+      errorCorrectionLevel: "H",
+      margin: 2,
+      color: { dark: "#000000ff", light: "#ffffffff" },
+    });
+    return renderHtmlPdf(renderStudioHtml(input.studioFormat.design, input, studioQr));
+  }
   if (version === DEMO_TEMPLATE_VERSION && pdfEngine() === "react-pdf") {
     const { renderCertificatePdfReact } = await import("./pdf-react.js");
     await acquireRenderer();

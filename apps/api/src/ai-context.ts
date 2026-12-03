@@ -1,7 +1,8 @@
 import { serviceCatalog } from "@astra/shared-schemas";
 import type { AiUserMemoryState } from "./ai-crypto.js";
 import { maskPersonName, normalizeBanglaDigits } from "./ai-security.js";
-import { certificateFeeSettings } from "./certificate-fees.js";
+import { quotePlatformFee } from "./platform-fee.js";
+import { chargeSettings, resolveOfficeCredit } from "./charge-settings.js";
 import { pool, transaction } from "./db.js";
 import type { Auth } from "./app.js";
 
@@ -43,7 +44,22 @@ export type AiReplyCard =
       emergencySurchargeBdt: number;
       digitalCopyFeeBdt: number;
       officeCollectionFeeBdt: number;
-      charterDays: number;
+      /** Null when no office, union or owner setting gives a day count (never invented). */
+      charterDays: number | null;
+      platformBnBdt: number;
+      platformEnBdt: number;
+      platformBilingualBdt: number;
+      /** Union office fee (statutory + processing); 0 when no office is known (guests). */
+      officeFeeBdt: number;
+      feeSource: string;
+      /** Add-on 3: the owner's labels and the office credit charge, from the same resolvers. */
+      platformLabelBn: string;
+      platformLabelEn: string;
+      platformEnabled: boolean;
+      officeCreditLabelBn: string;
+      officeCreditLabelEn: string;
+      officeCredits: number;
+      officeCreditSource: string;
     }
   | {
       type: "steps";
@@ -96,8 +112,14 @@ export interface AiStatusNotification {
 }
 
 const BANGLISH_MAP: Record<string, string[]> = {
-  warish: ["ওয়ারিশ", "উত্তরাধিকার", "heirship"],
-  oyarish: ["ওয়ারিশ", "উত্তরাধিকার", "heirship"],
+  // ওয়ারিশ (3) and উত্তরাধিকার (4) are different services: never map one to both.
+  warish: ["ওয়ারিশ", "heirs"],
+  oyarish: ["ওয়ারিশ", "heirs"],
+  uttoradhikar: ["উত্তরাধিকার", "succession"],
+  tax: ["ট্যাক্স", "কর"],
+  license: ["লাইসেন্স", "license"],
+  licence: ["লাইসেন্স", "license"],
+  voter: ["ভোটার", "voter"],
   nagorik: ["নাগরিকত্ব", "citizenship", "নাগরিক"],
   nagarik: ["নাগরিকত্ব", "citizenship", "নাগরিক"],
   mrittu: ["মৃত্যু", "death"],
@@ -149,7 +171,6 @@ const GENERIC_SERVICE_WORDS = new Set([
   "সেবা",
   "নাম",
   "বাংলা",
-  "নতুন",
   "একটা",
   "একটি",
   "থাকবে",
@@ -161,30 +182,115 @@ const GENERIC_SERVICE_WORDS = new Set([
   "abedon",
 ]);
 
-export function findMatchingServices(queryText: string, limit = 4) {
+/**
+ * Words in a service NAME that do not identify the service (every service
+ * is a "সনদ"/"প্রত্যয়ন"/"certificate"). Distinctive words are what is left.
+ */
+const NAME_FILLER_WORDS = new Set(
+  ["সনদ", "সনদপত্র", "প্রত্যয়ন", "certificate", "attestation", "of", "the", "while"].map((w) =>
+    w.normalize("NFC"),
+  ),
+);
+
+const GENERIC_QUERY_WORDS = new Set([...GENERIC_SERVICE_WORDS].map((w) => w.normalize("NFC")));
+
+function nameWords(name: string): string[] {
+  return name
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[()]/g, " ")
+    .split(/[\s-]+/)
+    .filter((w) => w.length >= 2 && !NAME_FILLER_WORDS.has(w));
+}
+
+/**
+ * A query word matches a service-name word when they are equal, or when one
+ * is the other plus a short Bangla inflection (সনদের ← সনদ, তালিকায় ←
+ * তালিকা, আয়ের ← আয়). Substrings in the middle of a word never match — that
+ * is what attached service 31 ("অবিবাহিত অবস্থায় মৃত্যু") to "আমার আবেদনের
+ * অবস্থা কীভাবে দেখব?".
+ */
+function wordMatches(queryWord: string, serviceWord: string): boolean {
+  if (queryWord === serviceWord) return true;
+  const [short, long] =
+    queryWord.length <= serviceWord.length ? [queryWord, serviceWord] : [serviceWord, queryWord];
+  return short.length >= 3 && long.startsWith(short) && long.length - short.length <= 3;
+}
+
+export type ServiceMatchConfidence = "high" | "medium" | "none";
+
+export interface ServiceMatchResult {
+  /** high: one named service (by number, or every distinctive name word). */
+  confidence: ServiceMatchConfidence;
+  /** The service the question is about — set only when confidence is high. */
+  primary: (typeof serviceCatalog)[number] | null;
+  /** Medium: the services the question could mean (for a clarifying question). */
+  candidates: Array<(typeof serviceCatalog)[number]>;
+}
+
+const SERVICE_NAME_WORDS = new Map(
+  serviceCatalog.map((svc) => [
+    svc.service_no,
+    { bn: nameWords(svc.name_bn), en: nameWords(svc.name_en) },
+  ]),
+);
+
+/**
+ * Part A #1 (SPARK, live r24): a fee card and steps attach only when the
+ * question names ONE service with high confidence — its number ("সেবা ৩১",
+ * "service 31", "৩১ নং") or all of its distinctive name words in either
+ * language. A partial match (e.g. "ভোটার", "লাইসেন্স") is medium: the
+ * assistant asks which service is meant instead of guessing. Anything
+ * weaker is a general question and gets text only.
+ */
+export function matchServicesWithConfidence(queryText: string): ServiceMatchResult {
   const normalized = normalizeBanglaDigits(queryText.normalize("NFC"));
-  const explicitNoMatch = normalized.match(/(?:সেবা|service|no\.?|নং|#)\s*[-:]?\s*(\d{1,2})\b/i);
-  const explicitNo = explicitNoMatch ? Number(explicitNoMatch[1]) : null;
-  const tokens = expandBanglishTokens(normalized);
+  const explicitNoMatch = normalized.match(
+    /(?:সেবা|service|no\.?|নং|#)\s*[-:]?\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:নং|নম্বর)\s*(?:সেবা|service)?/i,
+  );
+  const explicitNo = explicitNoMatch ? Number(explicitNoMatch[1] ?? explicitNoMatch[2]) : null;
+  const explicit = explicitNo ? serviceCatalog.find((s) => s.service_no === explicitNo) : undefined;
+  if (explicit) return { confidence: "high", primary: explicit, candidates: [explicit] };
 
-  const scored = serviceCatalog.map((svc) => {
-    let score = 0;
-    if (explicitNo && svc.service_no === explicitNo) score += 50;
-    const bn = svc.name_bn.normalize("NFC").toLowerCase();
-    const en = svc.name_en.toLowerCase();
-    for (const tok of tokens) {
-      if (GENERIC_SERVICE_WORDS.has(tok)) continue;
-      if (bn.includes(tok)) score += 6;
-      if (en.includes(tok)) score += 5;
-    }
-    return { svc, score };
-  });
+  const tokens = expandBanglishTokens(normalized).filter((t) => !GENERIC_QUERY_WORDS.has(t));
+  const scored = serviceCatalog
+    .map((svc) => {
+      const words = SERVICE_NAME_WORDS.get(svc.service_no)!;
+      const coverage = (list: string[]) => {
+        if (list.length === 0) return { matched: 0, ratio: 0 };
+        const matched = list.filter((w) => tokens.some((t) => wordMatches(t, w))).length;
+        return { matched, ratio: matched / list.length };
+      };
+      const bn = coverage(words.bn);
+      const en = coverage(words.en);
+      const best = bn.ratio >= en.ratio ? bn : en;
+      return { svc, matched: best.matched, ratio: best.ratio };
+    })
+    .filter((s) => s.matched > 0)
+    // More matched name words first, then the larger share of the name.
+    .sort((a, b) => b.matched - a.matched || b.ratio - a.ratio || a.svc.service_no - b.svc.service_no);
 
-  return scored
-    .filter((s) => s.score > 0)
-    .sort((a, b) => b.score - a.score || a.svc.service_no - b.svc.service_no)
-    .slice(0, limit)
+  const top = scored[0];
+  if (!top) return { confidence: "none", primary: null, candidates: [] };
+  // Decisive only when the best service's whole distinctive name was asked
+  // for and no other service matched the same words just as fully.
+  const tie = scored.some((s) => s !== top && s.matched === top.matched && s.ratio === top.ratio);
+  if (top.ratio === 1 && !tie) return { confidence: "high", primary: top.svc, candidates: [top.svc] };
+  // Medium: at least half of some service's name, or a word several
+  // services share (ভোটার, লাইসেন্স) — offer those services to choose from.
+  const plausible = scored
+    .filter((s) => s.ratio >= 0.5 || (s.matched === top.matched && top.ratio >= 0.25))
+    .slice(0, 4)
     .map((s) => s.svc);
+  if (top.ratio >= 0.5 || plausible.length > 1)
+    return { confidence: "medium", primary: null, candidates: plausible };
+  return { confidence: "none", primary: null, candidates: [] };
+}
+
+/** Services the question could be about, best first (any confidence above none). */
+export function findMatchingServices(queryText: string, limit = 4) {
+  const r = matchServicesWithConfidence(queryText);
+  return (r.primary ? [r.primary] : r.candidates).slice(0, limit);
 }
 
 export function detectUserIntents(
@@ -272,22 +378,27 @@ export function computeFeeTotalsFromRow(
     union_fee_en_minor?: number;
     charter_days?: number;
     union_charter_days?: number;
+    default_charter_days?: number | null;
   } | null,
-  certFees: { feeBnMinor: number; feeEnMinor: number },
+  /** Part B: the platform fee the submit charges (platform-fee.ts), per language choice. */
+  platform: { bnMinor: number; enMinor: number; bilingualMinor: number },
 ) {
   const minorToBdt = (m: number) => Math.round((m || 0) / 100);
   const statutory = row?.statutory_fee_minor ?? 0;
   const processing = row?.processing_fee_minor ?? 0;
-  const unionBn = row?.union_fee_bn_minor ?? 0;
-  const unionEn = row?.union_fee_en_minor ?? 0;
+  // Part A #2: the card shows only what is actually charged — the union office
+  // fee from its order policy (statutory + processing) plus the owner-set
+  // platform fee. (The union_fee_* tariff columns of migration 094 are not
+  // charged anywhere, so they are no longer shown as a fee.)
   const baseCommon = statutory + processing;
-  const bnFeeMinor = baseCommon + (unionBn > 0 ? unionBn : certFees.feeBnMinor);
-  const enFeeMinor = baseCommon + (unionEn > 0 ? unionEn : certFees.feeEnMinor);
-  const bilingualMinor =
-    baseCommon +
-    (unionBn > 0 ? unionBn : certFees.feeBnMinor) +
-    (unionEn > 0 ? unionEn : certFees.feeEnMinor);
+  const bnFeeMinor = baseCommon + platform.bnMinor;
+  const enFeeMinor = baseCommon + platform.enMinor;
+  const bilingualMinor = baseCommon + platform.bilingualMinor;
   return {
+    platformBnBdt: minorToBdt(platform.bnMinor),
+    platformEnBdt: minorToBdt(platform.enMinor),
+    platformBilingualBdt: minorToBdt(platform.bilingualMinor),
+    officeFeeBdt: minorToBdt(baseCommon),
     bnTotalBdt: minorToBdt(bnFeeMinor),
     enTotalBdt: minorToBdt(enFeeMinor),
     bilingualTotalBdt: minorToBdt(bilingualMinor),
@@ -296,7 +407,17 @@ export function computeFeeTotalsFromRow(
     emergencySurchargeBdt: minorToBdt(row?.emergency_surcharge_minor ?? 0),
     digitalCopyFeeBdt: minorToBdt(row?.digital_copy_fee_minor ?? 0),
     officeCollectionFeeBdt: minorToBdt(row?.office_collection_fee_minor ?? 0),
-    charterDays: row?.union_charter_days && row.union_charter_days > 0 ? row.union_charter_days : (row?.charter_days ?? 7),
+    // Part A #1 report: this used to fall back to a hardcoded 7 — the "৭ কর্মদিবস"
+    // on every fee card came from code, not system data. Now: union days →
+    // office policy → owner default (service_global_controls) → none.
+    charterDays:
+      row?.union_charter_days && row.union_charter_days > 0
+        ? row.union_charter_days
+        : row?.charter_days && row.charter_days > 0
+          ? row.charter_days
+          : row?.default_charter_days && row.default_charter_days > 0
+            ? row.default_charter_days
+            : null,
   };
 }
 
@@ -468,18 +589,19 @@ export async function buildFeeCardForService(
 ): Promise<Extract<AiReplyCard, { type: "fee" }> | null> {
   const svc = serviceCatalog.find((s) => s.service_no === serviceNo);
   if (!svc) return null;
-  const certFees = await certificateFeeSettings(pool);
-
   const infoRows = (
     await pool.query("SELECT * FROM public_service_office_info($1)", [serviceNo])
   ).rows.filter((r) => !process.env.ISSUANCE_MODE || process.env.ISSUANCE_MODE !== "official" || !r.demo);
 
-  let selected = infoRows[0] ?? null;
+  // Part A #8: a guest has no union, so no office fee is shown (it used to be
+  // the first office in the directory — another union's fees). Signed-in
+  // users see their own office.
+  let selected: any = null;
   let unionConfigRow: { union_fee_bn_minor?: number; union_fee_en_minor?: number; union_charter_days?: number } | null = null;
   if (auth?.tenantId) {
     const slugRow = (await pool.query("SELECT slug, name_bn, name_en FROM tenants WHERE id = $1", [auth.tenantId])).rows[0];
     if (slugRow) {
-      selected = infoRows.find((r) => r.slug === slugRow.slug) ?? { ...selected, name_bn: slugRow.name_bn, name_en: slugRow.name_en };
+      selected = infoRows.find((r) => r.slug === slugRow.slug) ?? { name_bn: slugRow.name_bn, name_en: slugRow.name_en };
     }
     unionConfigRow =
       (
@@ -491,9 +613,25 @@ export async function buildFeeCardForService(
       ).rows[0] ?? null;
   }
 
+  const globalControl = (
+    await pool.query("SELECT default_charter_days FROM service_global_controls WHERE service_no = $1", [serviceNo])
+  ).rows[0];
+  // Part A #2 + Part B: the same resolver the fee step and the submit use.
+  const tenantId = auth?.tenantId ?? null;
+  const charges = await chargeSettings(pool);
+  const officeCredit = await resolveOfficeCredit(pool, tenantId, serviceNo);
+  const [qBn, qEn, qBoth] = await Promise.all(
+    (["bn", "en", "bilingual"] as const).map((languages) =>
+      quotePlatformFee(pool, { tenantId, serviceNo, languages }),
+    ),
+  );
   const calc = computeFeeTotalsFromRow(
-    selected || unionConfigRow ? { ...(selected ?? {}), ...(unionConfigRow ?? {}) } : null,
-    certFees,
+    {
+      ...(selected ?? {}),
+      ...(unionConfigRow ?? {}),
+      default_charter_days: globalControl?.default_charter_days ?? null,
+    },
+    { bnMinor: qBn.totalMinor, enMinor: qEn.totalMinor, bilingualMinor: qBoth.totalMinor },
   );
   return {
     type: "fee",
@@ -503,6 +641,14 @@ export async function buildFeeCardForService(
     officeBn: selected?.name_bn,
     officeEn: selected?.name_en,
     ...calc,
+    feeSource: qBn.source,
+    platformLabelBn: charges.platform.labelBn,
+    platformLabelEn: charges.platform.labelEn,
+    platformEnabled: qBn.source !== "disabled",
+    officeCreditLabelBn: charges.office.labelBn,
+    officeCreditLabelEn: charges.office.labelEn,
+    officeCredits: officeCredit.price,
+    officeCreditSource: officeCredit.source,
   };
 }
 

@@ -378,6 +378,34 @@ export function ServiceFlow({
       active = false;
     };
   }, [step, serviceNo]);
+  // Part B (Md, 3 Dec 2026): the owner-set platform fee for this service and
+  // the chosen language(s), with an optional coupon / subscription code. The
+  // same server resolver charges it at submit, so the shown amount is final.
+  const [feeCodeInput, setFeeCodeInput] = useState("");
+  const [appliedFeeCode, setAppliedFeeCode] = useState("");
+  const [platformQuote, setPlatformQuote] = useState<any>(null);
+  // Add-on 3: the owner's distinct names for the two charges.
+  const [chargeLabels, setChargeLabels] = useState<any>(null);
+  useEffect(() => {
+    if (step !== 3) return;
+    let active = true;
+    const q = appliedFeeCode ? `?code=${encodeURIComponent(appliedFeeCode)}` : "";
+    api(`/services/${serviceNo}/fee-preview${q}`)
+      .then((r) => {
+        if (active) {
+          setPlatformQuote(r?.platformFee ?? null);
+          setChargeLabels(r?.labels ?? null);
+        }
+      })
+      .catch(() => {
+        if (active) setPlatformQuote(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [step, serviceNo, appliedFeeCode]);
+  const platformLang = (effectiveDeliveryLanguage(payload) || "bn") as "bn" | "en" | "bilingual";
+  const platformFee = platformQuote?.[platformLang] ?? null;
   // FULL-UIUX-01 (FE S8): when the office has no fee policy, the fee step
   // has nothing to ask — it is skipped in both directions.
   const [feeSkipped, setFeeSkipped] = useState(false);
@@ -657,6 +685,7 @@ export function ServiceFlow({
           action: "submit",
           ...(paymentGateway ? { applyGateway: paymentGateway } : {}),
           ...(langChoice ? { certificateLanguages: langChoice } : {}),
+          ...(appliedFeeCode && platformFee && !platformFee.codeError ? { feeCode: appliedFeeCode } : {}),
         });
         setResult({ id, reference, state: "SUBMITTED" });
         setRestorableDraft(null);
@@ -1101,25 +1130,52 @@ export function ServiceFlow({
                       })}
                     </p>
                   ) : null}
+                  {platformFee && platformFee.source !== "disabled" ? (
+                    <div className="ax-flow-platform-fee" data-testid="platform-fee">
+                      <p>
+                        {choose({
+                          bn: `${chargeLabels?.platform?.bn ?? "ডিজিটাল সেবা ফি"}: ${money(platformFee.totalMinor)} ৳${platformLang === "bilingual" ? " (বাংলা ও ইংরেজি — দুটি সনদ)" : ""}${platformFee.discountMinor > 0 ? ` — কোডে ছাড় ${money(platformFee.discountMinor)} ৳` : ""}`,
+                          en: `${chargeLabels?.platform?.en ?? "Digital service fee"}: ৳${money(platformFee.totalMinor)}${platformLang === "bilingual" ? " (Bangla and English — two certificates)" : ""}${platformFee.discountMinor > 0 ? ` — code saves ৳${money(platformFee.discountMinor)}` : ""}`,
+                        })}
+                      </p>
+                      <div className="ax-flow-fee-code">
+                        <label htmlFor="flow-fee-code">{choose({ bn: "কুপন / সাবস্ক্রিপশন কোড (থাকলে)", en: "Coupon / subscription code (if any)" })}</label>
+                        <input
+                          id="flow-fee-code"
+                          value={feeCodeInput}
+                          maxLength={32}
+                          onChange={(e) => setFeeCodeInput(e.target.value.toUpperCase())}
+                        />
+                        <button type="button" className="secondary" onClick={() => setAppliedFeeCode(feeCodeInput.trim())}>
+                          {choose({ bn: "কোড প্রয়োগ", en: "Apply code" })}
+                        </button>
+                      </div>
+                      {platformFee.codeError ? (
+                        <p className="error" role="alert">
+                          {choose({ bn: platformFee.codeError.reasonBn, en: platformFee.codeError.reasonEn })}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {feePreview.method === "ALLOWANCE" ? (
                     <p>
                       {choose({
-                        bn: `প্ল্যাটফর্ম ফি: সাবস্ক্রিপশন সুবিধা থেকে কাটা হবে — ০ ক্রেডিট। এই মাসে ব্যবহৃত ${feePreview.allowance.used} / সীমা ${feePreview.allowance.limit ?? "সীমাহীন"}।`,
-                        en: `Platform fee: covered by the subscription allowance — 0 credits. Used this month ${feePreview.allowance.used} of ${feePreview.allowance.limit ?? "unlimited"}.`,
+                        bn: `${feePreview.label?.bn ?? "অফিস সেবা ক্রেডিট"}: সাবস্ক্রিপশন সুবিধা থেকে কাটা হবে — ০ ক্রেডিট। এই মাসে ব্যবহৃত ${feePreview.allowance.used} / সীমা ${feePreview.allowance.limit ?? "সীমাহীন"}।`,
+                        en: `${feePreview.label?.en ?? "Office service credit"}: covered by the subscription allowance — 0 credits. Used this month ${feePreview.allowance.used} of ${feePreview.allowance.limit ?? "unlimited"}.`,
                       })}
                     </p>
                   ) : feePreview.method === "FREE" ? (
                     <p>
                       {choose({
-                        bn: "প্ল্যাটফর্ম ফি: এই সেবার জন্য কোনো ফি নেই।",
-                        en: "Platform fee: no fee for this service.",
+                        bn: `${feePreview.label?.bn ?? "অফিস সেবা ক্রেডিট"}: এই সেবার জন্য কোনো চার্জ নেই।`,
+                        en: `${feePreview.label?.en ?? "Office service credit"}: no charge for this service.`,
                       })}
                     </p>
                   ) : (
                     <p>
                       {choose({
-                        bn: `প্ল্যাটফর্ম ফি: অফিসের ওয়ালেট থেকে ${feePreview.credits} ক্রেডিট কাটা হবে। ওয়ালেট ব্যালেন্স: ${feePreview.walletBalance} ক্রেডিট।`,
-                        en: `Platform fee: ${feePreview.credits} credit${feePreview.credits === 1 ? "" : "s"} will be taken from the office wallet. Wallet balance: ${feePreview.walletBalance} credits.`,
+                        bn: `${feePreview.label?.bn ?? "অফিস সেবা ক্রেডিট"}: অফিসের ওয়ালেট থেকে ${feePreview.credits} ক্রেডিট কাটা হবে। ওয়ালেট ব্যালেন্স: ${feePreview.walletBalance} ক্রেডিট।`,
+                        en: `${feePreview.label?.en ?? "Office service credit"}: ${feePreview.credits} credit${feePreview.credits === 1 ? "" : "s"} will be taken from the office wallet. Wallet balance: ${feePreview.walletBalance} credits.`,
                       })}
                       {feePreview.allowance && feePreview.allowance.remaining === 0
                         ? choose({

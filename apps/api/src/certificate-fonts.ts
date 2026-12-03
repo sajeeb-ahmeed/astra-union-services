@@ -41,6 +41,58 @@ const FONT_FILES = {
 
 const moduleFonts = fileURLToPath(new URL("../assets/fonts/", import.meta.url));
 
+/** First existing candidate for a bundled font file, or null. */
+function findFontFile(name: string): string | null {
+  const candidates = [
+    process.env.CERTIFICATE_FONT_DIR ? path.join(process.env.CERTIFICATE_FONT_DIR, name) : null,
+    path.join(moduleFonts, name),
+    path.join(process.cwd(), "apps", "api", "assets", "fonts", name),
+    path.join(process.cwd(), "assets", "fonts", name),
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      if (fs.existsSync(candidate)) return candidate;
+    } catch {
+      /* keep looking */
+    }
+  }
+  return null;
+}
+
+/**
+ * Part D #4 (Md, 3 Dec 2026): Kalpurush is the certificate's Bangla font
+ * when its file is installed — drop Kalpurush.ttf (and optionally
+ * Kalpurush-Bold.ttf) into apps/api/assets/fonts or CERTIFICATE_FONT_DIR.
+ * Until then (or with CERTIFICATE_BENGALI_FONT=noto) the bundled Noto Sans
+ * Bengali stays in use, so nothing breaks while the file is absent.
+ * Both engines follow this: react-pdf registers the file; the HTML/Chromium
+ * templates embed it through certificateBengaliFontFace().
+ */
+export function certificateBengaliFont(): { name: "Kalpurush" | "Noto Sans Bengali"; regular: string; bold: string } {
+  if ((process.env.CERTIFICATE_BENGALI_FONT ?? "").toLowerCase() !== "noto") {
+    const regular = findFontFile("Kalpurush.ttf");
+    if (regular) return { name: "Kalpurush", regular, bold: findFontFile("Kalpurush-Bold.ttf") ?? regular };
+  }
+  return { name: "Noto Sans Bengali", regular: fontFile(FONT_FILES.bengaliRegular), bold: fontFile(FONT_FILES.bengaliBold) };
+}
+
+let cachedFace: string | null = null;
+/** CSS @font-face for the HTML certificate templates (empty when Kalpurush is absent). */
+export function certificateBengaliFontFace(): string {
+  const font = certificateBengaliFont();
+  if (font.name !== "Kalpurush") return "";
+  if (cachedFace === null) {
+    const b64 = (file: string) => fs.readFileSync(file).toString("base64");
+    cachedFace =
+      `@font-face{font-family:'Kalpurush';src:url(data:font/ttf;base64,${b64(font.regular)}) format('truetype');font-weight:400}` +
+      (font.bold !== font.regular
+        ? `@font-face{font-family:'Kalpurush';src:url(data:font/ttf;base64,${b64(font.bold)}) format('truetype');font-weight:700}`
+        : "");
+  }
+  return cachedFace;
+}
+
 function fontFile(name: string): string {
   const candidates = [
     process.env.CERTIFICATE_FONT_DIR
@@ -67,12 +119,10 @@ let registered = false;
 /** Idempotent: register the two policy families once per process. */
 export function ensureCertificateFonts(): void {
   if (registered) return;
+  const bengali = certificateBengaliFont();
   Font.register({
     family: CERT_BENGALI_FAMILY,
-    fonts: [
-      { src: fontFile(FONT_FILES.bengaliRegular) },
-      { src: fontFile(FONT_FILES.bengaliBold), fontWeight: 700 },
-    ],
+    fonts: [{ src: bengali.regular }, { src: bengali.bold, fontWeight: 700 }],
   });
   Font.register({
     family: CERT_LATIN_FAMILY,

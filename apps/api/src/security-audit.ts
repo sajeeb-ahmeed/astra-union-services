@@ -87,7 +87,9 @@ export type PlatformSecurityAction =
   // Part C Phase 3 (Certificate Builder, migration 099)
   | "OWNER_TEMPLATE_UPDATED"
   // Part C Phase 4 (Improvements, migration 100)
-  | "HELPDESK_TICKET_UPDATED";
+  | "HELPDESK_TICKET_UPDATED"
+  // Part A2 (AI provider fallback chain, migration 105)
+  | "AI_PROVIDER_CHANGED";
 
 export type IdentifierKind =
   | "email"

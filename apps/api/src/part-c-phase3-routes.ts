@@ -194,7 +194,7 @@ export async function resolveCustomTemplateForService(
   }
 }
 
-function buildSamplePdfInput(
+export function buildSamplePdfInput(
   serviceNo: number,
   lang: "bn" | "en",
   tpl: CustomCertificateTemplate,

@@ -95,6 +95,7 @@ const OwnerOperations = lazyWithRetry(() => import("./OwnerOperations.js"), (m) 
 const OwnerStatistics = lazyWithRetry(() => import("./OwnerStatistics.js"), (m) => m.OwnerStatistics);
 // W-020: the platform-health screen.
 const OwnerPlatformHealth = lazyWithRetry(() => import("./OwnerPlatformHealth.js"), (m) => m.OwnerPlatformHealth);
+const OwnerAiProviders = lazyWithRetry(() => import("./OwnerAiProviders.js"), (m) => m.OwnerAiProviders);
 const OwnerAccountRequests = lazyWithRetry(() => import("./OwnerAccountRequests.js"), (m) => m.OwnerAccountRequests);
 const OwnerRecharges = lazyWithRetry(() => import("./Recharge.js"), (m) => m.OwnerRecharges);
 const RechargeRequests = lazyWithRetry(() => import("./Recharge.js"), (m) => m.RechargeRequests);
@@ -104,7 +105,9 @@ const PointsWallet = lazyWithRetry(() => import("./PointsWallet.js"), (m) => m.P
 const OwnerPricing = lazyWithRetry(() => import("./OwnerPricing.js"), (m) => m.OwnerPricing);
 const CertificateFeeDecision = lazyWithRetry(() => import("./CertificateFee.js"), (m) => m.CertificateFeeDecision);
 const OwnerCertificateFees = lazyWithRetry(() => import("./OwnerCertificateFees.js"), (m) => m.OwnerCertificateFees);
+const OwnerPlatformFees = lazyWithRetry(() => import("./OwnerPlatformFees.js"), (m) => m.OwnerPlatformFees);
 const PartCCertificateBuilder = lazyWithRetry(() => import("./PartCCertificateBuilder.js"), (m) => m.PartCCertificateBuilder);
+const OwnerCertificateStudio = lazyWithRetry(() => import("./OwnerCertificateStudio.js"), (m) => m.OwnerCertificateStudio);
 const OwnerAnalyticsCharts = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.OwnerAnalyticsCharts);
 const HelpdeskPanel = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.HelpdeskPanel);
 const AdminTicketsPanel = lazyWithRetry(() => import("./PartCImprovements.js"), (m) => m.AdminTicketsPanel);
@@ -5838,6 +5841,9 @@ export function WorkspaceApp({
                 <section className="owner-section" id="owner-health">
                   <h2>{choose({ bn: "প্ল্যাটফর্ম স্বাস্থ্য", en: "Platform health" })}</h2>
                   <OwnerPlatformHealth />
+                  <React.Suspense fallback={null}>
+                    <OwnerAiProviders />
+                  </React.Suspense>
                 </section>
                 )}
                 {ownerSection === "offices" && (
@@ -6099,7 +6105,9 @@ export function WorkspaceApp({
                   <h2>{choose({ bn: "সনদ ফি ও অফিস যাচাই", en: "Certificate fees & office verification" })}</h2>
                   <React.Suspense fallback={null}>
                     <OwnerCertificateFees />
+                    <OwnerPlatformFees />
                     <PartCCertificateBuilder />
+                    <OwnerCertificateStudio />
                     <OwnerServiceFeesPanel />
                     <OwnerWalletQueues />
                   </React.Suspense>

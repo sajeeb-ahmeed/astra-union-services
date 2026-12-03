@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { certificateBengaliFont, certificateBengaliFontFace } from "../src/certificate-fonts.js";
+
+/**
+ * Part D #4 (Md, 3 Dec 2026): Kalpurush is the certificate's Bangla font.
+ * Md supplied the file (apps/api/assets/fonts/Kalpurush.ttf); the resolver
+ * picks it up by itself, and CERTIFICATE_BENGALI_FONT=noto switches back.
+ */
+const restore = (saved: Record<string, string | undefined>) => {
+  for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
+  else process.env[k] = v;
+};
+
+test("FONT-01: the bundled Kalpurush.ttf is the certificate Bangla font for both engines", () => {
+  const font = certificateBengaliFont();
+  assert.equal(font.name, "Kalpurush");
+  assert.equal(path.basename(font.regular), "Kalpurush.ttf");
+  const head = fs.readFileSync(font.regular).subarray(0, 4).toString("hex");
+  assert.equal(head, "00010000", "a real TrueType file");
+  assert.match(certificateBengaliFontFace(), /@font-face\{font-family:'Kalpurush'/);
+});
+
+test("FONT-02: CERTIFICATE_BENGALI_FONT=noto switches back to Noto Sans Bengali", () => {
+  const saved = { CERTIFICATE_BENGALI_FONT: process.env.CERTIFICATE_BENGALI_FONT };
+  process.env.CERTIFICATE_BENGALI_FONT = "noto";
+  try {
+    assert.equal(certificateBengaliFont().name, "Noto Sans Bengali");
+  } finally {
+    restore(saved);
+  }
+});
+
+test("FONT-03: a Kalpurush file in CERTIFICATE_FONT_DIR is found first", () => {
+  const saved = { CERTIFICATE_FONT_DIR: process.env.CERTIFICATE_FONT_DIR };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kalpurush-"));
+  fs.copyFileSync(certificateBengaliFont().regular, path.join(dir, "Kalpurush.ttf"));
+  process.env.CERTIFICATE_FONT_DIR = dir;
+  try {
+    assert.equal(path.dirname(certificateBengaliFont().regular), dir);
+  } finally {
+    restore(saved);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

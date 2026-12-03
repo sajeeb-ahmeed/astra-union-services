@@ -7,11 +7,8 @@ import { pool, transaction } from "./db.js";
 import { camelRow, fail } from "./models.js";
 import { otpAvailable } from "./otp.js";
 import { smsAvailable } from "./sms.js";
+import { quotePlatformFee } from "./platform-fee.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
-import {
-  calculateApplyBreakdown,
-  resolveServiceFeeSchedule,
-} from "./part-c-phase1-routes.js";
 
 type Req = express.Request & { auth?: Auth };
 
@@ -330,9 +327,14 @@ partCPhase4Router.post(
         )
       ).rows[0];
       if (!r) fail(404, "APPLICATION_NOT_FOUND", "Application not found.");
-      const schedule = await resolveServiceFeeSchedule(db, Number(r.service_no));
-      const breakdown = calculateApplyBreakdown(schedule, languages);
-      return { app: r, breakdown };
+      // Part B: the same owner-controlled platform fee the submit charges.
+      const quote = await quotePlatformFee(db, {
+        tenantId: a.tenantId!,
+        serviceNo: Number(r.service_no),
+        languages,
+      });
+      const commissionMinor = Math.round((quote.totalMinor * quote.commissionBps) / 10000);
+      return { app: r, breakdown: { totalMinor: quote.totalMinor, commissionMinor } };
     });
 
     const intentRef = `${gateway.toUpperCase()}-${randomBytes(4).toString("hex").toUpperCase()}`;

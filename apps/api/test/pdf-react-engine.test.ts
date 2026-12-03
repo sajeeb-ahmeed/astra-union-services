@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createSyntheticPayload, demoPayloads, getServiceSchema } from "@astra/shared-schemas";
 import type { PdfInput } from "../src/certificate-template.js";
+import { certificateBengaliFont } from "../src/certificate-fonts.js";
 import { generatePdf, pdfEngine, closePdfBrowser } from "../src/pdf.js";
 import {
   splitScriptRuns,
@@ -240,7 +241,9 @@ test("react-pdf engine renders a Bangla certificate: number, attestation, bundle
   // references — "যাচাইকরণ:" (was "যাচাই করুন:" + a numerals line).
   assert.ok(text.includes("যাচাইকরণ"), "verify line prints");
   const fonts = await pdfFonts(pdf);
-  assert.ok(fonts.includes("NotoSansBengali"), "Bengali family embedded");
+  // Part D #4 (Md, 3 Dec 2026): Kalpurush is the Bangla font once installed.
+  const bengaliFont = certificateBengaliFont().name === "Kalpurush" ? "Kalpurush" : "NotoSansBengali";
+  assert.ok(fonts.includes(bengaliFont), `Bengali family embedded (${bengaliFont})`);
   assert.ok(fonts.includes("LiberationSans"), "Latin family embedded");
   assert.ok(!fonts.includes("Helvetica"), "no silent Helvetica fallback");
 });

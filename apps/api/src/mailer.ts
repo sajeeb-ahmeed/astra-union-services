@@ -57,6 +57,10 @@ function smtpProviderFromEnv(): MailProvider | null {
     host,
     port,
     secure: process.env.SMTP_SECURE === "true" || port === 465,
+    // Part D #3: a slow or wrong SMTP server must not hold a request open.
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
     auth:
       process.env.SMTP_USER && process.env.SMTP_PASS
         ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
@@ -72,8 +76,20 @@ function smtpProviderFromEnv(): MailProvider | null {
 type ProviderName = "log" | "smtp";
 let provider: MailProvider | null = null;
 let providerName: ProviderName | "custom" | null = null;
+/**
+ * Part D #3 (Md, 3 Dec 2026): config-ready real sending. Log mode stays the
+ * default until SMTP credentials are set; once SMTP_HOST and a sender
+ * (SMTP_FROM or SMTP_USER) are present and EMAIL_PROVIDER is not set, real
+ * SMTP sending switches on by itself — no code change. An explicit
+ * EMAIL_PROVIDER always wins.
+ */
+export function defaultEmailProviderName(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.EMAIL_PROVIDER) return env.EMAIL_PROVIDER;
+  if (env.SMTP_HOST && (env.SMTP_FROM || env.SMTP_USER)) return "smtp";
+  return env.NODE_ENV === "production" ? "" : "log";
+}
 function configure() {
-  const name = process.env.EMAIL_PROVIDER ?? (process.env.NODE_ENV === "production" ? "" : "log");
+  const name = defaultEmailProviderName();
   if (name === "log") {
     provider = logMailProvider;
     providerName = "log";
@@ -86,6 +102,8 @@ function configure() {
   }
 }
 configure();
+/** Re-read EMAIL_PROVIDER / SMTP_* (tests and a restart-free config check). */
+export const reconfigureMailFromEnv = () => configure();
 
 /** Tests swap the provider; production configuration comes only from EMAIL_PROVIDER. */
 export function setMailProvider(next: MailProvider | null, name: ProviderName | "custom" | null = next ? "custom" : null) {
@@ -118,7 +136,27 @@ export async function sendEmail(message: MailMessage): Promise<boolean> {
     await provider.send(message);
     return true;
   } catch (error) {
-    console.error(`[email] delivery to ${message.to} failed:`, error);
+    // Security Audit 01, F1: never the full address in a log line.
+    console.error(`[email] delivery to ${emailHint(message.to)} failed:`, error instanceof Error ? error.message : error);
     return false;
+  }
+}
+
+/**
+ * Owner "send a test email": unlike sendEmail it reports why delivery failed
+ * (a short, credential-free reason) so the owner can fix the SMTP settings.
+ */
+export async function sendTestEmail(to: string): Promise<{ sent: boolean; provider: string | null; reason?: string }> {
+  if (!provider) return { sent: false, provider: null, reason: "EMAIL_NOT_CONFIGURED" };
+  try {
+    await provider.send({
+      to,
+      subject: "DigitalUnion test email / পরীক্ষামূলক ইমেইল",
+      text: "এটি DigitalUnion থেকে একটি পরীক্ষামূলক ইমেইল। This is a test email from DigitalUnion.",
+    });
+    return { sent: true, provider: providerName };
+  } catch (error: any) {
+    const code = String(error?.code ?? error?.responseCode ?? "SEND_FAILED").slice(0, 40);
+    return { sent: false, provider: providerName, reason: code };
   }
 }

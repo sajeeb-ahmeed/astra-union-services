@@ -4,6 +4,7 @@ import { z } from "zod";
 import { pool, transaction, type DB } from "./db.js";
 import { fail } from "./models.js";
 import type { Auth } from "./app.js";
+import { chargeSettings, resolveOfficeCredit } from "./charge-settings.js";
 
 /**
  * Phase 3B: per-service credit pricing + the charge at final submit.
@@ -121,7 +122,8 @@ export async function settleApplicationFee(
   ).rows[0]?.billing_mode;
   if (mode === "PER_CERTIFICATE")
     return markSettled(db, application.id, { method: "PER_CERTIFICATE", credits: 0, priceVersion: 0 });
-  const { price, version } = await currentCreditPrice(db, application.service_no);
+  // Add-on 3: the owner-managed office credit (on/off, union override, default).
+  const { price, version } = await resolveOfficeCredit(db, tenantId, application.service_no);
   const subscription = (
     await db.query(
       "SELECT tenant_id, plan_allowance_limit FROM tenant_subscriptions WHERE tenant_id=$1 AND status='ACTIVE' AND valid_until>now() FOR UPDATE",
@@ -202,7 +204,7 @@ export async function previewFeeSettlement(
   tenantId: string,
   serviceNo: number,
 ): Promise<FeePreview> {
-  const { price, version } = await currentCreditPrice(db, serviceNo);
+  const { price, version, source } = await resolveOfficeCredit(db, tenantId, serviceNo);
   const subscription = (
     await db.query(
       "SELECT tenant_id, plan_allowance_limit FROM tenant_subscriptions WHERE tenant_id=$1 AND status='ACTIVE' AND valid_until>now()",
@@ -224,7 +226,8 @@ export async function previewFeeSettlement(
     serviceNo,
     priceCredits: price,
     priceVersion: version,
-    isDefaultPrice: version === 0,
+    // Add-on 3: "default" only when the owner default really applies (not a union override or off).
+    isDefaultPrice: source === "global_default",
     payer,
     walletBalance,
     orderPolicyConfigured: policyConfigured,
@@ -485,9 +488,12 @@ billingRouter.get(
     // inside a transaction like every other tenant-scoped read. The
     // transaction writes nothing and commits empty.
     res.json(
-      await transaction(a.tenantId!, (db) =>
-        previewFeeSettlement(db, a.tenantId!, serviceNo),
-      ),
+      await transaction(a.tenantId!, async (db) => {
+        const preview = await previewFeeSettlement(db, a.tenantId!, serviceNo);
+        // Add-on 3: the owner's distinct citizen-facing name for this charge.
+        const s = await chargeSettings(db);
+        return { ...preview, label: { bn: s.office.labelBn, en: s.office.labelEn }, chargeEnabled: s.office.enabled };
+      }),
     );
   }),
 );
