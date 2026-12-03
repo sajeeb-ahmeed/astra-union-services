@@ -1,505 +1,1006 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { navigate } from "./navigate.js";
 import "./ai-assistant.css";
 
-type ChatMessage = {
+interface AiSourceBadge {
+  kind: string;
+  labelBn: string;
+  labelEn: string;
+}
+
+type AiReplyCard =
+  | {
+      type: "verify";
+      valid: boolean;
+      lookupNumber: string;
+      kind: "certificate" | "application";
+      status: string;
+      serviceNo?: number;
+      serviceBn?: string;
+      serviceEn?: string;
+      officeBn?: string;
+      officeEn?: string;
+      issuedAt?: string | null;
+      createdAt?: string | null;
+      maskedApplicant?: string | null;
+      demo?: boolean;
+    }
+  | {
+      type: "fee";
+      serviceNo: number;
+      serviceBn: string;
+      serviceEn: string;
+      officeBn?: string;
+      officeEn?: string;
+      bnTotalBdt: number;
+      enTotalBdt: number;
+      bilingualTotalBdt: number;
+      statutoryBdt: number;
+      processingBdt: number;
+      emergencySurchargeBdt: number;
+      digitalCopyFeeBdt: number;
+      officeCollectionFeeBdt: number;
+      charterDays: number;
+    }
+  | {
+      type: "steps";
+      serviceNo?: number;
+      titleBn: string;
+      titleEn: string;
+      stepsBn: string[];
+      stepsEn: string[];
+      requiredDocs: Array<{ bn: string; en: string; uploaded?: boolean; scanState?: string }>;
+      action?: {
+        labelBn: string;
+        labelEn: string;
+        path: string;
+        workspacePage?: string;
+        serviceNo?: number;
+      };
+    }
+  | {
+      type: "offices";
+      query: string;
+      offices: Array<{
+        slug: string;
+        nameBn: string;
+        nameEn: string;
+        division: string;
+        district: string;
+        upazila: string;
+        officeType: string;
+        hoursBn: string;
+        hoursEn: string;
+      }>;
+      action: { labelBn: string; labelEn: string; path: string };
+    }
+  | {
+      type: "report";
+      scope: "admin" | "owner";
+      titleBn: string;
+      titleEn: string;
+      metrics: Array<{ labelBn: string; labelEn: string; value: string }>;
+      generatedAt: string;
+    };
+
+interface ChatMsg {
   id: string;
   sender: "user" | "assistant";
   content: string;
-  escalationSuggested?: boolean;
-  ticketNo?: string | null;
-};
+  cards?: AiReplyCard[];
+  sources?: AiSourceBadge[];
+  clarityReport?: {
+    clear: boolean;
+    width: number | null;
+    height: number | null;
+    sizeBytes: number;
+    score: number;
+    verdictBn: string;
+    verdictEn: string;
+    tipsBn: string[];
+    tipsEn: string[];
+  };
+}
 
-type SuggestedTicket = {
-  subject: string;
-  category: "certificate" | "payment" | "account" | "technical" | "other";
-  message: string;
-};
+interface StatusNotif {
+  reference: string | null;
+  serviceNo: number;
+  serviceBn: string;
+  serviceEn: string;
+  state: string;
+  updatedAt: string;
+}
 
-export function AiAssistantWidget({
-  authenticated,
-  role,
-  surface,
-  serviceNo,
-  serviceTitle,
-  currentPath,
-  onNavigatePage,
-}: {
+interface Props {
   authenticated: boolean;
   role?: string;
-  surface: "public" | "workspace";
+  surface?: string;
   serviceNo?: number;
-  serviceTitle?: string;
   currentPath?: string;
   onNavigatePage?: (page: string) => void;
-}) {
+}
+
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const target = `${name}=`;
+  for (const part of document.cookie.split(";")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(target)) {
+      return decodeURIComponent(trimmed.slice(target.length));
+    }
+  }
+  return null;
+}
+
+function writeCookie(name: string, value: string, maxAgeSeconds = 2592000): void {
+  if (typeof document === "undefined") return;
+  const secure = typeof location !== "undefined" && location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSeconds}; SameSite=Lax${secure}`;
+}
+
+function readExistingGuestDeviceId(): string | null {
+  const existing = readCookie("astra_ai_device");
+  if (existing && /^[A-Za-z0-9_-]{12,120}$/.test(existing)) return existing;
+  return null;
+}
+
+function getOrCreateAiDeviceId(): string {
+  const existing = readExistingGuestDeviceId();
+  if (existing) return existing;
+  const generated =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? `dev_${crypto.randomUUID().replace(/-/g, "")}`
+      : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+  writeCookie("astra_ai_device", generated);
+  return generated;
+}
+
+export function AiAssistantWidget({ authenticated, role = "public", surface = "portal", serviceNo, currentPath, onNavigatePage }: Props) {
   const [language] = useLanguage();
+  const bn = language === "bn";
+  const lbl = (bnText: string, enText: string) => choose({ bn: bnText, en: enText });
+
   const [open, setOpen] = useState(false);
-  const [statusLoading, setStatusLoading] = useState(false);
-  const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
-  const [disabledMessage, setDisabledMessage] = useState("");
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    readCookie("astra_ai_theme") === "dark" ? "dark" : "light",
+  );
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+
+  const [statusLoading, setStatusLoading] = useState(true);
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [disabledReason, setDisabledReason] = useState("");
   const [sessionId, setSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMsg[]>([]);
+  const [notifications, setNotifications] = useState<StatusNotif[]>([]);
+  const [memoryName, setMemoryName] = useState<string | undefined>(undefined);
+
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState("");
-  const [ticketForm, setTicketForm] = useState<SuggestedTicket | null>(null);
-  const [ticketBusy, setTicketBusy] = useState(false);
-  const [ticketSuccessNo, setTicketSuccessNo] = useState("");
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const [docChecking, setDocChecking] = useState(false);
+  const [errorBanner, setErrorBanner] = useState("");
 
-  const label = (bn: string, en: string) => choose({ bn, en });
+  const [showTicketForm, setShowTicketForm] = useState(false);
+  const [ticketSubject, setTicketSubject] = useState("");
+  const [ticketCategory, setTicketCategory] = useState<"certificate" | "payment" | "account" | "technical" | "other">("certificate");
+  const [ticketMessage, setTicketMessage] = useState("");
+  const [ticketSubmitting, setTicketSubmitting] = useState(false);
+  const [ticketCreatedNo, setTicketCreatedNo] = useState("");
 
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    setStatusLoading(true);
-    setError("");
-    Promise.all([
-      api<{
-        available: boolean;
-        messageBn?: string;
-        messageEn?: string;
-      }>("/ai/status"),
-      authenticated
-        ? api<{ session: { id: string } | null; messages: any[] }>("/ai/history").catch(() => null)
-        : Promise.resolve(null),
-    ])
-      .then(([st, hist]) => {
-        if (!active) return;
-        setAiAvailable(Boolean(st?.available));
-        if (!st?.available) {
-          setDisabledMessage(
-            language === "en"
-              ? st?.messageEn ||
-                  "AI assistant is disabled because AI_PROVIDER and AI_API_KEY are not configured."
-              : st?.messageBn ||
-                  "AI সহায়ক এখন চালু নেই — AI_PROVIDER ও AI_API_KEY সেট করা হয়নি।",
-          );
-        }
-        if (hist?.session?.id) {
-          setSessionId(hist.session.id);
-        }
-        if (Array.isArray(hist?.messages) && hist.messages.length > 0) {
-          setMessages(
-            hist.messages.map((m) => ({
-              id: String(m.id ?? Math.random()),
-              sender: m.sender === "user" ? "user" : "assistant",
-              content: String(m.content ?? ""),
-              escalationSuggested: Boolean(m.contextJson?.escalationSuggested),
-              ticketNo: m.contextJson?.ticketNo ?? null,
-            })),
-          );
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        setAiAvailable(false);
-        setDisabledMessage(
-          label(
-            "AI সহায়ক এখন সংযুক্ত করা যাচ্ছে না — অনুগ্রহ করে হেল্পডেস্ক ব্যবহার করুন।",
-            "Could not reach the AI assistant right now.",
-          ),
-        );
-      })
-      .finally(() => {
-        if (active) setStatusLoading(false);
-      });
+  const deviceId = useMemo(
+    () => (authenticated ? readExistingGuestDeviceId() : open ? getOrCreateAiDeviceId() : readExistingGuestDeviceId()),
+    [authenticated, open],
+  );
+  const bodyEndRef = useRef<HTMLDivElement | null>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
+  const voiceRecRef = useRef<any>(null);
 
-    return () => {
-      active = false;
-    };
-  }, [open, authenticated, language]);
+  const hasSpeechRec =
+    typeof window !== "undefined" && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  const hasSpeechSynth = typeof window !== "undefined" && "speechSynthesis" in window;
 
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [open]);
-
-  useEffect(() => {
-    if (bodyRef.current) {
-      bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+    if (theme === "dark") {
+      writeCookie("astra_ai_theme", "dark");
+    } else if (readCookie("astra_ai_theme")) {
+      writeCookie("astra_ai_theme", "light", 0);
     }
-  }, [messages, open, ticketForm]);
+  }, [theme]);
 
-  async function sendPrompt(textOverride?: string) {
-    const trimmed = (textOverride ?? input).trim();
-    if (!trimmed || sending || !aiAvailable) return;
-    setError("");
-    setTicketSuccessNo("");
-    if (!textOverride) setInput("");
-
-    const tempUser: ChatMessage = {
-      id: `u-${Date.now()}`,
-      sender: "user",
-      content: trimmed,
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setStatusLoading(true);
+      try {
+        const st = await api<any>("/ai/status");
+        if (cancelled) return;
+        setAiAvailable(Boolean(st.available));
+        if (!st.available) {
+          setDisabledReason(
+            bn
+              ? st.messageBn || "AI সহায়ক বর্তমানে কনফিগার করা নেই (AI_PROVIDER / AI_API_KEY অনুপস্থিত)।"
+              : st.messageEn || "AI Assistant is currently offline (AI_PROVIDER / AI_API_KEY unset).",
+          );
+        } else {
+          setDisabledReason("");
+        }
+      } catch {
+        if (!cancelled) {
+          setAiAvailable(false);
+          setDisabledReason(lbl("AI স্ট্যাটাস যাচাই করা যায়নি।", "Could not check AI availability."));
+        }
+      } finally {
+        if (!cancelled) setStatusLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
     };
-    setMessages((prev) => [...prev, tempUser]);
+  }, [bn]);
+
+  // Load persisted encrypted chat history & claim guest history cleanly on login
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        if (authenticated) {
+          if (deviceId) {
+            await api("/ai/claim-guest", "POST", { deviceId }).catch(() => null);
+            writeCookie("astra_ai_device", "", 0);
+          }
+          const hist = await api<any>("/ai/history");
+          if (cancelled) return;
+          if (hist?.session?.id) setSessionId(hist.session.id);
+          if (Array.isArray(hist?.messages)) {
+            setMessages(
+              hist.messages.map((m: any) => ({
+                id: m.id,
+                sender: m.sender,
+                content: m.content,
+                cards: Array.isArray(m.contextJson?.cards) ? m.contextJson.cards : undefined,
+                sources: Array.isArray(m.contextJson?.sources) ? m.contextJson.sources : undefined,
+              })),
+            );
+          }
+          if (Array.isArray(hist?.notifications)) setNotifications(hist.notifications);
+          if (hist?.memory?.preferredName) setMemoryName(hist.memory.preferredName);
+        } else {
+          const activeDev = deviceId || getOrCreateAiDeviceId();
+          const hist = await api<any>(`/ai/public/history?deviceId=${encodeURIComponent(activeDev)}`);
+          if (cancelled) return;
+          if (hist?.session?.id) setSessionId(hist.session.id);
+          if (Array.isArray(hist?.messages)) {
+            setMessages(
+              hist.messages.map((m: any) => ({
+                id: m.id,
+                sender: m.sender,
+                content: m.content,
+                cards: Array.isArray(m.contextJson?.cards) ? m.contextJson.cards : undefined,
+                sources: Array.isArray(m.contextJson?.sources) ? m.contextJson.sources : undefined,
+              })),
+            );
+          }
+          setNotifications([]);
+          if (hist?.memory?.preferredName) setMemoryName(hist.memory.preferredName);
+        }
+      } catch {
+        // non-blocking history fetch
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, authenticated, deviceId]);
+
+  useEffect(() => {
+    if (open) {
+      bodyEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages, sending, open]);
+
+  function speakText(msgId: string, text: string) {
+    if (!hasSpeechSynth) return;
+    try {
+      window.speechSynthesis.cancel();
+      if (speakingId === msgId) {
+        setSpeakingId(null);
+        return;
+      }
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = bn ? "bn-BD" : "en-US";
+      utt.rate = 0.98;
+      utt.onend = () => setSpeakingId(null);
+      utt.onerror = () => setSpeakingId(null);
+      setSpeakingId(msgId);
+      window.speechSynthesis.speak(utt);
+    } catch {
+      setSpeakingId(null);
+    }
+  }
+
+  function toggleVoiceInput() {
+    if (!hasSpeechRec) return;
+    if (listening && voiceRecRef.current) {
+      try {
+        voiceRecRef.current.stop();
+      } catch {
+        // ignore
+      }
+      setListening(false);
+      return;
+    }
+    const RecCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!RecCtor) return;
+    const rec = new RecCtor();
+    rec.lang = bn ? "bn-BD" : "en-US";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (evt: any) => {
+      const spoken = evt?.results?.[0]?.[0]?.transcript;
+      if (spoken) {
+        setInput((prev) => (prev ? `${prev} ${spoken}` : spoken));
+      }
+      setListening(false);
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    voiceRecRef.current = rec;
+    setListening(true);
+    rec.start();
+  }
+
+  function handleActionNavigation(action: NonNullable<Extract<AiReplyCard, { type: "steps" }>["action"]> | { path: string; workspacePage?: string; serviceNo?: number }) {
+    if (authenticated && action.workspacePage) {
+      if (onNavigatePage) {
+        onNavigatePage(action.workspacePage);
+      } else {
+        window.location.hash = `#/${action.workspacePage}`;
+      }
+      setOpen(false);
+      return;
+    }
+    if (action.path.startsWith("#")) {
+      window.location.hash = action.path;
+      setOpen(false);
+      return;
+    }
+    navigate(action.path);
+    setOpen(false);
+  }
+
+  async function sendMessage(overrideText?: string) {
+    const trimmed = (overrideText ?? input).trim();
+    if (!trimmed || !aiAvailable || sending) return;
+    setErrorBanner("");
+    setTicketCreatedNo("");
+    if (!overrideText) setInput("");
+
+    const tempUserId = `u_${Date.now()}`;
+    setMessages((prev) => [...prev, { id: tempUserId, sender: "user", content: trimmed }]);
     setSending(true);
 
     try {
       const endpoint = authenticated ? "/ai/chat" : "/ai/public/chat";
-      const res = await api<{
-        sessionId: string | null;
-        reply: string;
-        escalationSuggested?: boolean;
-        suggestedTicket?: SuggestedTicket | null;
-      }>(endpoint, "POST", {
+      const activeDev = deviceId || (!authenticated ? getOrCreateAiDeviceId() : undefined);
+      const surf = serviceNo ? `${surface}:svc-${serviceNo}` : currentPath ? `${surface}:${currentPath}` : surface;
+      const res = await api<any>(endpoint, "POST", {
+        ...(sessionId ? { sessionId } : {}),
+        ...(activeDev ? { deviceId: activeDev } : {}),
         message: trimmed,
-        ...(authenticated && sessionId ? { sessionId } : {}),
+        surface: surf,
         language,
-        context: {
-          path: currentPath || (typeof location !== "undefined" ? location.pathname : "/"),
-          surface,
-          ...(serviceNo ? { serviceNo } : {}),
-          ...(serviceTitle ? { serviceTitle } : {}),
-          ...(role ? { role } : {}),
-        },
       });
       if (res.sessionId) setSessionId(res.sessionId);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          sender: "assistant",
-          content: res.reply,
-          escalationSuggested: Boolean(res.escalationSuggested),
-        },
-      ]);
-      if (res.escalationSuggested && res.suggestedTicket && authenticated) {
-        setTicketForm(res.suggestedTicket);
+      if (Array.isArray(res.notifications)) setNotifications(res.notifications);
+      if (res.memorySummary?.preferredName) setMemoryName(res.memorySummary.preferredName);
+
+      const botId = `a_${Date.now()}`;
+      const botMsg: ChatMsg = {
+        id: botId,
+        sender: "assistant",
+        content: res.reply,
+        cards: Array.isArray(res.cards) ? res.cards : undefined,
+        sources: Array.isArray(res.sources) ? res.sources : undefined,
+      };
+      setMessages((prev) => [...prev, botMsg]);
+
+      if (autoSpeak) {
+        speakText(botId, res.reply);
+      }
+
+      if (res.escalationSuggested) {
+        setShowTicketForm(true);
+        setTicketCategory(res.suggestedTicketCategory || "other");
+        setTicketSubject(res.suggestedTicketSubject || lbl("সহায়তা অনুরোধ", "Support Request"));
+        if (!ticketMessage) {
+          setTicketMessage(trimmed);
+        }
       }
     } catch (e: any) {
-      setError(
+      setErrorBanner(
         e?.message ||
-          label(
-            "দুঃখিত, উত্তর তৈরি করা যায়নি। প্রয়োজনে হেল্পডেস্ক টিকেট খুলুন।",
-            "Sorry, could not get an AI response right now.",
-          ),
+          lbl("AI উত্তর আনতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।", "Failed to reach AI assistant. Please try again."),
       );
     } finally {
       setSending(false);
     }
   }
 
-  async function submitEscalationTicket(e: React.FormEvent) {
-    e.preventDefault();
-    if (!ticketForm || ticketBusy) return;
-    setTicketBusy(true);
-    setError("");
+  async function handleDocumentFileCheck(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setDocChecking(true);
+    setErrorBanner("");
     try {
-      const res = await api<{ ticket: { ticketNo: string } }>("/ai/escalate", "POST", {
-        ...(sessionId ? { sessionId } : {}),
-        subject: ticketForm.subject.trim() || "AI সহায়িকা থেকে সহায়তা অনুরোধ",
-        category: ticketForm.category,
-        message: ticketForm.message.trim(),
-        priority: "normal",
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("File read failed"));
+        reader.readAsDataURL(file);
       });
-      const tNo = String(res?.ticket?.ticketNo ?? "");
-      setTicketSuccessNo(tNo);
-      setTicketForm(null);
+      const endpoint = authenticated ? "/ai/check-document" : "/ai/public/check-document";
+      const activeDev = deviceId || (!authenticated ? getOrCreateAiDeviceId() : undefined);
+      const report = await api<any>(endpoint, "POST", {
+        imageDataUrl: dataUrl,
+        documentLabel: file.name,
+        ...(activeDev ? { deviceId: activeDev } : {}),
+        language,
+      });
       setMessages((prev) => [
         ...prev,
+        { id: `u_doc_${Date.now()}`, sender: "user", content: lbl(`ছবি/নথি যাচাই: ${file.name}`, `Document check: ${file.name}`) },
         {
-          id: `t-${Date.now()}`,
+          id: `a_doc_${Date.now()}`,
           sender: "assistant",
-          content: label(
-            `আপনার হেল্পডেস্ক টিকেট #${tNo} খোলা হয়েছে। অফিস বা প্ল্যাটফর্ম অ্যাডমিন উত্তর দিলে হেল্পডেস্ক অংশে দেখতে পাবেন।`,
-            `Helpdesk ticket #${tNo} has been created. You will see the admin reply in Helpdesk.`,
-          ),
-          ticketNo: tNo,
+          content: bn ? report.verdictBn : report.verdictEn,
+          clarityReport: report,
+          sources: [{ kind: "in_memory_check", labelBn: "ইন-মেমোরি ছবি/NID মান যাচাই", labelEn: "In-Memory Clarity Check" }],
         },
       ]);
-    } catch (e2: any) {
-      setError(
-        e2?.message ||
-          label("টিকেট খোলা যায়নি। আবার চেষ্টা করুন।", "Could not create helpdesk ticket."),
-      );
+    } catch (err: any) {
+      setErrorBanner(err?.message || lbl("ছবি যাচাই করা যায়নি।", "Could not inspect document."));
     } finally {
-      setTicketBusy(false);
+      setDocChecking(false);
     }
   }
 
-  const starterChips = [
-    label("ওয়ারিশ সনদের ফি, কাগজ ও সময় কত?", "Heirship certificate fee, docs & days?"),
-    label("আমার আবেদনের অবস্থা দেখতে চাই", "Track my application status"),
-    label("আবেদন ফরমের ঘরগুলো কীভাবে পূরণ করবো?", "Guide me field-by-field on the form"),
-    label("ইউনিয়ন অফিসের ঠিকানা ও সময়সূচি", "Union office address and hours"),
-  ];
+  async function submitTicket(e: React.FormEvent) {
+    e.preventDefault();
+    if (!authenticated) {
+      setErrorBanner(lbl("হেল্পডেস্ক টিকেট পাঠাতে অনুগ্রহ করে আগে লগইন করুন।", "Please sign in first to submit a helpdesk ticket."));
+      return;
+    }
+    if (!ticketSubject.trim() || ticketMessage.trim().length < 5) return;
+    setTicketSubmitting(true);
+    setErrorBanner("");
+    try {
+      const res = await api<any>("/ai/escalate", "POST", {
+        ...(sessionId ? { sessionId } : {}),
+        subject: ticketSubject.trim(),
+        category: ticketCategory,
+        message: ticketMessage.trim(),
+        priority: "normal",
+      });
+      const tNo = res?.ticket?.ticketNo || "";
+      setTicketCreatedNo(tNo);
+      setShowTicketForm(false);
+      setTicketMessage("");
+    } catch (err: any) {
+      setErrorBanner(err?.message || lbl("টিকেট পাঠানো যায়নি।", "Failed to submit ticket."));
+    } finally {
+      setTicketSubmitting(false);
+    }
+  }
 
-  const fabButton = (
-    <button
-      type="button"
-      className="ai-fab-btn"
-      data-testid="ai-chat-launcher-btn"
-      aria-label={label("সহায়িকা AI চ্যাট", "Sohayika AI Assistant")}
-      onClick={() => setOpen(true)}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        width="18"
-        height="18"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-        <path d="M8 9h8" />
-        <path d="M8 13h5" />
-      </svg>
-      <span>{label("সহায়িকা AI", "AI Help")}</span>
-    </button>
-  );
+  const quickChips = useMemo(() => {
+    if (role === "owner") {
+      return [
+        lbl("ওনার রিপোর্ট — মোট আবেদন ও আয় কত?", "Owner report: total applications & revenue"),
+        lbl("ওয়ারিশ সনদের ফি ও কাগজপত্র কী লাগে?", "What are Warish certificate fees & docs?"),
+        lbl("কীভাবে আবেদন করব ধাপে ধাপে বলুন", "Show step-by-step application guide"),
+      ];
+    }
+    if (["admin", "approver", "reviewer", "staff", "finance"].includes(role)) {
+      return [
+        lbl("আজকের পেন্ডিং ও দৈনিক অফিস রিপোর্ট দিন", "Show today's pending & daily office report"),
+        lbl("ওয়ারিশ সনদের ফি কত আর কী কাগজ লাগে?", "Warish certificate fees & documents"),
+        lbl("কাছের ইউনিয়ন অফিস ও সময়সূচি", "Union office address & hours"),
+      ];
+    }
+    return [
+      lbl("ওয়ারিশ সনদের ফি কত আর কী কাগজ লাগে?", "Warish certificate fee & docs"),
+      lbl("কীভাবে নাগরিকত্ব সনদের আবেদন করব?", "How to apply for citizenship certificate?"),
+      lbl("কাছের ইউনিয়ন অফিস কোথায় ও কখন খোলা থাকে?", "Nearest union office & working hours"),
+    ];
+  }, [role, language]);
 
   return (
     <>
-      {surface === "public" ? (
-        <div className="ai-fab-slot">{fabButton}</div>
-      ) : (
-        <div className="ai-fab-workspace-wrap">{fabButton}</div>
-      )}
+      <button
+        type="button"
+        className="ai-chat-launcher"
+        data-testid="ai-chat-launcher-btn"
+        aria-label={lbl("সহায়িকা AI চ্যাট", "Sohayika AI Assistant")}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>💬</span>
+        <span>{lbl("সহায়িকা AI", "Sohayika AI")}</span>
+        <span className="ai-chat-badge">24/7</span>
+      </button>
 
       {open && (
         <div
-          className="ai-drawer-backdrop"
-          role="presentation"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setOpen(false);
-          }}
+          role="dialog"
+          className="ai-chat-drawer"
+          data-testid="ai-chat-drawer"
+          data-theme={theme}
+          aria-label={lbl("সহায়িকা AI সাপোর্ট চ্যাট", "Sohayika AI Support Chat")}
         >
-          <section
-            className="ai-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label={label("সহায়িকা AI সহায়তা", "Sohayika AI Support Assistant")}
-            data-testid="ai-chat-drawer"
-          >
-            <header className="ai-drawer-head">
-              <div>
-                <h3>{label("সহায়িকা — AI সহায়তা", "Sohayika — AI Assistant")}</h3>
-                <p className="ai-drawer-subtitle">
-                  {label(
-                    "৪৭ সেবা, আবেদন ট্র্যাক, ফরম গাইড · কেবল তথ্য পাঠযোগ্য",
-                    "47 services, tracking, form guide · Read-only",
-                  )}
-                </p>
+          <div className="ai-chat-header">
+            <div style={{ minWidth: 0, flex: "1 1 auto" }}>
+              <div className="ai-chat-header-title">
+                {lbl("সহায়িকা AI — নাগরিক ও অফিস সহকারী", "Sohayika AI Assistant")}
               </div>
+              <div className="ai-chat-header-sub">
+                {memoryName
+                  ? lbl(`স্বাগতম ${memoryName} · ৪৭টি সেবা, যাচাই ও নির্দেশিকা`, `Welcome ${memoryName} · 47 services & verification`)
+                  : lbl("৪৭টি সেবা, ফি, সনদ যাচাই ও ফরম সাহায্য (Read-only)", "47 services, fees, verification & form guide (Read-only)")}
+              </div>
+            </div>
+            <div className="ai-header-actions" style={{ flex: "0 0 auto" }}>
               <button
                 type="button"
-                className="ai-drawer-close"
-                aria-label={label("বন্ধ করুন", "Close")}
+                className="ai-icon-btn"
+                data-testid="ai-theme-toggle-btn"
+                title={lbl("থিম পরিবর্তন করুন", "Toggle light/dark theme")}
+                onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              >
+                {theme === "dark" ? "☀️" : "🌙"}
+              </button>
+              {hasSpeechSynth && (
+                <button
+                  type="button"
+                  className="ai-icon-btn"
+                  data-testid="ai-voice-auto-btn"
+                  title={lbl("স্বয়ংক্রিয় ভয়েস উত্তর", "Auto-speak answers")}
+                  onClick={() => setAutoSpeak((v) => !v)}
+                >
+                  {autoSpeak ? "🔊" : "🔇"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="ai-icon-btn"
+                data-testid="ai-new-chat-btn"
+                onClick={() => {
+                  setSessionId(null);
+                  setMessages([]);
+                  setShowTicketForm(false);
+                  setErrorBanner("");
+                }}
+              >
+                {lbl("নতুন", "New")}
+              </button>
+              <button
+                type="button"
+                className="ai-icon-btn"
+                aria-label={lbl("বন্ধ করুন", "Close")}
                 onClick={() => setOpen(false)}
               >
                 ✕
               </button>
-            </header>
+            </div>
+          </div>
 
-            <div className="ai-drawer-body" ref={bodyRef}>
-              {statusLoading && (
-                <p style={{ margin: 0, fontSize: 13, color: "#475569" }}>
-                  {label("AI সহায়ক প্রস্তুত হচ্ছে...", "Checking AI assistant availability...")}
-                </p>
-              )}
-
-              {aiAvailable === false && (
-                <div className="ai-status-banner" role="status" data-testid="ai-disabled-notice">
-                  <strong>{label("AI চ্যাট বন্ধ আছে", "AI chat is turned off")}</strong>
-                  <p style={{ margin: "6px 0 8px" }}>{disabledMessage}</p>
-                  {authenticated && onNavigatePage ? (
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => {
-                        setOpen(false);
-                        onNavigatePage(role === "owner" ? "support" : "emergency");
-                      }}
-                    >
-                      {label("হেল্পডেস্ক টিকেট খুলুন", "Open Helpdesk Tickets")}
-                    </button>
-                  ) : (
-                    <a className="button secondary" href="/help">
-                      {label("সাধারণ জিজ্ঞাসা ও সহায়তা", "Help & FAQ")}
-                    </a>
-                  )}
-                </div>
-              )}
-
-              {aiAvailable && messages.length === 0 && (
-                <>
-                  <div className="ai-bubble assistant">
-                    {label(
-                      "আসসালামু আলাইকুম! আমি সহায়িকা। ৪৭টি সেবার ফি ও কাগজপত্র, আবেদনের বর্তমান অবস্থা, ফরমের কোন ঘরে কী লিখতে হবে বা ইউনিয়ন অফিসের সময়সূচি—কোন বিষয়টা নিয়ে জানতে চান বলুন, আমি সহজ করে বুঝিয়ে দিচ্ছি।",
-                      "Hello! I'm Sohayika. Ask me about any of the 47 certificates (fees, documents, days), track an application reference, step-by-step form guidance, or union office hours.",
-                    )}
-                  </div>
-                  <div className="ai-quick-chips">
-                    {starterChips.map((chip) => (
-                      <button
-                        key={chip}
-                        type="button"
-                        className="ai-quick-chip"
-                        onClick={() => void sendPrompt(chip)}
-                      >
-                        {chip}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {messages.map((m) => (
-                <div key={m.id} className={`ai-bubble ${m.sender}`}>
-                  {m.content}
+          {authenticated && notifications.length > 0 && (
+            <div className="ai-proactive-notif" data-testid="ai-proactive-notifications">
+              {notifications.slice(0, 2).map((n, idx) => (
+                <div className="ai-notif-pill" key={`${n.reference || n.serviceNo}_${idx}`}>
+                  <span>
+                    🔔 <strong>{bn ? n.serviceBn : n.serviceEn}</strong> ({n.reference || `#${n.serviceNo}`})
+                  </span>
+                  <span>{n.state}</span>
                 </div>
               ))}
+            </div>
+          )}
 
-              {sending && (
-                <div className="ai-bubble assistant" style={{ color: "#475569" }}>
-                  {label("সহায়িকা লিখছেন…", "Typing reply…")}
-                </div>
-              )}
+          {!statusLoading && !aiAvailable && (
+            <div className="ai-status-banner error" data-testid="ai-disabled-notice">
+              {disabledReason}
+            </div>
+          )}
 
-              {ticketSuccessNo && (
-                <div className="ai-status-banner" style={{ background: "#ecfdf5", borderColor: "#6ee7b7", color: "#065f46" }}>
-                  {label(
-                    `টিকেট #${ticketSuccessNo} সফলভাবে জমা হয়েছে।`,
-                    `Ticket #${ticketSuccessNo} submitted.`,
-                  )}
-                </div>
-              )}
+          {errorBanner && (
+            <div className="ai-status-banner error" role="alert">
+              {errorBanner}
+            </div>
+          )}
 
-              {ticketForm && (
-                <form
-                  className="ai-ticket-card"
-                  data-testid="ai-ticket-form"
-                  onSubmit={(e) => void submitEscalationTicket(e)}
-                >
-                  <strong>
-                    {label("হেল্পডেস্ক টিকেট খুলুন (অ্যাডমিন দেখবেন)", "Open Helpdesk Ticket")}
-                  </strong>
-                  <input
-                    type="text"
-                    required
-                    minLength={3}
-                    maxLength={160}
-                    placeholder={label("বিষয় লিখুন", "Subject")}
-                    value={ticketForm.subject}
-                    onChange={(e) => setTicketForm({ ...ticketForm, subject: e.target.value })}
-                  />
-                  <select
-                    value={ticketForm.category}
-                    onChange={(e) =>
-                      setTicketForm({
-                        ...ticketForm,
-                        category: e.target.value as SuggestedTicket["category"],
-                      })
-                    }
-                  >
-                    <option value="certificate">{label("সনদ / আবেদন", "Certificate")}</option>
-                    <option value="payment">{label("পেমেন্ট / ফি", "Payment")}</option>
-                    <option value="account">{label("অ্যাকাউন্ট / লগইন", "Account")}</option>
-                    <option value="technical">{label("প্রযুক্তিগত সমস্যা", "Technical")}</option>
-                    <option value="other">{label("অন্যান্য", "Other")}</option>
-                  </select>
-                  <textarea
-                    rows={3}
-                    required
-                    minLength={5}
-                    maxLength={2000}
-                    placeholder={label("সমস্যার বিস্তারিত লিখুন...", "Describe your issue...")}
-                    value={ticketForm.message}
-                    onChange={(e) => setTicketForm({ ...ticketForm, message: e.target.value })}
-                  />
-                  <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={() => setTicketForm(null)}
-                    >
-                      {label("বাতিল", "Cancel")}
-                    </button>
-                    <button type="submit" disabled={ticketBusy} data-testid="ai-ticket-submit-btn">
-                      {ticketBusy ? label("জমা হচ্ছে…", "Submitting…") : label("টিকেট পাঠান", "Submit Ticket")}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {error && (
-                <p className="error" role="alert" style={{ margin: 0, fontSize: 13 }}>
-                  {error}
-                </p>
+          {ticketCreatedNo && (
+            <div className="ai-status-banner success">
+              {lbl(
+                `হেল্পডেস্ক টিকেট #${ticketCreatedNo} সফলভাবে জমা হয়েছে (চ্যাটের কথোপকথনসহ)। আপনার অফিস অ্যাডমিন শীঘ্রই উত্তর দেবেন।`,
+                `Helpdesk ticket #${ticketCreatedNo} submitted with chat transcript. Your union office will respond soon.`,
               )}
             </div>
+          )}
 
-            <footer className="ai-drawer-foot">
-              <form
-                className="ai-input-row"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void sendPrompt();
-                }}
-              >
-                <textarea
-                  rows={2}
-                  data-testid="ai-chat-input"
-                  disabled={!aiAvailable || sending}
-                  placeholder={
-                    aiAvailable
-                      ? label("আপনার প্রশ্ন সহজ বাংলায় লিখুন...", "Ask your question in Bangla or English...")
-                      : label("AI কী কনফিগার করা নেই", "AI key not configured")
-                  }
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      void sendPrompt();
-                    }
-                  }}
-                />
-                <button
-                  type="submit"
-                  data-testid="ai-chat-send-btn"
-                  disabled={!aiAvailable || sending || !input.trim()}
-                >
-                  {label("পাঠান", "Send")}
-                </button>
-              </form>
-              <div className="ai-foot-meta">
-                <span>
-                  {label(
-                    "নিরাপত্তা: সহায়িকা কেবল পড়তে পারে — পাসওয়ার্ড দেবেন না।",
-                    "Read-only helper — never share passwords or OTP.",
-                  )}
-                </span>
-                {authenticated && (
-                  <button
-                    type="button"
-                    className="ai-foot-link"
-                    data-testid="ai-open-ticket-btn"
-                    onClick={() =>
-                      setTicketForm({
-                        subject: "",
-                        category: "other",
-                        message: input.trim() || "",
-                      })
-                    }
+          <div className="ai-chat-body">
+            {messages.length === 0 && (
+              <div className="ai-msg assistant">
+                {memoryName
+                  ? lbl(
+                      `আসসালামু আলাইকুম ${memoryName}! আবার কথা বলে ভালো লাগলো। আজ কোন সনদ, ফি হিসাব, সনদ যাচাই বা ফরম পূরণে আপনাকে সাহায্য করতে পারি?`,
+                      `Hello ${memoryName}, welcome back! How can I assist you with certificates, fees, verification, or forms today?`,
+                    )
+                  : lbl(
+                      "আসসালামু আলাইকুম! আমি আপনার ইউনিয়ন পরিষদ ডিজিটাল সেবার সহায়ক। বাংলা, বাংলিশ বা ইংরেজিতে যেকোনো প্রশ্ন করুন — আমি ফি হিসাব, প্রয়োজনীয় কাগজপত্র, সনদ/আবেদন যাচাই ও ধাপে ধাপে ফরম পূরণে সাহায্য করতে পারি।",
+                      "Hello! I am your Union Parishad support assistant. Ask in Bangla, Banglish, or English about service fees, required documents, verification, or application steps.",
+                    )}
+              </div>
+            )}
+
+            {messages.map((m) => (
+              <div key={m.id} className={`ai-msg ${m.sender}`}>
+                <div>{m.content}</div>
+
+                {m.clarityReport && (
+                  <div
+                    className={`ai-card ${m.clarityReport.clear ? "valid" : "invalid"}`}
+                    data-testid="ai-card-clarity"
+                    style={{ marginTop: 8 }}
                   >
-                    {label("হেল্পডেস্ক টিকেট খুলুন", "Create ticket")}
-                  </button>
+                    <div className="ai-card-head">
+                      <span>{lbl("ছবি/NID ক্লিয়ারিটি স্কোর", "Document Clarity Score")}</span>
+                      <strong>{m.clarityReport.score}/100</strong>
+                    </div>
+                    {m.clarityReport.width && m.clarityReport.height && (
+                      <div>
+                        {m.clarityReport.width}×{m.clarityReport.height}px · {Math.round(m.clarityReport.sizeBytes / 1024)} KB
+                      </div>
+                    )}
+                    <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
+                      {(bn ? m.clarityReport.tipsBn : m.clarityReport.tipsEn).map((t, i) => (
+                        <li key={i}>{t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {m.cards && m.cards.length > 0 && (
+                  <div className="ai-cards-stack">
+                    {m.cards.map((card, cIdx) => {
+                      if (card.type === "verify") {
+                        return (
+                          <div
+                            key={cIdx}
+                            className={`ai-card ${card.valid ? "valid" : "invalid"}`}
+                            data-testid="ai-card-verify"
+                          >
+                            <div className="ai-card-head">
+                              <span>
+                                {card.valid
+                                  ? lbl("✅ বৈধ রেকর্ড পাওয়া গেছে", "✅ Valid Record Found")
+                                  : lbl("❌ নম্বর খুঁজে পাওয়া যায়নি", "❌ Record Not Found")}
+                              </span>
+                              <span>{card.status}</span>
+                            </div>
+                            <div>
+                              <strong>#{card.lookupNumber}</strong> ({card.kind})
+                            </div>
+                            {card.serviceBn && (
+                              <div>{bn ? card.serviceBn : card.serviceEn}</div>
+                            )}
+                            {card.officeBn && (
+                              <div>{bn ? card.officeBn : card.officeEn}</div>
+                            )}
+                            {card.maskedApplicant && (
+                              <div>
+                                {lbl("আবেদনকারী:", "Applicant:")} {card.maskedApplicant}
+                              </div>
+                            )}
+                            {card.issuedAt && (
+                              <div>
+                                {lbl("ইস্যু তারিখ:", "Issued:")} {new Date(card.issuedAt).toLocaleDateString()}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+                      if (card.type === "fee") {
+                        return (
+                          <div key={cIdx} className="ai-card fee" data-testid="ai-card-fee">
+                            <div className="ai-card-head">
+                              <span>
+                                {lbl(`💰 ফি হিসাব (সেবা ${card.serviceNo})`, `💰 Fee Calculator (#${card.serviceNo})`)}
+                              </span>
+                              <span>
+                                {card.charterDays} {lbl("কর্মদিবস", "days")}
+                              </span>
+                            </div>
+                            <div className="ai-fee-grid">
+                              <div className="ai-fee-pill">
+                                <small>{lbl("বাংলা", "Bangla")}</small>
+                                <strong>৳{card.bnTotalBdt}</strong>
+                              </div>
+                              <div className="ai-fee-pill">
+                                <small>{lbl("ইংরেজি", "English")}</small>
+                                <strong>৳{card.enTotalBdt}</strong>
+                              </div>
+                              <div className="ai-fee-pill">
+                                <small>{lbl("উভয় ভাষা", "Bilingual")}</small>
+                                <strong>৳{card.bilingualTotalBdt}</strong>
+                              </div>
+                            </div>
+                            <div>
+                              {lbl(
+                                `সরকারি ফি ৳${card.statutoryBdt} · প্রসেসিং ৳${card.processingBdt} · ডিজিটাল কপি ৳${card.digitalCopyFeeBdt}`,
+                                `Statutory ৳${card.statutoryBdt} · Processing ৳${card.processingBdt} · Digital ৳${card.digitalCopyFeeBdt}`,
+                              )}
+                            </div>
+                          </div>
+                        );
+                      }
+                      if (card.type === "steps") {
+                        return (
+                          <div key={cIdx} className="ai-card steps" data-testid="ai-card-steps">
+                            <div className="ai-card-head">
+                              <span>{bn ? card.titleBn : card.titleEn}</span>
+                            </div>
+                            <ol style={{ margin: "4px 0 6px 18px", padding: 0 }}>
+                              {(bn ? card.stepsBn : card.stepsEn).map((stText, i) => (
+                                <li key={i}>{stText}</li>
+                              ))}
+                            </ol>
+                            <div>
+                              <strong>{lbl("প্রয়োজনীয় কাগজপত্র:", "Required documents:")}</strong>
+                              <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
+                                {card.requiredDocs.map((d, i) => (
+                                  <li key={i}>
+                                    {bn ? d.bn : d.en}{" "}
+                                    {d.uploaded ? (
+                                      <span style={{ color: "#16a34a", fontWeight: 600 }}>
+                                        ({lbl("আপলোড সম্পন্ন", "Uploaded")} · {d.scanState})
+                                      </span>
+                                    ) : null}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                            {card.action && (
+                              <button
+                                type="button"
+                                className="ai-card-action-btn"
+                                data-testid="ai-card-action-btn"
+                                onClick={() => handleActionNavigation(card.action!)}
+                              >
+                                {bn ? card.action.labelBn : card.action.labelEn} →
+                              </button>
+                            )}
+                          </div>
+                        );
+                      }
+                      if (card.type === "offices") {
+                        return (
+                          <div key={cIdx} className="ai-card offices" data-testid="ai-card-offices">
+                            <div className="ai-card-head">
+                              <span>{lbl("🏢 ইউনিয়ন অফিস ও সময়সূচি", "🏢 Union Offices & Hours")}</span>
+                            </div>
+                            {card.offices.map((o) => (
+                              <div key={o.slug} style={{ marginBottom: 6 }}>
+                                <strong>{bn ? o.nameBn : o.nameEn}</strong> — {o.upazila}, {o.district}
+                                <div style={{ fontSize: 11.5, opacity: 0.85 }}>
+                                  🕒 {bn ? o.hoursBn : o.hoursEn}
+                                </div>
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              className="ai-card-action-btn"
+                              onClick={() => handleActionNavigation({ path: card.action.path })}
+                            >
+                              {bn ? card.action.labelBn : card.action.labelEn} →
+                            </button>
+                          </div>
+                        );
+                      }
+                      if (card.type === "report") {
+                        return (
+                          <div key={cIdx} className="ai-card report" data-testid="ai-card-report">
+                            <div className="ai-card-head">
+                              <span>{bn ? card.titleBn : card.titleEn}</span>
+                            </div>
+                            <div className="ai-metric-grid">
+                              {card.metrics.map((met, i) => (
+                                <div className="ai-metric-tile" key={i}>
+                                  <small>{bn ? met.labelBn : met.labelEn}</small>
+                                  <strong>{met.value}</strong>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      }
+                      return null;
+                    })}
+                  </div>
+                )}
+
+                {m.sender === "assistant" && (
+                  <div className="ai-msg-meta">
+                    {m.sources && m.sources.length > 0 ? (
+                      <div className="ai-sources-row" data-testid="ai-sources-list">
+                        {m.sources.map((src, i) => (
+                          <span className="ai-source-chip" key={i}>
+                            📌 {bn ? src.labelBn : src.labelEn}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span />
+                    )}
+                    {hasSpeechSynth && (
+                      <button
+                        type="button"
+                        className="ai-speak-btn"
+                        data-testid="ai-voice-speak-btn"
+                        onClick={() => speakText(m.id, m.content)}
+                      >
+                        {speakingId === m.id ? "⏹️" : "🔊"} {speakingId === m.id ? lbl("থামান", "Stop") : lbl("শুনুন", "Listen")}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
-            </footer>
-          </section>
+            ))}
+
+            {sending && (
+              <div className="ai-typing-indicator" data-testid="ai-typing-indicator" aria-label={lbl("সহায়িকা লিখছে...", "Typing...")}>
+                <span className="ai-typing-dot" />
+                <span className="ai-typing-dot" />
+                <span className="ai-typing-dot" />
+              </div>
+            )}
+
+            <div ref={bodyEndRef} />
+          </div>
+
+          {messages.length === 0 && aiAvailable && (
+            <div className="ai-quick-replies" data-testid="ai-quick-replies">
+              {quickChips.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  className="ai-chip-btn"
+                  onClick={() => void sendMessage(chip)}
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {showTicketForm && (
+            <form className="ai-ticket-box" data-testid="ai-ticket-form" onSubmit={(e) => void submitTicket(e)}>
+              <strong>{lbl("হেল্পডেস্ক টিকেট (চ্যাট ইতিহাসসহ যাবে)", "Helpdesk Ticket (Includes Transcript)")}</strong>
+              <input
+                type="text"
+                placeholder={lbl("টিকেট বিষয়", "Subject")}
+                value={ticketSubject}
+                onChange={(e) => setTicketSubject(e.target.value)}
+                required
+              />
+              <select
+                value={ticketCategory}
+                onChange={(e) => setTicketCategory(e.target.value as any)}
+              >
+                <option value="certificate">{lbl("সনদ সংক্রান্ত", "Certificate")}</option>
+                <option value="payment">{lbl("পেমেন্ট সংক্রান্ত", "Payment")}</option>
+                <option value="account">{lbl("অ্যাকাউন্ট", "Account")}</option>
+                <option value="technical">{lbl("কারিগরি", "Technical")}</option>
+                <option value="other">{lbl("অন্যান্য", "Other")}</option>
+              </select>
+              <textarea
+                rows={2}
+                placeholder={lbl("সমস্যার বিস্তারিত লিখুন…", "Describe your issue…")}
+                value={ticketMessage}
+                onChange={(e) => setTicketMessage(e.target.value)}
+                required
+              />
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="submit"
+                  className="ai-chat-send-btn"
+                  data-testid="ai-ticket-submit-btn"
+                  disabled={ticketSubmitting}
+                  style={{ padding: "6px 12px" }}
+                >
+                  {ticketSubmitting ? lbl("পাঠানো হচ্ছে…", "Submitting…") : lbl("টিকেট পাঠান", "Submit Ticket")}
+                </button>
+                <button
+                  type="button"
+                  className="ai-chip-btn"
+                  onClick={() => setShowTicketForm(false)}
+                >
+                  {lbl("বাতিল", "Cancel")}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="ai-chat-toolbar">
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <input
+                ref={docInputRef}
+                type="file"
+                accept="image/*,.pdf"
+                data-testid="ai-doc-check-input"
+                style={{ display: "none" }}
+                onChange={(e) => void handleDocumentFileCheck(e)}
+              />
+              <button
+                type="button"
+                className="ai-tool-btn"
+                data-testid="ai-doc-check-btn"
+                disabled={docChecking}
+                onClick={() => docInputRef.current?.click()}
+              >
+                📷 {docChecking ? lbl("যাচাই চলছে…", "Checking…") : lbl("ছবি/NID মান যাচাই", "Check Photo/NID")}
+              </button>
+              {hasSpeechRec && (
+                <button
+                  type="button"
+                  className={`ai-tool-btn ${listening ? "listening" : ""}`}
+                  data-testid="ai-voice-input-btn"
+                  disabled={!aiAvailable}
+                  onClick={toggleVoiceInput}
+                >
+                  🎤 {listening ? lbl("শুনছি…", "Listening…") : lbl("ভয়েস", "Voice")}
+                </button>
+              )}
+            </div>
+            {authenticated && (
+              <button
+                type="button"
+                className="ai-tool-btn"
+                data-testid="ai-open-ticket-btn"
+                onClick={() => setShowTicketForm((v) => !v)}
+              >
+                🎫 {lbl("টিকেট খুলুন", "Open Ticket")}
+              </button>
+            )}
+          </div>
+
+          <div className="ai-chat-input-bar">
+            <textarea
+              data-testid="ai-chat-input"
+              placeholder={lbl("বাংলা, বাংলিশ বা ইংরেজিতে প্রশ্ন লিখুন…", "Type in Bangla, Banglish, or English…")}
+              value={input}
+              disabled={!aiAvailable}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void sendMessage();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="ai-chat-send-btn"
+              data-testid="ai-chat-send-btn"
+              disabled={!aiAvailable || sending || !input.trim()}
+              onClick={() => void sendMessage()}
+            >
+              {sending ? "…" : lbl("পাঠান", "Send")}
+            </button>
+          </div>
         </div>
       )}
     </>

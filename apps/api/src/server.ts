@@ -1,3 +1,4 @@
+import "./load-env.js";
 import { app } from "./app.js";
 import { pool } from "./db.js";
 import { closePdfBrowser } from "./pdf.js";

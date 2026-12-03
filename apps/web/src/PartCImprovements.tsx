@@ -154,6 +154,14 @@ export function OwnerAnalyticsCharts() {
                       <span>{t.status} · {t.category}</span>
                     </div>
                     <p style={{ margin: "0.25rem 0" }}>{t.message}</p>
+                    {t.chatTranscript && (
+                      <details style={{ margin: "0.25rem 0", fontSize: "0.82rem", background: "#f8fafc", padding: "0.35rem 0.5rem", borderRadius: 6 }}>
+                        <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+                          {label("AI চ্যাট কথোপকথন দেখুন", "View AI chat transcript")}
+                        </summary>
+                        <pre style={{ whiteSpace: "pre-wrap", margin: "0.35rem 0 0", fontFamily: "inherit" }}>{t.chatTranscript}</pre>
+                      </details>
+                    )}
                     <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap", alignItems: "center" }}>
                       <input
                         type="text"
@@ -239,6 +247,17 @@ export function AdminTicketsPanel() {
                 <span>{t.status} · {t.category}</span>
               </div>
               <p style={{ margin: "0.35rem 0", fontSize: "0.9rem" }}>{t.message}</p>
+              {t.chatTranscript && (
+                <details
+                  data-testid={`admin-ticket-transcript-${t.ticketNo}`}
+                  style={{ margin: "0.25rem 0 0.45rem", fontSize: "0.82rem", background: "#f8fafc", padding: "0.35rem 0.55rem", borderRadius: 6, border: "1px solid #d7e2ea" }}
+                >
+                  <summary style={{ cursor: "pointer", fontWeight: 600 }}>
+                    {label("নাগরিকের AI চ্যাট ইতিহাস দেখুন", "View citizen AI chat transcript")}
+                  </summary>
+                  <pre style={{ whiteSpace: "pre-wrap", margin: "0.35rem 0 0", fontFamily: "inherit" }}>{t.chatTranscript}</pre>
+                </details>
+              )}
               <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", alignItems: "center" }}>
                 <input
                   type="text"
@@ -493,7 +512,7 @@ export function ServiceFlowAssistBar({
       labelBn: string;
       labelEn: string;
       value: string;
-      source: "profile" | "nid_scan" | "ai_suggestion";
+      source: "profile" | "nid_scan" | "previous_application" | "ai_suggestion";
       checked: boolean;
     }>
   >([]);
@@ -557,7 +576,7 @@ export function ServiceFlowAssistBar({
           labelBn: string;
           labelEn: string;
           value: string;
-          source: "profile" | "nid_scan" | "ai_suggestion";
+          source: "profile" | "nid_scan" | "previous_application" | "ai_suggestion";
         }>;
       }>("/ai/autofill-suggest", "POST", {
         serviceNo,
@@ -680,7 +699,13 @@ export function ServiceFlowAssistBar({
                 <span>
                   <strong>{language === "en" ? s.labelEn : s.labelBn}:</strong> {s.value}{" "}
                   <small style={{ color: "#0b6e4f" }}>
-                    ({s.source === "nid_scan" ? label("এনআইডি স্ক্যান", "NID Scan") : s.source === "ai_suggestion" ? label("AI পরামর্শ", "AI Suggestion") : label("প্রোফাইল", "Profile")})
+                    ({s.source === "nid_scan"
+                      ? label("এনআইডি স্ক্যান", "NID Scan")
+                      : s.source === "previous_application"
+                        ? label("পূর্বের আবেদন", "Previous Application")
+                        : s.source === "ai_suggestion"
+                          ? label("AI পরামর্শ", "AI Suggestion")
+                          : label("প্রোফাইল", "Profile")})
                   </small>
                 </span>
               </label>

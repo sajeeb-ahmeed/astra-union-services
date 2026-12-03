@@ -24695,6 +24695,249 @@
           "503:AI_UNAVAILABLE"
         ]
       }
+    },
+    "/api/v1/ai/public/history": {
+      "get": {
+        "summary": "Fetch guest browser device encrypted AI conversation history",
+        "description": "Returns decrypted public-mode guest chat history scoped strictly to X-Ai-Device-Id / deviceId with zero private citizen notifications.",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "public",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [],
+        "parameters": [
+          {
+            "name": "deviceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          },
+          {
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Query filter."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        }
+      }
+    },
+    "/api/v1/ai/public/check-document": {
+      "post": {
+        "summary": "Check uploaded photo or NID scan clarity in RAM (public guest)",
+        "description": "Validates file dimensions, resolution, and byte entropy purely in memory without persisting bytes or leaking contents.",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "public",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [],
+        "x-rate-limit": "aiLimiter",
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Bounded retry or rate limit."
+          }
+        },
+        "x-error-codes": [
+          "429:AI_RATE_LIMITED"
+        ]
+      }
+    },
+    "/api/v1/ai/check-document": {
+      "post": {
+        "summary": "Check uploaded photo or NID scan clarity in RAM (authenticated)",
+        "description": "Validates document image clarity in memory only without saving bytes to database or chat logs.",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "x-rate-limit": "aiLimiter",
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Bounded retry or rate limit."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED",
+          "429:AI_RATE_LIMITED"
+        ]
+      }
+    },
+    "/api/v1/ai/claim-guest": {
+      "post": {
+        "summary": "Merge guest browser AI history and memory into signed-in account",
+        "description": "Re-encrypts unclaimed guest conversation messages and memory from guest device scope into the authenticated user's encrypted vault.",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED"
+        ]
+      }
+    },
+    "/api/v1/owner/ai-logs": {
+      "get": {
+        "summary": "List redacted platform AI interaction & security audit logs",
+        "description": "Platform owner endpoint returning anonymized AI usage intent categories and security event flags (never raw PII or secrets).",
+        "tags": [
+          "AI"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/ai-support.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "owner"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/ai-support.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED",
+          "403:ROLE_DENIED"
+        ]
+      }
     }
   },
   "tags": [
@@ -24785,8 +25028,8 @@
     "All other authenticated mutations": "session + CSRF required; no additional global limiter (per-route limiters are listed on the operation)"
   },
   "x-coverage": {
-    "documentedOperations": 338,
-    "documentedPaths": 298,
+    "documentedOperations": 343,
+    "documentedPaths": 303,
     "generatedBy": "scripts/update-batch-c-openapi.mjs (Batch C / A-001)",
     "note": "Counts are spec-side only; live coverage is enforced by scripts/check-openapi-coverage.mjs against the running Express route table."
   }
