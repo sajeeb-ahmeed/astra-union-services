@@ -38,8 +38,8 @@ function FeeSettings() {
       <h3 id="owner-cert-fees-title">{label("প্রতি সনদের প্ল্যাটফর্ম ফি", "Platform fee per certificate")}</h3>
       <p className="hint">
         {label(
-          "প্রতি-সনদ বিলিংয়ের অফিস চেয়ারম্যানের অনুমোদনের সময় এই ফি দেয়। বাংলা ও ইংরেজি দুটো নিলে দুটোর যোগফল।",
-          "Offices on per-certificate billing pay this when the Chairman approves. Both Bangla and English cost the sum of the two.",
+          "এটি সাধারণ প্ল্যাটফর্ম ফি: নাগরিক আবেদন জমার সময় প্রতি সনদে এটি দেন (নির্ধারণ না করলে ৳১৫)। কোনো ইউনিয়নের আলাদা ফি বা সেবাভিত্তিক ফি থাকলে সেটি আগে প্রযোজ্য। বাংলা ও ইংরেজি দুটো নিলে দুটোর যোগফল। জমার সময় ফি না দেওয়া আবেদনের জন্য প্রতি-সনদ অফিস অনুমোদনের সময় এটি দেয়।",
+          "This is the global platform fee: citizens pay it per certificate when they submit (৳15 until you set it). A union's own fee or a per-service fee comes first. Both Bangla and English cost the sum. For applications not paid at submit, per-certificate offices pay it when the Chairman approves.",
         )}
       </p>
       {fees && !fees.configured && (

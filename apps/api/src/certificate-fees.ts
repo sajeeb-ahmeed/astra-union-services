@@ -282,6 +282,15 @@ async function planFee(
   if (fee?.status === "CONSUMED")
     fail(409, "CERTIFICATE_FEE_CONSUMED", "This application's fee was already used.");
   const pending = fee?.status === "PENDING" ? fee : null;
+  // Part B (Md, 3 Dec 2026): when the applicant already paid the platform fee
+  // at submit (platform-fee.ts), issuance must not charge the office again.
+  const paidAtSubmit = (
+    await db.query(
+      "SELECT 1 FROM application_apply_payments WHERE tenant_id=$1 AND application_id=$2 AND platform_fee_minor IS NOT NULL",
+      [input.tenantId, input.applicationId],
+    )
+  ).rowCount;
+  if (paidAtSubmit) return { kind: "FREE", pending };
   const settings = await certificateFeeSettings(db);
   if (!settings.configured)
     throw new ApiError(

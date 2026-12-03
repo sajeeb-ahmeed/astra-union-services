@@ -379,3 +379,78 @@ export function analyzeUploadedImageClarity(imageDataUrlOrBase64: string): Docum
     tipsEn: tipsEn.length > 0 ? tipsEn : ["Confirm all corners and numbers are sharp before submitting."]
   };
 }
+
+/**
+ * Part A #6 (Md, 3 Dec 2026): pixel-level clarity from the browser's canvas
+ * analysis (apps/web/src/image-clarity.ts). The server only receives these
+ * numbers — never stores the image — and turns them into blur / dark /
+ * washed-out / cropped feedback on top of the format checks above.
+ */
+export type PixelClarityMetrics = {
+  width: number;
+  height: number;
+  meanLuma: number;
+  lumaStd: number;
+  sharpness: number;
+  darkRatio: number;
+  brightRatio: number;
+  edgeAtBorder: number;
+};
+
+export function applyPixelClarityMetrics(
+  report: DocumentClarityReport,
+  m: PixelClarityMetrics | undefined,
+): DocumentClarityReport & { pixelChecked: boolean; issues: string[] } {
+  if (!m || report.format === "pdf" || report.format === "unknown") return { ...report, pixelChecked: false, issues: [] };
+  const issues: string[] = [];
+  const tipsBn = report.tipsBn.filter((t) => !t.startsWith("সব কোণা"));
+  const tipsEn = report.tipsEn.filter((t) => !t.startsWith("Confirm all corners"));
+  let score = report.score;
+  if (m.meanLuma < 70 || m.darkRatio > 0.55) {
+    issues.push("dark");
+    score -= 35;
+    tipsBn.push("ছবিটি অন্ধকার — দিনের আলো বা ভালো আলোর নিচে আবার তুলুন।");
+    tipsEn.push("The photo is too dark — retake it in daylight or good light.");
+  } else if ((m.meanLuma > 215 && m.lumaStd < 35) || m.brightRatio > 0.6) {
+    issues.push("washed_out");
+    score -= 30;
+    tipsBn.push("ছবিতে আলো বেশি/চকচক করছে — ফ্ল্যাশ বন্ধ করে, ছায়া ছাড়া তুলুন।");
+    tipsEn.push("Too bright or glaring — turn off the flash and avoid reflections.");
+  }
+  if (m.lumaStd < 20) {
+    issues.push("low_contrast");
+    score -= 20;
+    tipsBn.push("লেখা ও পটভূমির পার্থক্য কম — সাদা কাগজ সমতলে রেখে তুলুন।");
+    tipsEn.push("Low contrast between text and background — lay the paper flat on a plain surface.");
+  }
+  if (m.sharpness < 80) {
+    issues.push("blurry");
+    score -= 40;
+    tipsBn.push("ছবিটি ঝাপসা — ফোন স্থির রেখে, লেখায় ফোকাস করে আবার তুলুন।");
+    tipsEn.push("The photo is blurry — hold the phone steady and focus on the text.");
+  }
+  if (m.edgeAtBorder > 0.25) {
+    issues.push("cropped");
+    score -= 20;
+    tipsBn.push("কাগজের কিনারা ফ্রেমের বাইরে চলে গেছে — চার কোণা সহ পুরো কাগজ ফ্রেমে রাখুন।");
+    tipsEn.push("The document runs off the frame — keep all four corners inside the photo.");
+  }
+  score = Math.max(5, Math.min(100, score));
+  const clear = score >= 65 && issues.length === 0 && report.clear;
+  const dims = `${report.width}×${report.height}px`;
+  return {
+    ...report,
+    clear,
+    score,
+    verdictBn: clear
+      ? `ছবিটি পরিষ্কার (${dims}, স্কোর ${score}/100) — আবেদনে ব্যবহারের উপযোগী।`
+      : `ছবিটি পুরোপুরি পরিষ্কার নয় (স্কোর ${score}/100) — নিচের পরামর্শ মেনে আবার তুলুন।`,
+    verdictEn: clear
+      ? `The image is clear (${dims}, score ${score}/100) and fit to use.`
+      : `The image is not fully clear (score ${score}/100) — follow the tips below and retake it.`,
+    tipsBn: tipsBn.length ? tipsBn : ["সব কোণা, নম্বর ও লেখা স্পষ্ট আছে কিনা দেখে জমা দিন।"],
+    tipsEn: tipsEn.length ? tipsEn : ["Confirm all corners and numbers are sharp before submitting."],
+    pixelChecked: true,
+    issues,
+  };
+}

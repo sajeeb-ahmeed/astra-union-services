@@ -378,6 +378,29 @@ export function ServiceFlow({
       active = false;
     };
   }, [step, serviceNo]);
+  // Part B (Md, 3 Dec 2026): the owner-set platform fee for this service and
+  // the chosen language(s), with an optional coupon / subscription code. The
+  // same server resolver charges it at submit, so the shown amount is final.
+  const [feeCodeInput, setFeeCodeInput] = useState("");
+  const [appliedFeeCode, setAppliedFeeCode] = useState("");
+  const [platformQuote, setPlatformQuote] = useState<any>(null);
+  useEffect(() => {
+    if (step !== 3) return;
+    let active = true;
+    const q = appliedFeeCode ? `?code=${encodeURIComponent(appliedFeeCode)}` : "";
+    api(`/services/${serviceNo}/fee-preview${q}`)
+      .then((r) => {
+        if (active) setPlatformQuote(r?.platformFee ?? null);
+      })
+      .catch(() => {
+        if (active) setPlatformQuote(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [step, serviceNo, appliedFeeCode]);
+  const platformLang = (effectiveDeliveryLanguage(payload) || "bn") as "bn" | "en" | "bilingual";
+  const platformFee = platformQuote?.[platformLang] ?? null;
   // FULL-UIUX-01 (FE S8): when the office has no fee policy, the fee step
   // has nothing to ask — it is skipped in both directions.
   const [feeSkipped, setFeeSkipped] = useState(false);
@@ -657,6 +680,7 @@ export function ServiceFlow({
           action: "submit",
           ...(paymentGateway ? { applyGateway: paymentGateway } : {}),
           ...(langChoice ? { certificateLanguages: langChoice } : {}),
+          ...(appliedFeeCode && platformFee && !platformFee.codeError ? { feeCode: appliedFeeCode } : {}),
         });
         setResult({ id, reference, state: "SUBMITTED" });
         setRestorableDraft(null);
@@ -1100,6 +1124,33 @@ export function ServiceFlow({
                         en: `Service fee: ৳${money(order.quoteTotalMinor)} — payable before the certificate is issued.`,
                       })}
                     </p>
+                  ) : null}
+                  {platformFee ? (
+                    <div className="ax-flow-platform-fee" data-testid="platform-fee">
+                      <p>
+                        {choose({
+                          bn: `প্ল্যাটফর্ম (ডিজিটাল সেবা) ফি: ${money(platformFee.totalMinor)} ৳${platformLang === "bilingual" ? " (বাংলা ও ইংরেজি — দুটি সনদ)" : ""}${platformFee.discountMinor > 0 ? ` — কোডে ছাড় ${money(platformFee.discountMinor)} ৳` : ""}`,
+                          en: `Platform (digital service) fee: ৳${money(platformFee.totalMinor)}${platformLang === "bilingual" ? " (Bangla and English — two certificates)" : ""}${platformFee.discountMinor > 0 ? ` — code saves ৳${money(platformFee.discountMinor)}` : ""}`,
+                        })}
+                      </p>
+                      <div className="ax-flow-fee-code">
+                        <label htmlFor="flow-fee-code">{choose({ bn: "কুপন / সাবস্ক্রিপশন কোড (থাকলে)", en: "Coupon / subscription code (if any)" })}</label>
+                        <input
+                          id="flow-fee-code"
+                          value={feeCodeInput}
+                          maxLength={32}
+                          onChange={(e) => setFeeCodeInput(e.target.value.toUpperCase())}
+                        />
+                        <button type="button" className="secondary" onClick={() => setAppliedFeeCode(feeCodeInput.trim())}>
+                          {choose({ bn: "কোড প্রয়োগ", en: "Apply code" })}
+                        </button>
+                      </div>
+                      {platformFee.codeError ? (
+                        <p className="error" role="alert">
+                          {choose({ bn: platformFee.codeError.reasonBn, en: platformFee.codeError.reasonEn })}
+                        </p>
+                      ) : null}
+                    </div>
                   ) : null}
                   {feePreview.method === "ALLOWANCE" ? (
                     <p>

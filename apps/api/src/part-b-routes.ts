@@ -18,7 +18,8 @@ import {
 } from "./pdf.js";
 import { resolveCertificateAssets } from "./certificate-assets.js";
 import { certificateFeeSettings } from "./certificate-fees.js";
-import { calculateApplyBreakdown, resolveServiceFeeSchedule } from "./part-c-phase1-routes.js";
+import { resolveServiceFeeSchedule } from "./part-c-phase1-routes.js";
+import { quotePlatformFee, type PlatformFeeQuote } from "./platform-fee.js";
 import {
   citizenDataAvailable,
   decryptNumber,
@@ -142,9 +143,29 @@ partBRouter.get(
   wrap(async (req, res) => {
     const a = scoped(req, ["citizen", "staff", "admin", "reviewer", "approver", "finance"]);
     const no = serviceNumber.parse(req.params.no);
+    const code = typeof req.query.code === "string" ? req.query.code.slice(0, 40) : null;
     const data = await transaction(a.tenantId, async (db) => {
       const feeSettings = await certificateFeeSettings(db);
       const schedule = await resolveServiceFeeSchedule(db, no);
+      // Part B: the platform fee the submit will charge, per language choice.
+      const quotes = {
+        bn: await quotePlatformFee(db, { tenantId: a.tenantId, serviceNo: no, languages: "bn", code }),
+        en: await quotePlatformFee(db, { tenantId: a.tenantId, serviceNo: no, languages: "en", code }),
+        bilingual: await quotePlatformFee(db, { tenantId: a.tenantId, serviceNo: no, languages: "bilingual", code }),
+      };
+      const asBreakdown = (q: PlatformFeeQuote) => ({
+        languages: q.languages,
+        langCount: q.langCount,
+        baseFeeMinor: q.baseMinor - q.extraMinor,
+        facilitationPerLangMinor: 0,
+        facilitationTotalMinor: 0,
+        extraMinor: q.extraMinor,
+        discountMinor: q.discountMinor,
+        totalMinor: q.totalMinor,
+        commissionBps: q.commissionBps,
+        commissionMinor: Math.round((q.totalMinor * q.commissionBps) / 10000),
+        source: q.source,
+      });
       const policy = (
         await db.query(
           "SELECT version,statutory_fee_minor,processing_fee_minor,emergency_surcharge_minor,office_collection_fee_minor,digital_copy_fee_minor,charter_days,required_documents FROM service_order_policies WHERE tenant_id=$1 AND service_no=$2 ORDER BY version DESC LIMIT 1",
@@ -160,10 +181,11 @@ partBRouter.get(
         certificateFee: feeSettings,
         serviceFeeSchedule: schedule,
         breakdowns: {
-          bn: calculateApplyBreakdown(schedule, "bn"),
-          en: calculateApplyBreakdown(schedule, "en"),
-          bilingual: calculateApplyBreakdown(schedule, "bilingual"),
+          bn: asBreakdown(quotes.bn),
+          en: asBreakdown(quotes.en),
+          bilingual: asBreakdown(quotes.bilingual),
         },
+        platformFee: quotes,
         orderPolicyConfigured: Boolean(policy),
         orderPolicy: policy ? camelRow(policy) : null,
         walletBalanceMinor: wallet ? Number(wallet.balance_minor) : null,

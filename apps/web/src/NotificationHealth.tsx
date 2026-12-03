@@ -81,8 +81,59 @@ export function NotificationHealthCard() {
               ))}
             </ul>
           )}
+          <TestEmail />
         </>
       )}
     </section>
+  );
+}
+
+/** Part D #3: one test email to check the SMTP settings (owner only). */
+function TestEmail() {
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ sent: boolean; provider: string | null; reason?: string } | null>(null);
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="notification-test-email"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError("");
+        setResult(null);
+        api("/owner/notification-health/test-email", "POST", { to: to.trim() })
+          .then((r: any) => setResult(r))
+          .catch((err) => setError((err as Error).message))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <label htmlFor="notification-test-email-to">
+        {choose({ bn: "পরীক্ষামূলক ইমেইল পাঠান", en: "Send a test email" })}
+      </label>
+      <input
+        id="notification-test-email-to"
+        type="email"
+        value={to}
+        onChange={(e) => setTo(e.target.value)}
+        placeholder="owner@example.com"
+        required
+      />
+      <button disabled={busy || !to.trim()}>{choose({ bn: "পাঠান", en: "Send" })}</button>
+      {result && (
+        <p role="status" className={result.sent ? "notice" : "error"}>
+          {result.sent
+            ? result.provider === "log"
+              ? choose({ bn: "শুধু লগে লেখা হয়েছে — আসল ইমেইল যায়নি (SMTP সেট করুন)।", en: "Written to the log only — no real email was sent (set SMTP)." })
+              : choose({ bn: "ইমেইল পাঠানো হয়েছে — ইনবক্স দেখুন।", en: "Email sent — check the inbox." })
+            : `${choose({ bn: "পাঠানো যায়নি", en: "Not sent" })}: ${result.reason ?? "—"}`}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </form>
   );
 }

@@ -1,7 +1,7 @@
 import { serviceCatalog } from "@astra/shared-schemas";
 import type { AiUserMemoryState } from "./ai-crypto.js";
 import { maskPersonName, normalizeBanglaDigits } from "./ai-security.js";
-import { certificateFeeSettings } from "./certificate-fees.js";
+import { quotePlatformFee } from "./platform-fee.js";
 import { pool, transaction } from "./db.js";
 import type { Auth } from "./app.js";
 
@@ -45,6 +45,12 @@ export type AiReplyCard =
       officeCollectionFeeBdt: number;
       /** Null when no office, union or owner setting gives a day count (never invented). */
       charterDays: number | null;
+      platformBnBdt: number;
+      platformEnBdt: number;
+      platformBilingualBdt: number;
+      /** Union office fee (statutory + processing); 0 when no office is known (guests). */
+      officeFeeBdt: number;
+      feeSource: string;
     }
   | {
       type: "steps";
@@ -365,21 +371,25 @@ export function computeFeeTotalsFromRow(
     union_charter_days?: number;
     default_charter_days?: number | null;
   } | null,
-  certFees: { feeBnMinor: number; feeEnMinor: number },
+  /** Part B: the platform fee the submit charges (platform-fee.ts), per language choice. */
+  platform: { bnMinor: number; enMinor: number; bilingualMinor: number },
 ) {
   const minorToBdt = (m: number) => Math.round((m || 0) / 100);
   const statutory = row?.statutory_fee_minor ?? 0;
   const processing = row?.processing_fee_minor ?? 0;
-  const unionBn = row?.union_fee_bn_minor ?? 0;
-  const unionEn = row?.union_fee_en_minor ?? 0;
+  // Part A #2: the card shows only what is actually charged — the union office
+  // fee from its order policy (statutory + processing) plus the owner-set
+  // platform fee. (The union_fee_* tariff columns of migration 094 are not
+  // charged anywhere, so they are no longer shown as a fee.)
   const baseCommon = statutory + processing;
-  const bnFeeMinor = baseCommon + (unionBn > 0 ? unionBn : certFees.feeBnMinor);
-  const enFeeMinor = baseCommon + (unionEn > 0 ? unionEn : certFees.feeEnMinor);
-  const bilingualMinor =
-    baseCommon +
-    (unionBn > 0 ? unionBn : certFees.feeBnMinor) +
-    (unionEn > 0 ? unionEn : certFees.feeEnMinor);
+  const bnFeeMinor = baseCommon + platform.bnMinor;
+  const enFeeMinor = baseCommon + platform.enMinor;
+  const bilingualMinor = baseCommon + platform.bilingualMinor;
   return {
+    platformBnBdt: minorToBdt(platform.bnMinor),
+    platformEnBdt: minorToBdt(platform.enMinor),
+    platformBilingualBdt: minorToBdt(platform.bilingualMinor),
+    officeFeeBdt: minorToBdt(baseCommon),
     bnTotalBdt: minorToBdt(bnFeeMinor),
     enTotalBdt: minorToBdt(enFeeMinor),
     bilingualTotalBdt: minorToBdt(bilingualMinor),
@@ -570,18 +580,19 @@ export async function buildFeeCardForService(
 ): Promise<Extract<AiReplyCard, { type: "fee" }> | null> {
   const svc = serviceCatalog.find((s) => s.service_no === serviceNo);
   if (!svc) return null;
-  const certFees = await certificateFeeSettings(pool);
-
   const infoRows = (
     await pool.query("SELECT * FROM public_service_office_info($1)", [serviceNo])
   ).rows.filter((r) => !process.env.ISSUANCE_MODE || process.env.ISSUANCE_MODE !== "official" || !r.demo);
 
-  let selected = infoRows[0] ?? null;
+  // Part A #8: a guest has no union, so no office fee is shown (it used to be
+  // the first office in the directory — another union's fees). Signed-in
+  // users see their own office.
+  let selected: any = null;
   let unionConfigRow: { union_fee_bn_minor?: number; union_fee_en_minor?: number; union_charter_days?: number } | null = null;
   if (auth?.tenantId) {
     const slugRow = (await pool.query("SELECT slug, name_bn, name_en FROM tenants WHERE id = $1", [auth.tenantId])).rows[0];
     if (slugRow) {
-      selected = infoRows.find((r) => r.slug === slugRow.slug) ?? { ...selected, name_bn: slugRow.name_bn, name_en: slugRow.name_en };
+      selected = infoRows.find((r) => r.slug === slugRow.slug) ?? { name_bn: slugRow.name_bn, name_en: slugRow.name_en };
     }
     unionConfigRow =
       (
@@ -596,13 +607,20 @@ export async function buildFeeCardForService(
   const globalControl = (
     await pool.query("SELECT default_charter_days FROM service_global_controls WHERE service_no = $1", [serviceNo])
   ).rows[0];
+  // Part A #2 + Part B: the same resolver the fee step and the submit use.
+  const tenantId = auth?.tenantId ?? null;
+  const [qBn, qEn, qBoth] = await Promise.all(
+    (["bn", "en", "bilingual"] as const).map((languages) =>
+      quotePlatformFee(pool, { tenantId, serviceNo, languages }),
+    ),
+  );
   const calc = computeFeeTotalsFromRow(
     {
       ...(selected ?? {}),
       ...(unionConfigRow ?? {}),
       default_charter_days: globalControl?.default_charter_days ?? null,
     },
-    certFees,
+    { bnMinor: qBn.totalMinor, enMinor: qEn.totalMinor, bilingualMinor: qBoth.totalMinor },
   );
   return {
     type: "fee",
@@ -612,6 +630,7 @@ export async function buildFeeCardForService(
     officeBn: selected?.name_bn,
     officeEn: selected?.name_en,
     ...calc,
+    feeSource: qBn.source,
   };
 }
 

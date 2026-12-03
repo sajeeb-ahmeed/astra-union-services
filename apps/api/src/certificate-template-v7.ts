@@ -1,3 +1,4 @@
+import { certificateBengaliFont, certificateBengaliFontFace } from "./certificate-fonts.js";
 import {
   type FormSchema,
   type FieldDefinition,
@@ -3182,7 +3183,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
 @page{size:${pageSize};margin:${serviceNo === 46 ? "3mm" : isTrade ? "8mm" : "11mm"};background:${CERT_PAPER_BG}}
 *{box-sizing:border-box}
 html,body{background:${CERT_PAPER_BG}}
-body{font-family:'Nirmala UI','Noto Sans Bengali',sans-serif;color:#101418;margin:0;font-size:14.5px;line-height:1.75}
+${certificateBengaliFontFace()}body{font-family:${certificateBengaliFont().name === "Kalpurush" ? "'Kalpurush'," : ""}'Nirmala UI','Noto Sans Bengali',sans-serif;color:#101418;margin:0;font-size:14.5px;line-height:1.75}
 .frame{position:fixed;inset:0;border:2.2px solid #1a1a1a;z-index:2;pointer-events:none}
 /* GATE FIX (25 Nov 2026): the second frame line used to be an outline
  * (outline-offset 2.6px outward) — but with inset:0 the outline falls

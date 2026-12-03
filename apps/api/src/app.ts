@@ -104,6 +104,9 @@ import {
 } from "./certificate-assets.js";
 import { assertCertificateGates, missingLanguagePairValues } from "./cert-gates.js";
 import { applySubscriptionAction } from "./subscriptions.js";
+import { settlePlatformFeeAtSubmit } from "./platform-fee.js";
+import { platformFeeRouter, publicPlatformFeeRouter } from "./platform-fee-routes.js";
+import { aiProviderRouter } from "./ai-provider-routes.js";
 import { rechargeRouter } from "./recharge.js";
 import { merchantRouter } from "./gateways.js";
 import { applyOrderSettlement } from "./order-settlement.js";
@@ -125,11 +128,7 @@ import { platformHealthRouter } from "./platform-health.js";
 import { ownerSupportContactRouter, supportContactRouter } from "./support-contact.js";
 import { otpRouter } from "./otp.js";
 import { partBRouter } from "./part-b-routes.js";
-import {
-  calculateApplyBreakdown,
-  partCPhase1Router,
-  resolveServiceFeeSchedule,
-} from "./part-c-phase1-routes.js";
+import { partCPhase1Router } from "./part-c-phase1-routes.js";
 import {
   ipBlockMiddleware,
   isServiceEnabledForApply,
@@ -146,7 +145,7 @@ import {
   publicPartCPhase4Router,
 } from "./part-c-phase4-routes.js";
 import { aiSupportRouter, publicAiRouter } from "./ai-support.js";
-import { emailAvailable, emailProviderIsLog, emailProviderName } from "./mailer.js";
+import { emailAvailable, emailProviderIsLog, emailProviderName, emailHint, sendTestEmail } from "./mailer.js";
 import { otpAvailable, otpProviderIsLog, otpProviderName } from "./otp.js";
 import { smsAvailable, smsProviderIsLog, smsProviderName } from "./sms.js";
 import { publicEmailRouter, emailRouter } from "./email-verification.js";
@@ -660,6 +659,7 @@ app.use("/api/v1", publicProttoyonAdminRouter);
 app.use("/api/v1", publicManagementRouter);
 app.use("/api/v1", geographyRouter);
 app.use("/api/v1", publicToolsRouter);
+app.use("/api/v1", publicPlatformFeeRouter);
 app.use("/api/v1", publicPaymentsRouter);
 app.use("/api/v1", publicOrderPaymentsRouter);
 app.use("/api/v1", publicInclusionRouter);
@@ -1131,6 +1131,8 @@ app.use("/api/v1", ownerOrderRefundsRouter);
 app.use("/api/v1", attachmentsRouter);
 app.use("/api/v1", partBRouter);
 app.use("/api/v1", partCPhase1Router);
+app.use("/api/v1", platformFeeRouter);
+app.use("/api/v1", aiProviderRouter);
 app.use("/api/v1", partCPhase2Router);
 app.use("/api/v1", partCPhase3Router);
 app.use("/api/v1", partCPhase4Router);
@@ -3611,6 +3613,8 @@ app.post(
         ]),
         reason: z.string().trim().min(3).max(500).optional(),
         applyGateway: z.enum(["sonali", "sslcommerz", "bkash", "nagad", "card", "wallet", "manual"]).optional(),
+        // Part B: an owner-issued coupon / subscription code for the platform fee.
+        feeCode: z.string().trim().max(40).optional(),
         // CERT-FEE: only meaningful for "approve" on a per-certificate office.
         ...issuanceChoiceInput,
       })
@@ -3832,13 +3836,36 @@ app.post(
             [r.id],
           )
         ).rows[0];
-        const langs = (data.certificateLanguages ?? snapshot?.certificate_language ?? "bn") as "bn" | "en" | "bilingual";
-        const sched = await resolveServiceFeeSchedule(db, r.service_no);
-        const breakdown = calculateApplyBreakdown(sched, langs);
+        // Part B: with no order snapshot the language is the form's own choice
+        // (language_bn / language_en), never a silent "bn" for a both-language application.
+        const submittedPayload = (
+          await db.query(
+            "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+            [r.id, r.latest_version],
+          )
+        ).rows[0]?.payload;
+        const langs = (data.certificateLanguages ??
+          snapshot?.certificate_language ??
+          effectiveDeliveryLanguage(submittedPayload) ??
+          "bn") as "bn" | "en" | "bilingual";
+        // Part B (Md, 3 Dec 2026): the owner-controlled platform fee (union
+        // override -> per-service -> global, minus an owner code) is paid with
+        // the union office fee (the order snapshot) at submit. One resolver
+        // (platform-fee.ts) answers for the fee step, this charge and the AI.
         const orderMinor = Number(snapshot?.total_minor ?? 0);
-        const scheduleTotalMinor = breakdown.totalMinor;
-        const walletChargeMinor = orderMinor > 0 ? orderMinor : scheduleTotalMinor > 0 ? scheduleTotalMinor : 1575 * breakdown.langCount;
-        if (data.applyGateway === "wallet") {
+        const platform = data.applyGateway
+          ? await settlePlatformFeeAtSubmit(db, {
+              tenantId: r.tenant_id,
+              applicationId: r.id,
+              serviceNo: r.service_no,
+              languages: langs,
+              code: data.feeCode ?? null,
+              actorId: a.userId,
+            })
+          : null;
+        const platformMinor = platform?.totalMinor ?? 0;
+        const walletChargeMinor = orderMinor + platformMinor;
+        if (data.applyGateway === "wallet" && walletChargeMinor > 0) {
           const wallet = (
             await db.query(
               "SELECT balance_minor FROM point_wallets WHERE tenant_id=$1",
@@ -3871,11 +3898,11 @@ app.post(
               : data.applyGateway === "manual"
                 ? "OFFLINE_MANUAL"
                 : "GATEWAY";
-          const totalRecordedMinor = orderMinor > 0 ? orderMinor : scheduleTotalMinor;
+          const totalRecordedMinor = walletChargeMinor;
           const payerRole = ["citizen", "staff", "admin", "approver"].includes(a.role) ? a.role : "staff";
           await db.query(
-            `INSERT INTO application_apply_payments(tenant_id,application_id,payer_role,gateway,payment_mode,languages,base_fee_minor,facilitation_minor,extra_minor,commission_minor,total_minor,status,reference_no,created_by)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+            `INSERT INTO application_apply_payments(tenant_id,application_id,payer_role,gateway,payment_mode,languages,base_fee_minor,facilitation_minor,extra_minor,commission_minor,total_minor,status,reference_no,created_by,fee_source,fee_code,discount_minor,platform_fee_minor,office_fee_minor)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
              ON CONFLICT (tenant_id, application_id) DO NOTHING`,
             [
               r.tenant_id,
@@ -3884,21 +3911,30 @@ app.post(
               data.applyGateway,
               mode,
               langs,
-              breakdown.baseFeeMinor,
-              breakdown.facilitationTotalMinor,
-              breakdown.extraMinor,
-              breakdown.commissionMinor,
-              data.applyGateway === "wallet" ? walletChargeMinor : totalRecordedMinor,
+              platform!.baseMinor - platform!.extraMinor,
+              0,
+              platform!.extraMinor,
+              Math.round((platformMinor * platform!.commissionBps) / 10000),
+              totalRecordedMinor,
               data.applyGateway === "wallet" ? "PAID" : "RECORDED",
               `PAY-${r.reference}`,
               a.userId,
+              platform!.source,
+              platform!.code?.code ?? null,
+              platform!.discountMinor,
+              platformMinor,
+              orderMinor,
             ],
           );
           await audit(db, r.tenant_id, a.userId, "APPLICATION_APPLY_PAYMENT", r.id, {
             gateway: data.applyGateway,
             paymentMode: mode,
             languages: langs,
-            totalRecordedMinor: data.applyGateway === "wallet" ? walletChargeMinor : totalRecordedMinor,
+            totalRecordedMinor,
+            platformFeeMinor: platformMinor,
+            officeFeeMinor: orderMinor,
+            feeSource: platform!.source,
+            feeCode: platform!.code?.code ?? null,
           });
         }
       }
@@ -4470,6 +4506,23 @@ app.post(
  * sms.ts), so they report the same provider with different availability:
  * OTP also needs the sign-in identifiers configured.
  */
+/** Part D #3: the owner sends one test email to check the SMTP settings. */
+app.post(
+  "/api/v1/owner/notification-health/test-email",
+  wrap(async (req, res) => {
+    const a = actor(req);
+    roles(req, ["owner"]);
+    const { to } = z.object({ to: z.string().trim().email().max(254) }).strict().parse(req.body);
+    const result = await sendTestEmail(to);
+    await logPlatformSecurityEvent(pool, {
+      actorId: a.userId,
+      actorRole: a.role,
+      action: "OWNER_NOTIFICATION_UPDATED",
+      metadata: { kind: "test_email", to: emailHint(to), sent: result.sent, provider: result.provider, reason: result.reason ?? null },
+    });
+    res.json(result);
+  }),
+);
 app.get(
   "/api/v1/owner/notification-health",
   wrap(async (req, res) => {

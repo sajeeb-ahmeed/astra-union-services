@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { navigate } from "./navigate.js";
+import { measureImageClarity } from "./image-clarity.js";
 import "./ai-assistant.css";
 
 interface AiSourceBadge {
@@ -91,7 +92,14 @@ interface ChatMsg {
   content: string;
   cards?: AiReplyCard[];
   sources?: AiSourceBadge[];
+  /** Part A #1: services to choose from when the question was ambiguous. */
+  suggestions?: Array<{ serviceNo: number; labelBn: string; labelEn: string; message: string }>;
   clarityReport?: {
+    issues?: string[];
+    pixelChecked?: boolean;
+    reading?:
+      | { available: true; textBn: string; answeredBy: string }
+      | { available: false; reasonBn: string; reasonEn: string };
     clear: boolean;
     width: number | null;
     height: number | null;
@@ -167,6 +175,13 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
     readCookie("astra_ai_theme") === "dark" ? "dark" : "light",
   );
   const [autoSpeak, setAutoSpeak] = useState(false);
+  // Part A2 (Md add-on): a hands-free voice conversation — speak, the
+  // assistant answers aloud, then listens again. Mic denied → text fallback.
+  const [voiceMode, setVoiceMode] = useState(false);
+  const voiceModeRef = useRef(false);
+  useEffect(() => {
+    voiceModeRef.current = voiceMode;
+  }, [voiceMode]);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
 
@@ -312,8 +327,17 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
       }
       const utt = new SpeechSynthesisUtterance(text);
       utt.lang = bn ? "bn-BD" : "en-US";
+      // Prefer an installed Bangla voice when the browser has one.
+      const voice = window.speechSynthesis
+        .getVoices()
+        .find((v) => v.lang?.toLowerCase().startsWith(bn ? "bn" : "en"));
+      if (voice) utt.voice = voice;
       utt.rate = 0.98;
-      utt.onend = () => setSpeakingId(null);
+      utt.onend = () => {
+        setSpeakingId(null);
+        // Voice conversation: after the spoken answer, listen for the next question.
+        if (voiceModeRef.current) window.setTimeout(() => startListening(true), 250);
+      };
       utt.onerror = () => setSpeakingId(null);
       setSpeakingId(msgId);
       window.speechSynthesis.speak(utt);
@@ -333,6 +357,10 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
       setListening(false);
       return;
     }
+    startListening(false);
+  }
+
+  function startListening(conversation: boolean) {
     const RecCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!RecCtor) return;
     const rec = new RecCtor();
@@ -340,17 +368,51 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
     rec.interimResults = false;
     rec.maxAlternatives = 1;
     rec.onresult = (evt: any) => {
-      const spoken = evt?.results?.[0]?.[0]?.transcript;
-      if (spoken) {
-        setInput((prev) => (prev ? `${prev} ${spoken}` : spoken));
-      }
+      const spoken = String(evt?.results?.[0]?.[0]?.transcript ?? "").trim();
       setListening(false);
+      if (!spoken) return;
+      // In a voice conversation the question is sent at once (same security
+      // rules as typed text — it goes through the same chat endpoint).
+      if (conversation && voiceModeRef.current) void sendMessage(spoken, true);
+      else setInput((prev) => (prev ? `${prev} ${spoken}` : spoken));
     };
-    rec.onerror = () => setListening(false);
+    rec.onerror = (evt: any) => {
+      setListening(false);
+      if (evt?.error === "not-allowed" || evt?.error === "service-not-allowed" || evt?.error === "audio-capture") {
+        setVoiceMode(false);
+        setErrorBanner(
+          lbl(
+            "মাইক্রোফোন ব্যবহারের অনুমতি পাওয়া যায়নি — লিখে প্রশ্ন করুন, আমি উত্তর দেব।",
+            "Microphone access was not allowed — type your question and I will answer.",
+          ),
+        );
+      }
+    };
     rec.onend = () => setListening(false);
     voiceRecRef.current = rec;
     setListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  }
+
+  function toggleVoiceConversation() {
+    if (!hasSpeechRec) return;
+    if (voiceMode) {
+      setVoiceMode(false);
+      try {
+        voiceRecRef.current?.stop();
+        window.speechSynthesis?.cancel();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    setVoiceMode(true);
+    voiceModeRef.current = true;
+    startListening(true);
   }
 
   function handleActionNavigation(action: NonNullable<Extract<AiReplyCard, { type: "steps" }>["action"]> | { path: string; workspacePage?: string; serviceNo?: number }) {
@@ -372,7 +434,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
     setOpen(false);
   }
 
-  async function sendMessage(overrideText?: string) {
+  async function sendMessage(overrideText?: string, fromVoice = false) {
     const trimmed = (overrideText ?? input).trim();
     if (!trimmed || !aiAvailable || sending) return;
     setErrorBanner("");
@@ -405,10 +467,11 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
         content: res.reply,
         cards: Array.isArray(res.cards) ? res.cards : undefined,
         sources: Array.isArray(res.sources) ? res.sources : undefined,
+        suggestions: Array.isArray(res.suggestions) && res.suggestions.length ? res.suggestions : undefined,
       };
       setMessages((prev) => [...prev, botMsg]);
 
-      if (autoSpeak) {
+      if (autoSpeak || (fromVoice && voiceModeRef.current)) {
         speakText(botId, res.reply);
       }
 
@@ -443,9 +506,12 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
         reader.onerror = () => reject(new Error("File read failed"));
         reader.readAsDataURL(file);
       });
+      // Part A #6: blur / dark / crop measured on a canvas in this browser.
+      const pixelMetrics = await measureImageClarity(file);
       const endpoint = authenticated ? "/ai/check-document" : "/ai/public/check-document";
       const activeDev = deviceId || (!authenticated ? getOrCreateAiDeviceId() : undefined);
       const report = await api<any>(endpoint, "POST", {
+        ...(pixelMetrics ? { pixelMetrics } : {}),
         imageDataUrl: dataUrl,
         documentLabel: file.name,
         ...(activeDev ? { deviceId: activeDev } : {}),
@@ -670,6 +736,30 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                         <li key={i}>{t}</li>
                       ))}
                     </ul>
+                    {m.clarityReport.reading ? (
+                      <div className="ai-doc-reading" data-testid="ai-doc-reading">
+                        {m.clarityReport.reading.available ? (
+                          <>
+                            <strong>{lbl("ছবিতে যা পড়া গেল", "What the image shows")}</strong>
+                            <p style={{ whiteSpace: "pre-wrap", margin: "4px 0" }}>{m.clarityReport.reading.textBn}</p>
+                            <small>{m.clarityReport.reading.answeredBy}</small>
+                          </>
+                        ) : (
+                          <small>{bn ? m.clarityReport.reading.reasonBn : m.clarityReport.reading.reasonEn}</small>
+                        )}
+                      </div>
+                    ) : null}
+                    <small>{lbl("ফাইলটি কোথাও সংরক্ষণ করা হয়নি।", "The file was not saved anywhere.")}</small>
+                  </div>
+                )}
+
+                {m.suggestions && m.suggestions.length > 0 && (
+                  <div className="ai-quick-replies" data-testid="ai-clarify-chips">
+                    {m.suggestions.map((sg) => (
+                      <button key={sg.serviceNo} type="button" className="ai-chip-btn" onClick={() => void sendMessage(sg.message)}>
+                        {bn ? sg.labelBn : sg.labelEn}
+                      </button>
+                    ))}
                   </div>
                 )}
 
@@ -964,6 +1054,18 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                   onClick={toggleVoiceInput}
                 >
                   🎤 {listening ? lbl("শুনছি…", "Listening…") : lbl("ভয়েস", "Voice")}
+                </button>
+              )}
+              {hasSpeechRec && hasSpeechSynth && (
+                <button
+                  type="button"
+                  className={`ai-tool-btn ${voiceMode ? "listening" : ""}`}
+                  data-testid="ai-voice-conversation-btn"
+                  aria-pressed={voiceMode}
+                  disabled={!aiAvailable}
+                  onClick={toggleVoiceConversation}
+                >
+                  🗣️ {voiceMode ? lbl("কথোপকথন বন্ধ", "Stop talking") : lbl("কথা বলে জিজ্ঞাসা", "Talk to me")}
                 </button>
               )}
             </div>
