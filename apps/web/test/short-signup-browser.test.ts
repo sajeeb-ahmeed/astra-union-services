@@ -54,7 +54,7 @@ test(
       assert.equal(await page.locator(".du-signup-office").count(), 0, "no office picker at registration");
       assert.equal(await page.locator("#signup-geo-division").count(), 0, "no cascade up front");
       const typed = page.locator(".du-short-signup input:not([type=file])");
-      assert.equal(await typed.count(), 4, "name, mobile, password and the optional email");
+      assert.equal(await typed.count(), 6, "name, mobile, password, optional email, optional NID and optional birth reg");
       assert.equal(await page.locator(".du-short-signup input[required]").count(), 3, "three required fields");
       await page.screenshot({ path: "execution/screenshots/reg-ux-signup-mobile.png", fullPage: true });
 

@@ -3,8 +3,7 @@ import { api } from "./api.js";
 import { t, useLanguage } from "./i18n.js";
 import { useFormatters } from "./ui/fmt.js";
 import { AttachmentStatus } from "./AttachmentStatus.js";
-
-const accepted = ["image/jpeg", "image/png", "application/pdf"];
+import { DOCUMENT_ACCEPT, readFileAsBase64, resolveUploadMimeType } from "./photo-upload.js";
 const kinds = ["nid", "birth_reg"] as const;
 const kindLabel: Record<string, string> = {
   nid: "জাতীয় পরিচয়পত্র / NID",
@@ -139,25 +138,23 @@ export function CitizenDocumentsVault({
                 <input
                   id={`vault-file-${kind}-${citizen.id.slice(0, 8)}`}
                   type="file"
-                  accept={accepted.join(",")}
+                  accept={DOCUMENT_ACCEPT}
                   disabled={busy}
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     e.target.value = "";
                     if (!file) return;
                     void run(kind, async () => {
-                      if (!accepted.includes(file.type))
-                        throw Error("Select a PDF, PNG or JPEG document.");
-                      if (file.size > 2 * 1024 * 1024)
+                      const mimeType = resolveUploadMimeType(file, true);
+                      if (!mimeType)
+                        throw Error("শুধু PDF, JPG, JPEG বা PNG নথি দিন। / Select a PDF, JPG, JPEG or PNG document.");
+                      if (file.size < 8 || file.size > 2 * 1024 * 1024)
                         throw Error("Uploads must be between 8 bytes and 2 MiB.");
-                      const bytes = new Uint8Array(await file.arrayBuffer());
-                      let binary = "";
-                      for (let offset = 0; offset < bytes.length; offset += 16_384)
-                        binary += String.fromCharCode(...bytes.subarray(offset, offset + 16_384));
+                      const base64 = await readFileAsBase64(file);
                       const uploaded = await api("/attachments", "POST", {
                         citizenId: citizen.id,
-                        mimeType: file.type,
-                        base64: btoa(binary),
+                        mimeType,
+                        base64,
                       });
                       await link(kind, uploaded.attachmentId);
                     });

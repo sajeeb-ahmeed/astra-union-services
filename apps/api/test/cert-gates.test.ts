@@ -228,12 +228,12 @@ function withMode(mode: string | undefined, fn: () => void) {
   }
 }
 
-test("W-002 unit: no signature blocks in every mode — the env no longer disables the gates", () => {
+test("W-002 unit: missing signature does NOT block in any mode — signature image is optional", () => {
   for (const mode of [undefined, "demo", "official"]) {
     withMode(mode, () => {
       assert.equal(
-        gateCode(() => assertCertificateGates(prepared(45, {}))),
-        "SIGNATURE_MISSING",
+        gateCode(() => assertCertificateGates(prepared(45, getDemoPayload(45)))),
+        null,
         `mode ${mode ?? "(unset)"}`,
       );
     });
@@ -344,25 +344,19 @@ test("W-002 unit: a one-sided BN/EN pair blocks and names the missing field; a f
 
 /* --- API: demo mode --- */
 
-test("W-002 api/demo: approval without a signature is blocked, the approval is recorded, and /issue completes it once a synthetic signature is uploaded", async () => {
+test("W-002 api/demo: approval and issuance succeed with no chairman signature asset uploaded", async () => {
   delete process.env.ISSUANCE_MODE;
   const id = await submittedApplication(demoOffice, 45, getDemoPayload(45));
-  const blocked = await api(
+  const issued = await api(
     "POST",
     `/applications/${id}/transition`,
     { action: "approve" },
     demoOffice.approver,
   );
-  assert.equal(blocked.status, 422, JSON.stringify(blocked.body));
-  assert.equal(blocked.body.error.code, "SIGNATURE_MISSING");
-  const detail = await api("GET", `/applications/${id}`, undefined, demoOffice.approver);
-  assert.equal(detail.body.application.state, "APPROVED", "the approval is recorded despite the gate");
-  assert.equal(detail.body.certificate, null, "no certificate was issued");
-  await uploadSyntheticSignature(demoOffice);
-  const issued = await api("POST", `/applications/${id}/issue`, {}, demoOffice.approver);
-  assert.equal(issued.status, 201, JSON.stringify(issued.body));
-  assert.ok(issued.body.id, "the completion path issues the recorded approval");
-  assert.ok(issued.body.number.startsWith("DEMO-"), "demo-mode number keeps the DEMO- marker");
+  assert.equal(issued.status, 200, JSON.stringify(issued.body));
+  assert.equal(issued.body.state, "ISSUED");
+  assert.ok(issued.body.certificate?.id, "a certificate is issued even without a signature asset");
+  assert.ok(issued.body.certificate.number.startsWith("DEMO-"), "demo-mode number keeps the DEMO- marker");
 });
 
 test("W-002 api/demo: a valid synthetic-signature fixture lets issuance pass", async () => {
@@ -493,33 +487,39 @@ test("W-002 api/demo: an approver without a service-specific authorization canno
 
 /* --- API: official mode (validation unchanged) --- */
 
-test("W-002 api/official: no signature blocks, and with the fixture issuance mints a production number", async () => {
+test("W-002 api/official: no signature still issues a production certificate and PDF downloads", async () => {
   process.env.ISSUANCE_MODE = "official";
   try {
     const id = await submittedApplication(officialOffice, 45, getDemoPayload(45));
-    const blocked = await api(
+    const approved = await api(
       "POST",
       `/applications/${id}/transition`,
       { action: "approve" },
       officialOffice.approver,
     );
-    assert.equal(blocked.status, 422, JSON.stringify(blocked.body));
-    assert.equal(blocked.body.error.code, "SIGNATURE_MISSING");
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    assert.equal(approved.body.state, "ISSUED");
+    assert.ok(approved.body.certificate.number, "a certificate was issued without a signature image");
+    assert.ok(!approved.body.certificate.number.startsWith("DEMO-"), "official number has no DEMO- marker");
+    const pdfRes = await fetch(`${base}/api/v1/certificates/${approved.body.certificate.id}/pdf?lang=bn`, {
+      headers: { Cookie: officialOffice.approver.cookie },
+    });
+    assert.equal(pdfRes.status, 200);
+    const pdfBuf = Buffer.from(await pdfRes.arrayBuffer());
+    assert.ok(pdfBuf.subarray(0, 5).toString() === "%PDF-", "issued certificate downloads as PDF");
+
+    // Still passes when a signature IS configured too.
     await uploadSyntheticSignature(officialOffice);
-    const issued = await api("POST", `/applications/${id}/issue`, {}, officialOffice.approver);
-    assert.equal(issued.status, 201, JSON.stringify(issued.body));
-    assert.ok(issued.body.number, "a certificate was issued");
-    assert.ok(!issued.body.number.startsWith("DEMO-"), "official number has no DEMO- marker");
     const second = await submittedApplication(officialOffice, 45, getDemoPayload(45));
-    const approved = await api(
+    const approvedWithSig = await api(
       "POST",
       `/applications/${second}/transition`,
       { action: "approve" },
       officialOffice.approver,
     );
-    assert.equal(approved.status, 200, JSON.stringify(approved.body));
-    assert.equal(approved.body.state, "ISSUED");
-    assert.ok(!approved.body.certificate.number.startsWith("DEMO-"));
+    assert.equal(approvedWithSig.status, 200, JSON.stringify(approvedWithSig.body));
+    assert.equal(approvedWithSig.body.state, "ISSUED");
+    assert.ok(!approvedWithSig.body.certificate.number.startsWith("DEMO-"));
   } finally {
     delete process.env.ISSUANCE_MODE;
   }

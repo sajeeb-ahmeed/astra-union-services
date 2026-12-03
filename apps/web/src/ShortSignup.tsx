@@ -15,29 +15,33 @@
  */
 import React, { useEffect, useId, useRef, useState } from "react";
 import { adoptSession, api, errorCode, fieldErrors } from "./api.js";
+import { randomUUID } from "./uuid.js";
+import { IMAGE_ACCEPT, readImageUpload } from "./photo-upload.js";
 import "./short-signup.css";
 
 type Photo = { mimeType: "image/png" | "image/jpeg"; base64: string; preview: string };
 export type ShortSignupResult = { signInWith: "email" | "mobile"; identifier: string };
-const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+const SIGNUP_OTP_SESSION_KEY = "du:signup-otp-session";
 const asciiDigits = (value: string) =>
   value.replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x09e6));
 
-function readPhoto(file: File) {
-  return new Promise<Photo>((resolve, reject) => {
-    if (!["image/png", "image/jpeg"].includes(file.type))
-      return reject(new Error("শুধু JPG বা PNG ছবি দিন। / Use a JPG or PNG photo."));
-    if (file.size > MAX_PHOTO_BYTES)
-      return reject(new Error("ছবির আকার ২ MB-এর কম হতে হবে। / The photo must be under 2 MB."));
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("ছবিটি পড়া যায়নি। / The photo could not be read."));
-    reader.onload = () => {
-      const url = String(reader.result);
-      const match = /^data:([^;,]+);base64,(.+)$/.exec(url);
-      if (!match) return reject(new Error("ছবিটি পড়া যায়নি। / The photo could not be read."));
-      resolve({ mimeType: match[1] as Photo["mimeType"], base64: match[2], preview: url });
-    };
-    reader.readAsDataURL(file);
+function getSignupOtpSessionKey(): string {
+  try {
+    const existing = sessionStorage.getItem(SIGNUP_OTP_SESSION_KEY);
+    if (existing && /^[A-Za-z0-9_-]{16,80}$/.test(existing)) return existing;
+    const created = randomUUID();
+    sessionStorage.setItem(SIGNUP_OTP_SESSION_KEY, created);
+    return created;
+  } catch {
+    return randomUUID();
+  }
+}
+
+function readPhoto(file: File): Promise<Photo> {
+  return readImageUpload(file, {
+    typeError: "শুধু JPG, JPEG বা PNG ছবি দিন। / Use a JPG, JPEG or PNG photo.",
+    sizeError: "ছবির আকার ২ MB-এর কম হতে হবে। / The photo must be under 2 MB.",
+    readError: "ছবিটি পড়া যায়নি। / The photo could not be read.",
   });
 }
 
@@ -51,7 +55,7 @@ export function ShortSignupForm({
   choose: (text: { bn: string; en: string }) => string;
 }) {
   const id = useId();
-  const [form, setForm] = useState({ name: "", mobile: "", password: "", email: "" });
+  const [form, setForm] = useState({ name: "", mobile: "", password: "", email: "", nid: "", birthReg: "" });
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -67,16 +71,21 @@ export function ShortSignupForm({
     mobile: string;
     password: string;
     email?: string;
+    nid?: string;
+    birthReg?: string;
     photo?: { mimeType: Photo["mimeType"]; base64: string };
     result: ShortSignupResult;
   } | null>(null);
   const [otpChallenge, setOtpChallenge] = useState<string | null>(null);
+  const [previousChallengeToken, setPreviousChallengeToken] = useState<string | null>(null);
+  const [sessionKey] = useState(() => getSignupOtpSessionKey());
   const [otpCode, setOtpCode] = useState("");
   const [otpMessage, setOtpMessage] = useState("");
   const [otpError, setOtpError] = useState("");
   const [otpBusy, setOtpBusy] = useState(false);
   const [otpWaitUntil, setOtpWaitUntil] = useState(0);
   const [otpNow, setOtpNow] = useState(Date.now());
+  const [returnFocusField, setReturnFocusField] = useState<"mobile" | "name" | null>(null);
   useEffect(() => {
     if (!pending || otpWaitUntil <= Date.now()) return;
     const timer = setInterval(() => setOtpNow(Date.now()), 1000);
@@ -87,9 +96,21 @@ export function ShortSignupForm({
     mobile: useRef<HTMLInputElement>(null),
     password: useRef<HTMLInputElement>(null),
     email: useRef<HTMLInputElement>(null),
+    nid: useRef<HTMLInputElement>(null),
+    birthReg: useRef<HTMLInputElement>(null),
     photo: useRef<HTMLInputElement>(null),
   };
-  const fieldOrder = ["name", "mobile", "password", "email", "photo"] as const;
+  const fieldOrder = ["name", "mobile", "password", "email", "nid", "birthReg", "photo"] as const;
+  useEffect(() => {
+    if (pending || !returnFocusField) return;
+    const target = refs[returnFocusField].current;
+    setReturnFocusField(null);
+    if (target) {
+      target.focus();
+      if (typeof target.select === "function") target.select();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending, returnFocusField]);
   // Focus the first field the server (or the browser) found wrong.
   const [focusNext, setFocusNext] = useState(false);
   useEffect(() => {
@@ -135,21 +156,30 @@ export function ShortSignupForm({
     setTaken(null);
     const mobileInput = asciiDigits(form.mobile.trim());
     const emailInput = form.email.trim();
+    const nidInput = asciiDigits(form.nid.trim());
+    const birthRegInput = asciiDigits(form.birthReg.trim());
     const payloadDraft = {
       name: form.name.trim(),
       mobile: mobileInput,
       password: form.password,
       ...(emailInput ? { email: emailInput } : {}),
+      ...(nidInput ? { nid: nidInput } : {}),
+      ...(birthRegInput ? { birthReg: birthRegInput } : {}),
       ...(photo ? { photo: { mimeType: photo.mimeType, base64: photo.base64 } } : {}),
     };
     try {
       const check: any = await api("/auth/signup/precheck", "POST", payloadDraft);
       const canonicalMobile = String(check?.mobile || mobileInput);
-      const otpRes: any = await api("/auth/otp/signup", "POST", { mobile: canonicalMobile });
+      const otpRes: any = await api("/auth/otp/signup", "POST", {
+        mobile: canonicalMobile,
+        sessionKey,
+        ...(previousChallengeToken ? { previousChallengeToken } : {}),
+      });
       const result: ShortSignupResult = emailInput
         ? { signInWith: "email", identifier: emailInput.toLowerCase() }
         : { signInWith: "mobile", identifier: canonicalMobile };
       setPending({ ...payloadDraft, mobile: canonicalMobile, result });
+      setPreviousChallengeToken(null);
       setOtpChallenge(String(otpRes.challengeToken));
       setOtpCode("");
       setOtpError("");
@@ -176,6 +206,16 @@ export function ShortSignupForm({
     }
   }
 
+  const returnToEdit = (focus: "mobile" | "name") => {
+    if (otpChallenge) setPreviousChallengeToken(otpChallenge);
+    setPending(null);
+    setOtpChallenge(null);
+    setOtpCode("");
+    setOtpError("");
+    setOtpMessage("");
+    setReturnFocusField(focus);
+  };
+
   // R23 OTP-FIRST: verify code first; only create account when OTP succeeds.
   if (pending) {
     const otpWait = Math.max(0, Math.ceil((otpWaitUntil - otpNow) / 1000));
@@ -188,9 +228,22 @@ export function ShortSignupForm({
             en: "Enter the 6-digit verification code sent to your mobile number to complete registration. No account is created until the code is verified.",
           })}
         </p>
-        <p className="hint">
-          {choose({ bn: "মোবাইল: ", en: "Mobile: " })}
-          <strong>{pending.mobile}</strong>
+        <p className="hint" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+          <span>
+            {choose({ bn: "মোবাইল: ", en: "Mobile: " })}
+            <strong>{pending.mobile}</strong>
+          </span>
+          <button
+            type="button"
+            className="text-button"
+            data-testid="signup-change-number"
+            onClick={() => returnToEdit("mobile")}
+          >
+            {choose({
+              bn: "ভুল নম্বর? নম্বর পরিবর্তন করুন",
+              en: "Wrong number? Change number",
+            })}
+          </button>
         </p>
         <div className="mobile-otp-send">
           <button
@@ -202,7 +255,11 @@ export function ShortSignupForm({
               setOtpError("");
               setOtpMessage("");
               try {
-                const r: any = await api("/auth/otp/signup", "POST", { mobile: pending.mobile });
+                const r: any = await api("/auth/otp/signup", "POST", {
+                  mobile: pending.mobile,
+                  sessionKey,
+                  ...(otpChallenge ? { previousChallengeToken: otpChallenge } : {}),
+                });
                 setOtpChallenge(r.challengeToken);
                 setOtpWaitUntil(Date.now() + (r.resendAfterSeconds ?? 60) * 1000);
                 setOtpNow(Date.now());
@@ -254,6 +311,8 @@ export function ShortSignupForm({
                       mobile: pending.mobile,
                       password: pending.password,
                       ...(pending.email ? { email: pending.email } : {}),
+                      ...(pending.nid ? { nid: pending.nid } : {}),
+                      ...(pending.birthReg ? { birthReg: pending.birthReg } : {}),
                       ...(pending.photo ? { photo: pending.photo } : {}),
                       otpToken: otpChallenge,
                     });
@@ -297,13 +356,7 @@ export function ShortSignupForm({
           <button
             type="button"
             className="text-button"
-            onClick={() => {
-              setPending(null);
-              setOtpChallenge(null);
-              setOtpCode("");
-              setOtpError("");
-              setOtpMessage("");
-            }}
+            onClick={() => returnToEdit("name")}
           >
             {choose({ bn: "তথ্য পরিবর্তন করুন", en: "Back to edit details" })}
           </button>
@@ -430,6 +483,58 @@ export function ShortSignupForm({
           {fieldError("email")}
         </label>
 
+        <label htmlFor={"signup-nid"}>
+          <span className="du-label-text">
+            {choose({ bn: "জাতীয় পরিচয়পত্র নম্বর (NID)", en: "National ID number (NID)" })}{" "}
+            <span className="du-optional">({choose({ bn: "ঐচ্ছিক", en: "optional" })})</span>
+          </span>
+          <input
+            ref={refs.nid}
+            id={"signup-nid"}
+            name="nid"
+            inputMode="numeric"
+            maxLength={25}
+            placeholder={choose({ bn: "১০, ১৩ বা ১৭ সংখ্যার NID নম্বর", en: "10, 13 or 17 digit NID number" })}
+            value={form.nid}
+            onChange={set("nid")}
+            aria-invalid={!!errors.nid}
+            aria-describedby={describe("nid", "hint")}
+          />
+          <small id={"signup-nid-hint"} className="hint">
+            {choose({
+              bn: "না দিলেও নিবন্ধন হবে — পরে প্রোফাইলেও যোগ করা যাবে।",
+              en: "Optional at signup — you can also add or update it later in your profile.",
+            })}
+          </small>
+          {fieldError("nid")}
+        </label>
+
+        <label htmlFor={"signup-birth-reg"}>
+          <span className="du-label-text">
+            {choose({ bn: "জন্ম নিবন্ধন নম্বর", en: "Birth registration number" })}{" "}
+            <span className="du-optional">({choose({ bn: "ঐচ্ছিক", en: "optional" })})</span>
+          </span>
+          <input
+            ref={refs.birthReg}
+            id={"signup-birth-reg"}
+            name="birthReg"
+            inputMode="numeric"
+            maxLength={25}
+            placeholder={choose({ bn: "১৭ সংখ্যার জন্ম নিবন্ধন নম্বর", en: "17-digit birth registration number" })}
+            value={form.birthReg}
+            onChange={set("birthReg")}
+            aria-invalid={!!errors.birthReg}
+            aria-describedby={describe("birthReg", "hint")}
+          />
+          <small id={"signup-birth-reg-hint"} className="hint">
+            {choose({
+              bn: "থাকলে দিন; না দিলেও অ্যাকাউন্ট খুলবে।",
+              en: "Optional — leave blank if not available yet.",
+            })}
+          </small>
+          {fieldError("birthReg")}
+        </label>
+
         <div className="du-signup-photo">
           <label htmlFor={"signup-photo"}>
             {choose({ bn: "আপনার ছবি", en: "Your photo" })}{" "}
@@ -446,7 +551,7 @@ export function ShortSignupForm({
                 ref={refs.photo}
                 id={"signup-photo"}
                 type="file"
-                accept="image/png,image/jpeg"
+                accept={IMAGE_ACCEPT}
                 aria-invalid={!!errors.photo}
                 aria-describedby={describe("photo", "hint")}
                 onChange={async (e) => {
@@ -476,8 +581,8 @@ export function ShortSignupForm({
               )}
               <small id={"signup-photo-hint"} className="hint">
                 {choose({
-                  bn: "JPG বা PNG, ২ MB পর্যন্ত। না দিলেও অ্যাকাউন্ট খুলবে; পরে বদলানো যাবে।",
-                  en: "JPG or PNG up to 2 MB. Skipping it never blocks your account; you can change it later.",
+                  bn: "JPG, JPEG বা PNG, ২ MB পর্যন্ত। না দিলেও অ্যাকাউন্ট খুলবে; পরে বদলানো যাবে।",
+                  en: "JPG, JPEG or PNG up to 2 MB. Skipping it never blocks your account; you can change it later.",
                 })}
               </small>
               {fieldError("photo")}

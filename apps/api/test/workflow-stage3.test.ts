@@ -636,29 +636,20 @@ test("R19: correction from APPROVED is refused once a certificate is issued", as
   assert.equal(correction.status, 409, JSON.stringify(correction.body));
 });
 
-test("R19: gate-blocked approval (no signature) can be sent back for correction from APPROVED", async () => {
+test("R19: gate-blocked approval (PROFILE_INCOMPLETE on issuance) can be sent back for correction from APPROVED", async () => {
   const id = await submittedApplication(45);
-  const tenantId = (
-    await admin.query("SELECT tenant_id FROM applications WHERE id=$1", [id])
-  ).rows[0].tenant_id;
-  await admin.query(
-    "UPDATE office_certificate_assets SET removed=true WHERE tenant_id=$1 AND kind='SIGNATURE'",
-    [tenantId],
-  );
+  assert.equal((await req("PUT", "/admin/office/profile-completeness", { requireCompleteProfile: true }, "admin")).status, 200);
   try {
     const approved = await req("POST", `/applications/${id}/transition`, { action: "approve" }, "approver");
-    assert.equal(approved.status, 422, JSON.stringify(approved.body));
-    assert.equal(approved.body.error.code, "SIGNATURE_MISSING");
+    assert.equal(approved.status, 409, JSON.stringify(approved.body));
+    assert.equal(approved.body.error.code, "PROFILE_INCOMPLETE");
     const detail = (await req("GET", `/applications/${id}`, undefined, "approver")).body;
     assert.equal(detail.application.state, "APPROVED", "approval was recorded on the gate");
-    const correction = await req("POST", `/applications/${id}/transition`, { action: "request_correction", reason: "Signature missing at the office" }, "approver");
+    const correction = await req("POST", `/applications/${id}/transition`, { action: "request_correction", reason: "Complete citizen profile first" }, "approver");
     assert.equal(correction.status, 200, JSON.stringify(correction.body));
     assert.equal(correction.body.state, "CORRECTION_REQUIRED");
   } finally {
-    await admin.query(
-      "UPDATE office_certificate_assets SET removed=false WHERE tenant_id=$1 AND kind='SIGNATURE'",
-      [tenantId],
-    );
+    await req("PUT", "/admin/office/profile-completeness", { requireCompleteProfile: false }, "admin");
   }
 });
 

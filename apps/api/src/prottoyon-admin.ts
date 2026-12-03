@@ -13,7 +13,7 @@ import {
   normalizeIdentifier,
 } from "./identifiers.js";
 import { placeholderEmail } from "./mailer.js";
-import { decodeUpload } from "./attachments.js";
+import { decodeUpload, imageUploadMimeSchema } from "./attachments.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
 
 /**
@@ -61,7 +61,7 @@ function unionSlug(nameEn: string): string {
 
 const imageUpload = z
   .object({
-    mimeType: z.enum(["image/png", "image/jpeg"]),
+    mimeType: imageUploadMimeSchema,
     base64: z.string().max(2_796_204),
   })
   .strict();

@@ -18,6 +18,8 @@ test('portal browser: responsive profile, searchable applicant and biodata/holdi
     await login(page,'citizen');await nav(page,/প্রোফাইল|Profile/i);
     await page.getByTestId('profile-tab-present').click();
     await page.getByTestId('edit-present-btn').click();
+    const sameChk = page.locator('#present-same-as-permanent');
+    if (await sameChk.isChecked()) await sameChk.uncheck();
     await page.locator('#present-post-office').fill('সাভার');
     await page.locator('#present-road-bn').fill('স্থানীয় গ্রাম, স্থানীয় ইউনিয়ন');
     await page.getByRole('button',{name:'Save changes',exact:true}).click();

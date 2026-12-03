@@ -3,7 +3,7 @@ import { z } from "zod";
 import { pool, transaction, audit } from "./db.js";
 import { fail } from "./models.js";
 import type { Auth } from "./app.js";
-import { attachmentReady, decodeUpload } from "./attachments.js";
+import { attachmentReady, attachmentUploadMimeSchema, decodeUpload } from "./attachments.js";
 
 /**
  * Phase 5b: offices recharge their points wallet by bank deposit and the platform owner confirms it.
@@ -119,7 +119,7 @@ rechargeRouter.post(
         depositDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
         proof: z
           .object({
-            mimeType: z.enum(["application/pdf", "image/png", "image/jpeg"]),
+            mimeType: attachmentUploadMimeSchema,
             base64: z.string().max(2796204),
           })
           .strict(),

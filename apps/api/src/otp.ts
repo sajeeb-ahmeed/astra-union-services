@@ -121,8 +121,30 @@ const CODE_TTL_MINUTES = 10;
 const VERIFIED_USE_MINUTES = 15;
 const RESEND_SECONDS = 60;
 const HOURLY_LIMIT = 5;
+const SESSION_HOURLY_LIMIT = 5;
+const SESSION_WINDOW_MS = 3_600_000;
+const sessionOtpTimestamps = new Map<string, number[]>();
 const codeHash = (token: string, code: string) => digest(`${token}:${code}`);
 const mobileInput = z.string().min(1).max(40);
+
+function recentSessionTimestamps(sessionKey: string, now: number): number[] {
+  const cutoff = now - SESSION_WINDOW_MS;
+  const fresh = (sessionOtpTimestamps.get(sessionKey) ?? []).filter((ts) => ts > cutoff);
+  if (fresh.length) sessionOtpTimestamps.set(sessionKey, fresh);
+  else sessionOtpTimestamps.delete(sessionKey);
+  if (sessionOtpTimestamps.size > 1000) {
+    for (const [k, list] of sessionOtpTimestamps.entries()) {
+      const kept = list.filter((ts) => ts > cutoff);
+      if (kept.length) sessionOtpTimestamps.set(k, kept);
+      else sessionOtpTimestamps.delete(k);
+    }
+  }
+  return fresh;
+}
+
+export function resetOtpSessionCountsForTest() {
+  sessionOtpTimestamps.clear();
+}
 
 export const otpRouter = express.Router();
 const otpLimiter = createRateLimiter({ limit: 20, windowMs: 60_000 });
@@ -136,10 +158,27 @@ otpRouter.post(
     try {
       if (!otpAvailable())
         fail(503, "OTP_UNAVAILABLE", "Mobile verification is not enabled on this server.");
-      const input = z.object({ mobile: mobileInput }).strict().parse(req.body);
+      const input = z
+        .object({
+          mobile: mobileInput,
+          previousChallengeToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+          sessionKey: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/).optional(),
+        })
+        .strict()
+        .parse(req.body);
       const mobile = normalizeIdentifier("mobile", input.mobile);
       if (!mobile)
         fail(422, "IDENTIFIER_INVALID", "Enter an 11-digit Bangladeshi mobile number starting with 01.");
+      const now = Date.now();
+      if (input.sessionKey) {
+        const used = recentSessionTimestamps(input.sessionKey, now);
+        if (used.length >= SESSION_HOURLY_LIMIT)
+          fail(
+            429,
+            "OTP_RATE_LIMIT",
+            "এই সেশনে অনেকবার যাচাই কোড চাওয়া হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন। / Too many verification codes requested in this session. Please try again later.",
+          );
+      }
       const identifier = identifierDigest("mobile", mobile);
       const recent = (
         await pool.query(
@@ -159,6 +198,15 @@ otpRouter.post(
         );
       const token = randomToken();
       const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+      if (input.previousChallengeToken) {
+        await pool.query(
+          `UPDATE otp_challenges
+              SET attempts = 5,
+                  consumed_at = CASE WHEN verified_at IS NOT NULL THEN coalesce(consumed_at, clock_timestamp()) ELSE NULL END
+            WHERE token_hash=$1 AND purpose='signup_mobile' AND consumed_at IS NULL`,
+          [digest(input.previousChallengeToken)],
+        );
+      }
       const row = (
         await pool.query(
           `INSERT INTO otp_challenges(token_hash,purpose,identifier_digest,code_hash,expires_at)
@@ -167,6 +215,11 @@ otpRouter.post(
         )
       ).rows[0];
       await provider!.send({ mobile, code, purpose: "signup_mobile" });
+      if (input.sessionKey) {
+        const used = recentSessionTimestamps(input.sessionKey, now);
+        used.push(now);
+        sessionOtpTimestamps.set(input.sessionKey, used);
+      }
       res.status(202).json({ challengeToken: token, expiresAt: row.expires_at, resendAfterSeconds: RESEND_SECONDS });
     } catch (error) {
       next(error);

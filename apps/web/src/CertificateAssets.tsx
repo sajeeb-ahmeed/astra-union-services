@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { UploadField, assetActionMeta } from "./ui/kit.js";
 import { formatDateTime, localDigits } from "./ui/fmt.js";
+import { IMAGE_ACCEPT, readImageUpload } from "./photo-upload.js";
 
 type AssetKind = "LOGO" | "SEAL" | "SIGNATURE";
 type AssetItem = {
@@ -50,19 +51,6 @@ const KIND_TEXT: Record<AssetKind, { title: { bn: string; en: string }; hint: { 
   },
 };
 
-const readFile = (file: File) =>
-  new Promise<{ mimeType: string; base64: string }>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("The selected file could not be read."));
-    reader.onload = () => {
-      const url = String(reader.result ?? "");
-      const match = /^data:([^;,]+);base64,(.+)$/.exec(url);
-      if (!match) reject(new Error("The selected file could not be read."));
-      else resolve({ mimeType: match[1], base64: match[2] });
-    };
-    reader.readAsDataURL(file);
-  });
-
 /**
  * CERTASSETS-01: the office's certificate assets (logo, seal, chairman's
  * signature). Uploaded once here, stored per office, and picked up
@@ -101,17 +89,17 @@ export function CertificateAssetsSettings() {
       setErrorMessage(pick({ bn: "আগে একটি ছবি বেছে নিন।", en: "Choose an image file first." }));
       return;
     }
-    if (!["image/png", "image/jpeg"].includes(file.type)) {
-      setErrorMessage(pick({ bn: "শুধু PNG বা JPEG ছবি দেওয়া যাবে।", en: "Only PNG or JPEG images are accepted." }));
-      return;
-    }
     setBusy(true);
     setMessage("");
     setErrorMessage("");
     try {
-      const { base64 } = await readFile(file);
+      const { mimeType, base64 } = await readImageUpload(file, {
+        typeError: pick({ bn: "শুধু JPG, JPEG বা PNG ছবি দেওয়া যাবে।", en: "Only JPG, JPEG or PNG images are accepted." }),
+        sizeError: pick({ bn: "ছবির আকার ৮ বাইট থেকে ২ MB-এর মধ্যে হতে হবে।", en: "Images must be between 8 bytes and 2 MB." }),
+        readError: "The selected file could not be read.",
+      });
       await api(`/office/certificate-assets/${kind.toLowerCase()}`, "PUT", {
-        mimeType: file.type,
+        mimeType,
         base64,
         ...(reasons[kind]?.trim() ? { reason: reasons[kind]!.trim() } : {}),
       });
@@ -222,8 +210,8 @@ export function CertificateAssetsSettings() {
                     last native file input in the workspace. */}
                 <UploadField
                   id={`cert-asset-${item.kind}`}
-                  label={pick({ bn: "নতুন ছবি (PNG/JPEG, সর্বোচ্চ ২ MB)", en: "New image (PNG/JPEG, max 2 MB)" })}
-                  accept="image/png,image/jpeg"
+                  label={pick({ bn: "নতুন ছবি (JPG, JPEG বা PNG, সর্বোচ্চ ২ MB)", en: "New image (JPG, JPEG or PNG, max 2 MB)" })}
+                  accept={IMAGE_ACCEPT}
                   fileName={files[item.kind]?.name ?? null}
                   onPick={(f) =>
                     setFiles((prev) => ({ ...prev, [item.kind]: f ?? undefined }))

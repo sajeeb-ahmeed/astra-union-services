@@ -14,6 +14,7 @@ import {
   geographyPayload,
   readGeography,
 } from "./GeographyFields.js";
+import { DOCUMENT_ACCEPT, IMAGE_ACCEPT, readFileAsBase64, resolveUploadMimeType } from "./photo-upload.js";
 
 type Values = Record<string, any>;
 type Props = {
@@ -399,7 +400,11 @@ export function DynamicForm({
                 aria-invalid={!!error || !!localUploadError}
                 aria-describedby={describedBy}
                 type="file"
-                accept={field.constraints?.acceptedMimeTypes?.join(",")}
+                accept={
+                  field.constraints?.acceptedMimeTypes?.includes("application/pdf")
+                    ? DOCUMENT_ACCEPT
+                    : IMAGE_ACCEPT
+                }
                 onChange={async (event) => {
                   const file = event.currentTarget.files?.[0];
                   if (!file) return;
@@ -433,12 +438,15 @@ export function DynamicForm({
                     }));
                     return;
                   }
-                  if (
-                    !field.constraints?.acceptedMimeTypes?.includes(file.type)
-                  ) {
+                  const allowedMimes = field.constraints?.acceptedMimeTypes ?? [];
+                  const allowPdf = allowedMimes.length === 0 || allowedMimes.includes("application/pdf");
+                  const mimeType = resolveUploadMimeType(file, allowPdf as any);
+                  if (!mimeType || (allowedMimes.length > 0 && !allowedMimes.includes(mimeType))) {
                     setUploadErrors((previous) => ({
                       ...previous,
-                      [uploadKey]: "Select a PDF, PNG or JPEG document.",
+                      [uploadKey]: allowPdf
+                        ? "শুধু PDF, JPG, JPEG বা PNG নথি দিন। / Select a PDF, JPG, JPEG or PNG document."
+                        : "শুধু JPG, JPEG বা PNG ছবি দিন। / Use a JPG, JPEG or PNG photo.",
                     }));
                     return;
                   }
@@ -447,21 +455,12 @@ export function DynamicForm({
                     [uploadKey]: true,
                   }));
                   try {
-                    const bytes = new Uint8Array(await file.arrayBuffer());
-                    let binary = "";
-                    for (
-                      let offset = 0;
-                      offset < bytes.length;
-                      offset += 16_384
-                    )
-                      binary += String.fromCharCode(
-                        ...bytes.subarray(offset, offset + 16_384),
-                      );
+                    const base64 = await readFileAsBase64(file);
                     if (!current()) return;
                     const result = await api("/attachments", "POST", {
                       citizenId,
-                      mimeType: file.type,
-                      base64: btoa(binary),
+                      mimeType,
+                      base64,
                     });
                     const source = result.attachment ?? result;
                     if (

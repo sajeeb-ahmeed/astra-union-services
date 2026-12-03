@@ -148,7 +148,7 @@ test(
       await panel.getByTestId("edit-general-btn").click();
       await page.locator("#gen-phone-ro").waitFor();
       assert.equal(await page.locator("#gen-phone-ro").getAttribute("readonly"), "");
-      assert.equal(await page.locator("#gen-nid-ro").getAttribute("readonly"), "");
+      assert.equal(await page.locator("#gen-nid").getAttribute("readonly"), null, "NID is editable in profile general modal");
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     } finally {
