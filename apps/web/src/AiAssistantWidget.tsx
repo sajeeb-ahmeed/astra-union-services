@@ -42,7 +42,7 @@ type AiReplyCard =
       emergencySurchargeBdt: number;
       digitalCopyFeeBdt: number;
       officeCollectionFeeBdt: number;
-      charterDays: number;
+      charterDays: number | null;
     }
   | {
       type: "steps";
@@ -720,9 +720,11 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                               <span>
                                 {lbl(`💰 ফি হিসাব (সেবা ${card.serviceNo})`, `💰 Fee Calculator (#${card.serviceNo})`)}
                               </span>
-                              <span>
-                                {card.charterDays} {lbl("কর্মদিবস", "days")}
-                              </span>
+                              {card.charterDays ? (
+                                <span>
+                                  {card.charterDays} {lbl("কর্মদিবস", "days")}
+                                </span>
+                              ) : null}
                             </div>
                             <div className="ai-fee-grid">
                               <div className="ai-fee-pill">

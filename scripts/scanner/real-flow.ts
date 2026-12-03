@@ -88,7 +88,7 @@ try {
   ).body.items[0];
   // W-002: issuance gates run in every mode, so this synthetic run needs
   // an explicitly identified synthetic signature fixture and a zero-fee
-  // order for service 1 (the holding-tax receipt) before anything can
+  // order for service 22 (guardian consent, which has an upload) before anything can
   // issue. The signature is a 1x1 PNG — clearly not a real chairman
   // signature. The isolated database is freshly seeded, so no other
   // suite's seeded-state assertions are affected.
@@ -105,9 +105,9 @@ try {
     sessions.approver,
   );
   assert.ok([200, 201].includes(signature.status), JSON.stringify(signature.body));
-  const service1Policy = await request(
+  const servicePolicy = await request(
     "POST",
-    "/admin/services/1/order-policies",
+    "/admin/services/22/order-policies",
     {
       expectedVersion: 0,
       reason: "Synthetic zero-fee policy for demo-mode issuance regression (W-002); not a government tariff",
@@ -120,8 +120,8 @@ try {
     },
     sessions.admin,
   );
-  assert.equal(service1Policy.status, 201, JSON.stringify(service1Policy.body));
-  const service1PolicyVersion = service1Policy.body.policy.version;
+  assert.equal(servicePolicy.status, 201, JSON.stringify(servicePolicy.body));
+  const servicePolicyVersion = servicePolicy.body.policy.version;
   const worker = new AttachmentWorker(
     { origin, secret, workerId: "real-local-qa", clamdPort: 3310 },
     true,
@@ -223,18 +223,20 @@ try {
       "/applications",
       {
         citizenId: citizen.id,
-        serviceNo: 1,
+        // Service 22 (guardian consent) carries a real required upload: the
+        // reference-matched forms dropped the free "supporting_documents"
+        // list, so the scanned file rides in the form's own upload field.
+        serviceNo: 22,
         payload: {
-          ...demoPayloads[1],
+          ...demoPayloads[22],
           // W-002: the attached order's language must match the payload's.
-          delivery_language: "en",
-          supporting_documents: [
-            { description: "Real scanner synthetic QA", file: handle(file) },
-          ],
+          language_bn: false,
+          language_en: true,
+          guardian_consent_letter: handle(file),
         },
-        // W-002: the AMOUNTS gate needs an order snapshot for service 1.
+        // W-002: the AMOUNTS gate needs an order snapshot for service 22.
         order: {
-          policyVersion: service1PolicyVersion,
+          policyVersion: servicePolicyVersion,
           preferences: {
             addressBasis: "registered_profile",
             certificateLanguage: "en",

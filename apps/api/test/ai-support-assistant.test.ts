@@ -715,3 +715,58 @@ test("Part C Advanced AI (15 Features) + 20 Security Rules + 7 Behaviour + 6 Gue
     fs.rmSync(tmpEnv, { force: true });
   }
 });
+
+test("Part A #1/#4 (SPARK r24): general questions get no service card; follow-ups use the conversation; ambiguity asks", async () => {
+  process.env.AI_PROVIDER = "openai_compatible";
+  process.env.AI_BASE_URL = mockAiUrl;
+  process.env.AI_API_KEY = "local-test-secret-key";
+  const device = `guest_match_${run}`;
+
+  // 1. The exact SPARK question: text only, no fee or steps card for any service.
+  const general = await req("POST", "/ai/public/chat", null, {
+    deviceId: device,
+    message: "আমার আবেদনের অবস্থা কীভাবে দেখব?",
+    language: "bn",
+  });
+  assert.equal(general.status, 200);
+  assert.deepEqual(
+    general.body.cards.filter((c: any) => c.type === "fee" || c.type === "steps"),
+    [],
+    "a general status question must not carry a service fee card or steps",
+  );
+  assert.deepEqual(general.body.suggestions, []);
+
+  // 2. A named service, then a follow-up with no service of its own.
+  const named = await req("POST", "/ai/public/chat", null, {
+    sessionId: general.body.sessionId,
+    deviceId: device,
+    message: "ওয়ারিশ সনদ সম্পর্কে জানতে চাই",
+    language: "bn",
+  });
+  assert.equal(named.status, 200);
+  const followUp = await req("POST", "/ai/public/chat", null, {
+    sessionId: general.body.sessionId,
+    deviceId: device,
+    message: "এটার ফি কত?",
+    language: "bn",
+  });
+  assert.equal(followUp.status, 200);
+  const fee = followUp.body.cards.find((c: any) => c.type === "fee");
+  assert.equal(fee?.serviceNo, 3, "the follow-up fee question resolves to the service discussed before");
+  const followPrompt = capturedPrompts.at(-1)!;
+  assert.ok(followPrompt.system.includes('"resolvedFromConversation":true'));
+
+  // 3. A word several services share: no card, a clarifying question with chips.
+  const ambiguous = await req("POST", "/ai/public/chat", null, {
+    deviceId: `${device}_b`,
+    message: "লাইসেন্স করতে কত টাকা লাগে?",
+    language: "bn",
+  });
+  assert.equal(ambiguous.status, 200);
+  assert.equal(ambiguous.body.cards.filter((c: any) => c.type === "fee").length, 0);
+  assert.deepEqual(
+    ambiguous.body.suggestions.map((s: any) => s.serviceNo),
+    [41, 42, 46],
+  );
+  assert.ok(capturedPrompts.at(-1)!.system.includes("clarifyWhichService"));
+});

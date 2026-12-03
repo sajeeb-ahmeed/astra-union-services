@@ -35,7 +35,7 @@ import {
   detectUserIntents,
   extractMemoryUpdate,
   findMatchingOfficesCard,
-  findMatchingServices,
+  matchServicesWithConfidence,
   resolveNumberLookups,
   type AiReplyCard,
   type AiSourceBadge,
@@ -293,6 +293,11 @@ function buildHumanizedSystemPrompt(input: {
     input.memory.preferredName
       ? `ইউজারের পছন্দের নাম "${input.memory.preferredName}" — আন্তরিকভাবে মাঝে মাঝে নাম ধরে সম্বোধন করতে পারো।`
       : "",
+    // Part A #4/#5 (Md, 3 Dec 2026): short, human answers that use the conversation.
+    "উত্তরের ধরন: প্রথমে ২–৪ লাইনে সরাসরি, স্বাভাবিক বাংলায় মূল উত্তর দেবে। বিস্তারিত (সব ধাপ, পুরো তালিকা) কেবল ইউজার চাইলে দেবে। লম্বা তালিকা বা ছাঁচে ফেলা টেমপ্লেট উত্তর দেবে না — কার্ডে যা দেখানো হচ্ছে তা পুনরায় পুরোটা লিখবে না, এক লাইনে উল্লেখ করবে।",
+    "কথোপকথনের আগের বার্তাগুলো পড়ে উত্তর দেবে: ইউজার 'এটার', 'ফি কত?', 'কী কাগজ লাগে?' বললে আগের আলোচিত সেবাটি ধরে নেবে। আগের কোনো উত্তর হুবহু আবার লিখবে না — নতুন তথ্য বা সংক্ষেপে বলবে।",
+    "GROUNDED_CONTEXT-এ clarifyWhichService থাকলে কোনো একটি সেবা ধরে নিয়ে ফি/কাগজ বলবে না; শুধু ১টি ছোট প্রশ্নে জানতে চাইবে কোন সেবাটি (তালিকার নামগুলো উল্লেখ করে)। সাধারণ প্রশ্নে (যেমন আবেদনের অবস্থা কীভাবে দেখবেন) কোনো নির্দিষ্ট সেবার ফি বা কাগজের কথা বলবে না।",
+    "ফি, সময় (কর্মদিবস) বা কাগজপত্র কেবল GROUNDED_CONTEXT-এর কার্ড থেকে বলবে; সেখানে না থাকলে বলবে যে এই মুহূর্তে সেই তথ্য সিস্টেমে নির্ধারিত নেই — অনুমান করে সংখ্যা বলবে না।",
     input.offTopicStreak >= 2
       ? "সতর্কতা: ইউজার পরপর কয়েকটি বিষয়বহির্ভূত কথা বলেছেন। এবার অতি ভদ্র ও বন্ধুসুলভভাবে ২ বাক্যের মধ্যে আমাদের ইউনিয়ন পরিষদ সেবা/সনদ সহায়তায় ফিরিয়ে আনো।"
       : "বিষয়বহির্ভূত কথা (যেমন খেলা/আবহাওয়া/গল্প) বললে সংক্ষেপে ভদ্র উত্তর দিয়ে আমাদের ইউনিয়ন সেবায় ফিরে আসো।",
@@ -335,7 +340,7 @@ async function handleChatTurn(input: {
   }
 
   const candidates = extractNormalizedCandidates(body.message);
-  const intents = detectUserIntents(body.message, findMatchingServices(body.message), candidates, role);
+  const intents = detectUserIntents(body.message, matchServicesWithConfidence(body.message).candidates, candidates, role);
 
   // Rule #14 + Guest #6: Check 5-failure brute-force lockout before verify/track lookup
   if ((intents.isVerifyOrTrack || candidates.length > 0) && (await aiVerifyBruteBudget.blocked(bfKey))) {
@@ -363,19 +368,22 @@ async function handleChatTurn(input: {
   let offTopicStreak = 0;
   let sessionMemory: AiUserMemoryState = emptyAiMemoryState();
   let priorHistory: AiChatTurn[] = [];
+  // Part A #4: the service the conversation was last about, for follow-ups ("ফি কত?").
+  let lastServiceNo: number | null = null;
 
   if (auth) {
     ownerScope = ownerScopeForUser(auth.userId);
     if (body.sessionId) {
       const existing = (
         await pool.query(
-          `SELECT id, off_topic_streak, user_memory_cipher FROM ai_support_sessions WHERE id = $1 AND user_id = $2`,
+          `SELECT id, off_topic_streak, user_memory_cipher, last_service_no FROM ai_support_sessions WHERE id = $1 AND user_id = $2`,
           [body.sessionId, auth.userId],
         )
       ).rows[0];
       if (!existing) fail(404, "SESSION_NOT_FOUND", "AI conversation session was not found.");
       sessionId = existing.id;
       offTopicStreak = Number(existing.off_topic_streak ?? 0);
+      lastServiceNo = existing.last_service_no ?? null;
       sessionMemory = decryptAiMemory(ownerScope, existing.user_memory_cipher);
     } else {
       const inserted = (
@@ -401,7 +409,7 @@ async function handleChatTurn(input: {
     if (body.sessionId) {
       const existing = (
         await pool.query(
-          `SELECT id, off_topic_streak, user_memory_cipher FROM ai_support_sessions
+          `SELECT id, off_topic_streak, user_memory_cipher, last_service_no FROM ai_support_sessions
            WHERE id = $1 AND user_id IS NULL AND guest_device_id = $2`,
           [body.sessionId, deviceId],
         )
@@ -409,13 +417,14 @@ async function handleChatTurn(input: {
       if (existing) {
         sessionId = existing.id;
         offTopicStreak = Number(existing.off_topic_streak ?? 0);
+        lastServiceNo = existing.last_service_no ?? null;
         sessionMemory = decryptAiMemory(ownerScope, existing.user_memory_cipher);
       }
     }
     if (!sessionId) {
       const latestGuest = (
         await pool.query(
-          `SELECT id, off_topic_streak, user_memory_cipher FROM ai_support_sessions
+          `SELECT id, off_topic_streak, user_memory_cipher, last_service_no FROM ai_support_sessions
            WHERE user_id IS NULL AND guest_device_id = $1 ORDER BY updated_at DESC LIMIT 1`,
           [deviceId],
         )
@@ -426,6 +435,7 @@ async function handleChatTurn(input: {
         if (latestGuest) {
           sessionId = latestGuest.id;
           offTopicStreak = Number(latestGuest.off_topic_streak ?? 0);
+          lastServiceNo = latestGuest.last_service_no ?? null;
           sessionMemory = decryptAiMemory(ownerScope, latestGuest.user_memory_cipher);
         } else {
           const inserted = (
@@ -502,7 +512,18 @@ async function handleChatTurn(input: {
   }
 
   // Behaviour Rules 4-5: Track off-topic streak (max 2-3 casual turns, then polite redirect)
-  const matchedServices = findMatchingServices(body.message);
+  // Part A #1: cards attach only for ONE service named with high confidence.
+  // Part A #4: a follow-up with no service of its own ("ফি কত?", "কী কাগজ
+  // লাগে?") resolves to the service this conversation was last about.
+  const serviceMatch = matchServicesWithConfidence(body.message);
+  const asksServiceDetail = intents.isFeeCalc || intents.isDocCheck || intents.isHowToSteps;
+  const contextService =
+    serviceMatch.confidence === "none" && asksServiceDetail && lastServiceNo
+      ? (serviceCatalog.find((s) => s.service_no === lastServiceNo) ?? null)
+      : null;
+  const primaryService = serviceMatch.primary ?? contextService;
+  const clarifyCandidates = serviceMatch.confidence === "medium" ? serviceMatch.candidates : [];
+  const matchedServices = primaryService ? [primaryService] : clarifyCandidates;
   if (intents.isOffTopic) {
     offTopicStreak += 1;
   } else {
@@ -579,15 +600,26 @@ async function handleChatTurn(input: {
     sources.push({ kind: "citizen_self", labelBn: "আপনার নিজস্ব আবেদন ও প্রোফাইল", labelEn: "Your Applications & Profile" });
   }
 
-  // 3. Fee calculator card for matched service
-  const primaryService = matchedServices[0] ?? null;
+  // 3. Fee card + steps — only for a confidently identified service (named
+  //    in this message, or the conversation's last service on a follow-up).
+  //    Medium confidence: no cards; the reply asks which service is meant and
+  //    the widget offers the candidates as quick-reply chips. A general
+  //    question ("আমার আবেদনের অবস্থা কীভাবে দেখব?") gets text only.
+  const suggestions = clarifyCandidates.map((s) => ({
+    serviceNo: s.service_no,
+    labelBn: s.name_bn,
+    labelEn: s.name_en,
+    message: body.language === "en" ? `${s.name_en} (service ${s.service_no})` : `${s.name_bn} (সেবা ${s.service_no})`,
+  }));
   if (primaryService) {
     sources.push({
       kind: "service_catalog",
       labelBn: `সেবা ${primaryService.service_no} ক্যাটালগ ও নীতিমালা`,
       labelEn: `Service #${primaryService.service_no} Catalog & Policy`,
     });
-    if (intents.isFeeCalc || matchedServices.length === 1) {
+    // A fee card when fees are asked about, or when the message only names the
+    // service (e.g. "ট্রেড লাইসেন্স") — never for a general question.
+    if (intents.isFeeCalc || (serviceMatch.primary && !intents.isVerifyOrTrack && !intents.isOfficeSearch)) {
       const feeCard = await buildFeeCardForService(primaryService.service_no, auth);
       if (feeCard) cards.push(feeCard);
     }
@@ -598,18 +630,9 @@ async function handleChatTurn(input: {
         sources.push({ kind: "citizen_docs_meta", labelBn: "আপনার আপলোডকৃত কাগজ স্ক্যান স্ট্যাটাস", labelEn: "Uploaded Document Scan Status" });
       }
     }
-  } else if (intents.isHowToSteps) {
-    const genericGuide = await buildStepsAndDocsCard(1, citizenCtx.uploadedDocs, isAuthenticated);
-    if (genericGuide) {
-      cards.push({
-        ...genericGuide,
-        serviceNo: undefined,
-        titleBn: "ইউনিয়ন সেবায় আবেদনের সহজ ধাপ",
-        titleEn: "Simple Steps to Apply for Union Services",
-      });
-      sources.push({ kind: "service_catalog", labelBn: "৪৭টি নাগরিক সেবা নির্দেশিকা", labelEn: "47-Service Guide" });
-    }
   }
+  // (Removed: a generic steps card built from service 1's documents for any how-to
+  // question; it attached one service's papers to general questions.)
 
   // 4. Nearest union office finder
   if (intents.isOfficeSearch) {
@@ -654,6 +677,12 @@ async function handleChatTurn(input: {
     ownerReport: ownerReportCard,
     guestModePublicOnly: !isAuthenticated,
     totalServicesSupported: serviceCatalog.length,
+    // Part A #1: set only when the question could mean several services.
+    clarifyWhichService: clarifyCandidates.length > 0
+      ? clarifyCandidates.map((s) => ({ serviceNo: s.service_no, titleBn: s.name_bn, titleEn: s.name_en }))
+      : undefined,
+    // Part A #4: true when a follow-up was resolved from the earlier turn.
+    resolvedFromConversation: Boolean(contextService),
   };
 
   const systemPrompt = buildHumanizedSystemPrompt({
@@ -760,6 +789,7 @@ async function handleChatTurn(input: {
     escalationSuggested: parsed.escalationSuggested,
     suggestedTicketCategory: parsed.suggestedTicketCategory,
     suggestedTicketSubject: parsed.suggestedTicketSubject,
+    suggestions,
     memorySummary: nextMemory,
   };
 }
