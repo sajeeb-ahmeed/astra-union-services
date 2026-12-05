@@ -782,3 +782,51 @@
   flex: 0 0 auto;
   margin-top: 3px;
 }
+
+/* SEO-R1: blog guide hub, article and fee chart. */
+.blog-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+.blog-card {
+  border: 1px solid var(--du-border, #d8e2d8);
+  border-radius: 12px;
+  padding: 16px;
+}
+.blog-card h2 {
+  font-size: 1.05rem;
+  margin: 0 0 8px;
+}
+.blog-card p {
+  margin: 0;
+}
+.blog-alt-title {
+  color: var(--du-muted, #5b6b5b);
+  font-size: 0.9rem;
+  margin-top: 24px;
+}
+.tracking-guide dl > div,
+.verify-guide {
+  margin-top: 16px;
+}
+.tracking-guide dt {
+  margin-top: 12px;
+}
+.tracking-guide dd {
+  margin: 4px 0 0;
+}
+.fees-office-picker {
+  margin-top: 24px;
+}
+.fees-office-picker select {
+  display: block;
+  margin-top: 6px;
+  min-height: 44px;
+  width: 100%;
+  max-width: 420px;
+}
+.service-guide-link {
+  margin: 16px 0;
+}

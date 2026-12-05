@@ -485,16 +485,53 @@ export function serviceDescription(seo: ServiceSeo, lang: "bn" | "en"): string {
 export interface ServiceFormFacts {
   fields: { bn: string; en: string }[];
   attachmentsAsked: boolean;
+  /**
+   * SEO-R1: the documents the form itself names — attachment fields and
+   * repeatable groups that contain an attachment child. Derived from the
+   * real schema only (e.g. svc 22's guardian consent letter, svc 42's
+   * institution evidence, svc 4's witness attestation letters); services
+   * whose schema names no document get an empty list and the pages fall
+   * back to the office-published list. Never invented.
+   */
+  documents: {
+    label: { bn: string; en: string };
+    required: boolean;
+    description?: { bn: string; en: string };
+  }[];
 }
 export function serviceFormFacts(schema: any): ServiceFormFacts {
   const fields: { bn: string; en: string }[] = [];
+  const documents: ServiceFormFacts["documents"] = [];
   const seen = new Set<string>();
+  const seenDocs = new Set<string>();
   let attachmentsAsked = false;
+  const addDocument = (field: any) => {
+    if (!field?.label) return;
+    const key = field.label.en ?? field.label.bn ?? "";
+    if (!key || seenDocs.has(key)) return;
+    seenDocs.add(key);
+    documents.push({
+      label: field.label,
+      required: field.constraints?.required === true,
+      ...(field.description?.bn ? { description: field.description } : {}),
+    });
+  };
   try {
     for (const section of schema?.sections ?? []) {
       for (const field of section.fields ?? []) {
-        if (field.type === "attachment" || field.type === "repeatable") {
+        if (field.type === "attachment") {
           attachmentsAsked = true;
+          addDocument(field);
+          continue;
+        }
+        if (field.type === "repeatable") {
+          const hasAttachmentChild = (field.children ?? []).some(
+            (child: any) => child.type === "attachment",
+          );
+          if (hasAttachmentChild) {
+            attachmentsAsked = true;
+            addDocument(field);
+          }
           continue;
         }
         if (field.type === "checkbox" || !field.label) continue;
@@ -505,9 +542,9 @@ export function serviceFormFacts(schema: any): ServiceFormFacts {
       }
     }
   } catch {
-    return { fields: [], attachmentsAsked: false };
+    return { fields: [], attachmentsAsked: false, documents: [] };
   }
-  return { fields, attachmentsAsked };
+  return { fields, attachmentsAsked, documents };
 }
 
 /**
