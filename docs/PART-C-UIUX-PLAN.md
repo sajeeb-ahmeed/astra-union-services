@@ -97,7 +97,7 @@ Common improvements proposed for all pages (approve once, applies everywhere):
 
 | # | Screen | Plan |
 | - | ------ | ---- |
-| E1 | সহায়িকা AI widget (Part A #7) — **PICTURE (batch 1)** | Header with name + online dot, message bubbles (Bangla font, 16 px), answer cards (fee / steps / verify / office) in one card style, quick-reply chips, typing indicator, mic + "কথা বলে জিজ্ঞাসা" + upload as one toolbar, clear privacy line ("ফাইল সংরক্ষণ করা হয় না"). |
+| E1 | সহায়িকা AI widget (Part A #7) — **BUILT (batch 1)** | Header with name + online dot, message bubbles (Bangla font, 16 px), answer cards (fee / steps / verify / office) in one card style, quick-reply chips, typing indicator, mic + "কথা বলে জিজ্ঞাসা" + upload as one toolbar, clear privacy line ("ফাইল সংরক্ষণ করা হয় না"). |
 | E2 | Certificate PDF | Out of UI scope here — covered by add-on 2 (format studio). |
 
 ## Approval
@@ -169,9 +169,9 @@ current screenshot + design picture ready, waiting for Md · **APPROVED** /
 
 | # | Screen | Page | Improvement plan | Status |
 | - | ------ | ---- | ---------------- | ------ |
-| Z1 | Dashboard (home) | `home` | One top bar; notices collapsed to one strip; welcome band + office chip; equal-height service cards with in-card search; mobile 2-column grid, AI button above the bottom nav. **No completeness meter** (Prottoyon has none; a test asserts it). | **PICTURE (batch 1)** |
+| Z1 | Dashboard (home) | `home` | One top bar; notices collapsed to one strip; welcome band + office chip; equal-height service cards with in-card search; mobile 2-column grid, AI button above the bottom nav. **No completeness meter** (Prottoyon has none; a test asserts it). | **BUILT (batch 1)** |
 | Z2 | Services | `services` | Same cards as P2 with "আবেদন করুন". | PLAN |
-| Z3 | New application flow (5-step) | `flow` | Stepper header; section cards; sticky back/next footer; fee step as one receipt (office fee + platform fee + code). **Fields frozen.** | **PICTURE (batch 1)** |
+| Z3 | New application flow (5-step) | `flow` | Stepper header; section cards; sticky back/next footer; fee step as one receipt (office fee + platform fee + code). **Fields frozen.** | **BUILT (batch 1)** |
 | Z4 | Applications list | `applications` | Cards on mobile / table on desktop; status pill, reference, date, one action. | PLAN |
 | Z5 | Application detail | application | Timeline, payment receipt, documents, download when issued. | PLAN |
 | Z6 | Prints | `prints` | Card per certificate with download / verify / QR. | PLAN |
@@ -225,4 +225,4 @@ shared by all of them and is in batch 1.
 
 E1 AI widget · Z1 citizen dashboard · Z3 form flow. Current screenshots and
 design pictures (1440 + 390) are in `docs/evidence/part2-2026-12-05/`. **None
-of batch 1 is built** — it waits for Md's approve / change / skip per page.
+of batch 1 was built before approval.** Md approved all three on 5 Dec 14:12; they are now BUILT (see the review sheet).

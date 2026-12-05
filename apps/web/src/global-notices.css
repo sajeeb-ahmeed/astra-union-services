@@ -58,3 +58,13 @@
   letter-spacing: 0.04em;
   color: var(--du-green-800);
 }
+/* Part 2 Z1: identical notices collapse into one line with a count. */
+.du-global-notice-count {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--du-green-700);
+  background: #fff;
+  border: 1px solid var(--du-line);
+  border-radius: 999px;
+  padding: 0 8px;
+}

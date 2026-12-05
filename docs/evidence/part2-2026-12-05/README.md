@@ -82,3 +82,45 @@ Md: ☐ APPROVE ☐ CHANGE ☐ SKIP
 
 Mockup sources: `proposed/*.html` (+ `mock.css`). Current screenshots:
 `current/` (local demo, 127.0.0.1, 5 Dec 2026).
+
+---
+
+# Batch 1 — BUILT (Md approved all three, 5 Dec 14:12)
+
+Before = `current/` (and the Part 1 widget shots), after = `after/`. Local demo, 127.0.0.1.
+
+| Page | Before 1440 | After 1440 | Before 390 | After 390 |
+| - | - | - | - | - |
+| E1 AI widget | ![](../part1-2026-12-05/17-failed-send-retry-1440-before-retry.png) | ![](after/E1-ai-widget-1440.png) | ![](../part1-2026-12-05/17-failed-send-retry-390.png) | ![](after/E1-ai-widget-390.png) |
+| Z1 dashboard | ![](current/Z1-dashboard-1440.png) | ![](after/Z1-dashboard-1440.png) | ![](current/Z1-dashboard-390.png) | ![](after/Z1-dashboard-390.png) |
+| Z3 form flow | ![](current/Z3-flow-1440.png) | ![](after/Z3-flow-1440.png) | ![](current/Z3-flow-390.png) | ![](after/Z3-flow-390.png) |
+
+What was built:
+- **E1:**
+  - The header reads "সহায়িকা" with an online dot and "AI সহকারী — মানুষ নই".
+  - The two icon buttons have labels.
+  - One fee table, with digits in the UI language.
+  - The owner's platform-fee label stays visible. It says "ওপরের হিসাবেই ধরা আছে" when its figures equal the totals, and lists its figures when they differ.
+  - The all-zero statutory/processing/digital line is hidden.
+  - A failed send shows as an amber bubble with a green "আবার পাঠান".
+  - On phones: a full-screen sheet and a round launcher.
+- **Z1:**
+  - The heading is "ড্যাশবোর্ড".
+  - Identical notices collapse into one line with a count (×৫). Distinct notices are never hidden.
+  - Equal-height service cards.
+  - **Phone bug fixed:** the sidebar is now one compact sticky bar (logo · office · লগআউট), and the welcome band and the first services fit on the first screen.
+- **Z3:**
+  - Desktop stepper with a connecting line.
+  - The three AI helpers become compact chips (same three, same order).
+  - The action bar has a top rule.
+  - **Phone bug fixed:** the AI launcher sits above the sticky action bar, never on "পরবর্তী".
+
+Kept as it is, on purpose (Prottoyon same-to-same beats the picture):
+- No in-card service search on Z1. The dashboard is a Prottoyon-parity screen whose spec says "no in-grid search".
+- The welcome text stays "ড্যাশবোর্ডে স্বাগতম - [নাম]".
+- The phone step list stays visible: an existing test needs it at 390 px.
+
+Field proof:
+- No schema, `DynamicForm`, `ServiceFlow` or form-component file changed (`git diff 8345702 --stat`: 3 components + 4 stylesheets only).
+- The browser suite with the 47-form sweep passed: 166/166 + 9/9.
+- `scripts/same-to-same-diff.ts` was run against Md's 30 Nov live capture (a parser for that format was added). See [same-to-same-2026-11-30-capture.md](same-to-same-2026-11-30-capture.md). `git diff --quiet 8345702 -- packages …DynamicForm …ServiceFlow apps/api/src` exits 0, so the report is identical before and after this build. 28/47 services show 0 differences; the remaining findings are format artefacts or second-pass gaps, not changes from this build.

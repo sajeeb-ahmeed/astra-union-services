@@ -63,6 +63,44 @@ export function parseCapture(md: string): Map<number, { title: string; fields: C
   return out;
 }
 
+/**
+ * Md's 30 Nov live capture (citizen route) writes each service as prose:
+ *   **7 মৃত্যু প্রত্যয়ন** — Pattern A. EMPTY: label*; label*; label optional; …
+ * Labels are read in order: Bangla text ending in "*" is REQUIRED, Bangla text
+ * followed by "optional" is OPTIONAL. Option lists are not compared in this
+ * format, and blocks the capture describes by reference ("Repeatable ওয়ারিশ
+ * as svc3") are not expanded — their schema fields show up as EXTRA. A
+ * "Pattern B fee page only" service has no service-specific field at all.
+ */
+export function parseLiveCapture(md: string): Map<number, { title: string; fields: CapField[]; notes: string[] }> {
+  const out = new Map<number, { title: string; fields: CapField[]; notes: string[] }>();
+  for (const line of md.split(/\r?\n/)) {
+    const head = /^\*\*(\d+)\s+([^*]+?)\*\*(.*)$/.exec(line.trim());
+    if (!head) continue;
+    const body = head[3];
+    const notes: string[] = [];
+    if (/SECOND PASS|NOT CAPTURED|NOT DETERMINABLE|not reproduced/i.test(body))
+      notes.push("capture marks part of this service as not fully captured (second pass)");
+    if (/Pattern B fee page only/i.test(body)) notes.push("Pattern B fee page only — no service-specific field");
+    const hits: Array<{ at: number; label: string; required: boolean }> = [];
+    for (const m of body.matchAll(/[ঀ-৿][^;:*,.\n]*?\*/g))
+      hits.push({ at: m.index ?? 0, label: m[0].slice(0, -1), required: true });
+    for (const m of body.matchAll(/([ঀ-৿][^;:*,.\n]*?)\s+(?:radio\s+|select\s+|text\s+|textarea\s+|checkbox\s+)?optional/g))
+      hits.push({ at: m.index ?? 0, label: m[1], required: false });
+    hits.sort((a, b) => a.at - b.at);
+    const fields: CapField[] = hits.map((h, i) => ({
+      no: String(i + 1),
+      label: norm(h.label.replace(/\s+(select|text|textarea|radio|checkbox)$/i, "")),
+      kind: "",
+      required: h.required,
+      options: [],
+      raw: h.label.trim(),
+    }));
+    out.set(Number(head[1]), { title: head[2].trim(), fields, notes });
+  }
+  return out;
+}
+
 function flatten(fields: readonly FieldDefinition[], path = ""): SchemaField[] {
   const out: SchemaField[] = [];
   for (const f of fields) {
@@ -132,7 +170,10 @@ if (isMain) {
   const outFile = outIdx >= 0 ? args.splice(outIdx, 2)[1] : null;
   const [file, ...nos] = args;
   if (!file) throw Error("usage: tsx scripts/same-to-same-diff.ts <capture.md> [serviceNo ...] [--out report.md]");
-  const capture = parseCapture(fs.readFileSync(file, "utf8"));
+  const md = fs.readFileSync(file, "utf8");
+  // The 28 Nov admin capture uses "### N." headings; the 30 Nov live capture is prose.
+  const admin = parseCapture(md);
+  const capture = admin.size ? admin : parseLiveCapture(md);
   const wanted = nos.length ? nos.map(Number) : [...capture.keys()];
   const lines: string[] = [];
   for (const no of wanted) {

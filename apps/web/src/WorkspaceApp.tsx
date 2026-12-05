@@ -2496,7 +2496,7 @@ export function WorkspaceApp({
                             en: "Applications",
                           },
                         )
-                    : dashboardHome && page === "home"
+                    : (dashboardHome || role === "citizen") && page === "home" // Part 2 Z1: citizens see "ড্যাশবোর্ড" too
                       ? choose({ bn: "ড্যাশবোর্ড", en: "Dashboard" })
                       : choose(pageTitles[page] ?? { bn: localized[page] ?? page, en: labels[page] ?? page })}
             </h1>

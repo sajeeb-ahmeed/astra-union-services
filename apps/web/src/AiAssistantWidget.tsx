@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { navigate } from "./navigate.js";
 import { measureImageClarity } from "./image-clarity.js";
+import { localDigits } from "./ui/fmt.js";
 
 /** E13: internal markers and reasoning blocks never reach the screen. */
 export function cleanAssistantText(raw: unknown): string {
@@ -663,12 +664,14 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
           <div className="ai-chat-header">
             <div style={{ minWidth: 0, flex: "1 1 auto" }}>
               <div className="ai-chat-header-title">
-                {lbl("সহায়িকা AI — নাগরিক ও অফিস সহকারী", "Sohayika AI Assistant")}
+                {lbl("সহায়িকা", "Sohayika")}
               </div>
+              {/* Part 2 E1: an honest one-line identity with an online dot. */}
               <div className="ai-chat-header-sub">
+                <span className="ai-online-dot" aria-hidden="true" />
                 {memoryName
-                  ? lbl(`স্বাগতম ${memoryName} · ৪৭টি সেবা, যাচাই ও নির্দেশিকা`, `Welcome ${memoryName} · 47 services & verification`)
-                  : lbl("৪৭টি সেবা, ফি, সনদ যাচাই ও ফরম সাহায্য (Read-only)", "47 services, fees, verification & form guide (Read-only)")}
+                  ? lbl(`AI সহকারী — মানুষ নই · স্বাগতম ${memoryName}`, `AI assistant — not a person · Welcome ${memoryName}`)
+                  : lbl("AI সহকারী — মানুষ নই · ৪৭টি সেবা, ফি ও সনদ যাচাই", "AI assistant — not a person · 47 services, fees & verification")}
               </div>
             </div>
             <div className="ai-header-actions" style={{ flex: "0 0 auto" }}>
@@ -677,6 +680,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                 className="ai-icon-btn"
                 data-testid="ai-theme-toggle-btn"
                 title={lbl("থিম পরিবর্তন করুন", "Toggle light/dark theme")}
+                aria-label={lbl("থিম পরিবর্তন করুন", "Toggle light/dark theme")}
                 onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
               >
                 {theme === "dark" ? "☀️" : "🌙"}
@@ -687,6 +691,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                   className="ai-icon-btn"
                   data-testid="ai-voice-auto-btn"
                   title={lbl("স্বয়ংক্রিয় ভয়েস উত্তর", "Auto-speak answers")}
+                  aria-label={lbl("স্বয়ংক্রিয় ভয়েস উত্তর", "Auto-speak answers")}
                   onClick={() => setAutoSpeak((v) => !v)}
                 >
                   {autoSpeak ? "🔊" : "🔇"}
@@ -770,7 +775,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
             )}
 
             {messages.map((m) => (
-              <div key={m.id} className={`ai-msg ${m.sender}`}>
+              <div key={m.id} className={`ai-msg ${m.sender}${m.retry ? " failed" : ""}`}>
                 <div>{m.content}</div>
 
                 {m.clarityReport && (
@@ -871,54 +876,71 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                       }
                       if (card.type === "fee") {
                         return (
+                          // Part 2 E1 (approved 5 Dec): one fee table, digits in the UI language.
+                          // The owner's platform-fee label stays visible; its figures are
+                          // repeated only when they differ from the totals.
                           <div key={cIdx} className="ai-card fee" data-testid="ai-card-fee">
                             <div className="ai-card-head">
                               <span>
-                                {lbl(`💰 ফি হিসাব (সেবা ${card.serviceNo})`, `💰 Fee Calculator (#${card.serviceNo})`)}
+                                {lbl(
+                                  `💰 ফি হিসাব — ${card.serviceBn} (সেবা ${localDigits(card.serviceNo, "bn")})`,
+                                  `💰 Fee — ${card.serviceEn} (#${card.serviceNo})`,
+                                )}
                               </span>
                               {card.charterDays ? (
                                 <span>
-                                  {card.charterDays} {lbl("কর্মদিবস", "days")}
+                                  {localDigits(card.charterDays, language)} {lbl("কর্মদিবস", "days")}
                                 </span>
                               ) : null}
                             </div>
-                            <div className="ai-fee-grid">
-                              <div className="ai-fee-pill">
-                                <small>{lbl("বাংলা", "Bangla")}</small>
-                                <strong>৳{card.bnTotalBdt}</strong>
+                            <table className="ai-fee-table">
+                              <tbody>
+                                <tr>
+                                  <th scope="row">{lbl("বাংলা", "Bangla")}</th>
+                                  <td>৳{localDigits(card.bnTotalBdt, language)}</td>
+                                </tr>
+                                <tr>
+                                  <th scope="row">{lbl("ইংরেজি", "English")}</th>
+                                  <td>৳{localDigits(card.enTotalBdt, language)}</td>
+                                </tr>
+                                <tr>
+                                  <th scope="row">{lbl("দুটোই", "Both")}</th>
+                                  <td>৳{localDigits(card.bilingualTotalBdt, language)}</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                            {card.statutoryBdt || card.processingBdt || card.digitalCopyFeeBdt ? (
+                              <div className="ai-fee-note">
+                                {lbl(
+                                  `সরকারি ফি ৳${localDigits(card.statutoryBdt, "bn")} · প্রসেসিং ৳${localDigits(card.processingBdt, "bn")} · ডিজিটাল কপি ৳${localDigits(card.digitalCopyFeeBdt, "bn")}`,
+                                  `Statutory ৳${card.statutoryBdt} · Processing ৳${card.processingBdt} · Digital ৳${card.digitalCopyFeeBdt}`,
+                                )}
                               </div>
-                              <div className="ai-fee-pill">
-                                <small>{lbl("ইংরেজি", "English")}</small>
-                                <strong>৳{card.enTotalBdt}</strong>
-                              </div>
-                              <div className="ai-fee-pill">
-                                <small>{lbl("উভয় ভাষা", "Bilingual")}</small>
-                                <strong>৳{card.bilingualTotalBdt}</strong>
-                              </div>
-                            </div>
-                            <div>
-                              {lbl(
-                                `সরকারি ফি ৳${card.statutoryBdt} · প্রসেসিং ৳${card.processingBdt} · ডিজিটাল কপি ৳${card.digitalCopyFeeBdt}`,
-                                `Statutory ৳${card.statutoryBdt} · Processing ৳${card.processingBdt} · Digital ৳${card.digitalCopyFeeBdt}`,
-                              )}
-                            </div>
+                            ) : null}
                             {/* Add-on 3: both owner-managed charges, each under its own owner-set name. */}
                             {card.platformLabelBn ? (
-                              <div data-testid="ai-fee-platform-line">
+                              <div className="ai-fee-note" data-testid="ai-fee-platform-line">
                                 {bn ? card.platformLabelBn : card.platformLabelEn}:{" "}
                                 {card.platformEnabled === false
                                   ? lbl("প্রযোজ্য নয়", "not charged")
-                                  : lbl(
-                                      `বাংলা ৳${card.platformBnBdt} · ইংরেজি ৳${card.platformEnBdt} · দুটোই ৳${card.platformBilingualBdt}`,
-                                      `Bangla ৳${card.platformBnBdt} · English ৳${card.platformEnBdt} · Both ৳${card.platformBilingualBdt}`,
-                                    )}
+                                  : card.platformBnBdt === card.bnTotalBdt &&
+                                      card.platformEnBdt === card.enTotalBdt &&
+                                      card.platformBilingualBdt === card.bilingualTotalBdt
+                                    ? lbl("ওপরের হিসাবেই ধরা আছে", "included in the figures above")
+                                    : lbl(
+                                        `বাংলা ৳${localDigits(card.platformBnBdt ?? 0, "bn")} · ইংরেজি ৳${localDigits(card.platformEnBdt ?? 0, "bn")} · দুটোই ৳${localDigits(card.platformBilingualBdt ?? 0, "bn")}`,
+                                        `Bangla ৳${card.platformBnBdt} · English ৳${card.platformEnBdt} · Both ৳${card.platformBilingualBdt}`,
+                                      )}
                               </div>
                             ) : null}
                             {card.officeCreditLabelBn ? (
-                              <div data-testid="ai-fee-office-line">
+                              <div className="ai-fee-note" data-testid="ai-fee-office-line">
                                 {bn ? card.officeCreditLabelBn : card.officeCreditLabelEn}:{" "}
                                 {card.officeCredits
-                                  ? lbl(`${card.officeCredits} ক্রেডিট (অফিসের ওয়ালেট থেকে)`, `${card.officeCredits} credit(s) (from the office wallet)`)
+                                  ? lbl(
+                                      `${localDigits(card.officeCredits, "bn")} ক্রেডিট (অফিসের ওয়ালেট থেকে)`,
+                                      `${card.officeCredits} credit(s) (from the office wallet)`,
+                                    )
                                   : lbl("প্রযোজ্য নয়", "not charged")}
                               </div>
                             ) : null}
