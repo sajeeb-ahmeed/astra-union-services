@@ -1,4 +1,4 @@
-# Part C — whole-site UI/UX refinement: screen list and per-page plan (for Md's approval)
+**PICTURE (batch 2)** |**PICTURE (batch 2)** |**PICTURE (batch 2)** |**PICTURE (batch 2)** |# Part C — whole-site UI/UX refinement: screen list and per-page plan (for Md's approval)
 
 Status: **PLAN ONLY — nothing in this list is implemented.** Md's rule (3 Dec
 2026): numbered screen list → per-page improvement plan + design picture beside
@@ -220,6 +220,10 @@ current screenshot + design picture ready, waiting for Md · **APPROVED** /
 
 Count: 19 + 8 + 11 + 16 + 11 = **65**. The সহায়িকা AI widget (E1 above) is
 shared by all of them and is in batch 1.
+
+## Batch 2 (5 Dec 2026)
+
+P2 Services · P3 Service detail · P4 Service not found · P5 Offices — current vs proposed at 1440/390 in `docs/evidence/part2-2026-12-05/batch2/`. **Not built**; waiting for Md.
 
 ## Batch 1 (proposed in this doc on 3 Dec, confirmed by Md 5 Dec)
 
