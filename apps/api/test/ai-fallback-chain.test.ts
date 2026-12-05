@@ -136,7 +136,7 @@ test("AI-CHAIN-02: the owner adds models by key; a 429 and a 503 fall back to th
   );
 
   const device = `chain_${randomUUID().slice(0, 8)}`;
-  const chat = await req("POST", "/ai/public/chat", { deviceId: device, message: "হ্যালো" });
+  const chat = await req("POST", "/ai/public/chat", { deviceId: device, message: "আপনারা কী ধরনের সেবা দেন?" }); // a greeting is answered without the model (Part 1 G15), so ask something real
   assert.equal(chat.status, 200, JSON.stringify(chat.body));
   assert.match(chat.body.reply, /সহায়িকা AI/);
   assert.ok(hits.busy >= 1 && hits.broken >= 1 && hits.good >= 1, JSON.stringify(hits));

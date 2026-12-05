@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express from "express";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -33,6 +34,38 @@ import {
   redactTopicForAudit,
   sanitizeAiOutput,
 } from "./ai-security.js";
+import {
+  asksBothLanguages,
+  asksDays,
+  asksFormField,
+  asksOwnData,
+  cleanModelOutput,
+  detectNotOffered,
+  documentsAnswer,
+  enforceDaysConsistency,
+  enforceFeeConsistency,
+  ensureFeeAnswered,
+  feeSentence,
+  fieldAnswer,
+  photoAnswer,
+  friendlyFailure,
+  greetingReply,
+  guestOwnDataReply,
+  identityReply,
+  isBereavement,
+  isIdentityQuestion,
+  isPureGreeting,
+  isRepeat,
+  isVerifyHowTo,
+  notOfferedReply,
+  ON_TOPIC_EXTRA,
+  replyLanguage,
+  varyReply,
+  verifyMethodReply,
+  withEmpathy,
+  type FeeFacts,
+  type Lang,
+} from "./ai-reply.js";
 import {
   buildAdminReportCard,
   buildFeeCardForService,
@@ -70,6 +103,10 @@ const chatBodySchema = z
     message: z.string().trim().min(1).max(2000),
     surface: z.string().trim().max(80).default("workspace"),
     language: z.enum(["bn", "en"]).default("bn"),
+    // Part 1 C7: "নতুন" starts a truly fresh conversation (new session, no old context).
+    newSession: z.boolean().optional(),
+    // Part 1 G18: a question whose send failed before reaching the server; answered too.
+    unansweredQuestion: z.string().trim().max(2000).optional(),
   })
   .strict();
 
@@ -358,6 +395,35 @@ async function appendEncryptedMessages(input: {
   );
 }
 
+/**
+ * A4: what a service's current form actually asks — labels and whether each is
+ * required — so document/field answers come from the form, never from memory
+ * (r25: "TIN লাগবে না" for the trade licence, whose form requires TIN).
+ */
+function formFieldFacts(serviceNo: number): Array<{ bn: string; en: string; required: boolean; upload?: boolean }> {
+  try {
+    const schema = getServiceSchema(serviceNo);
+    const out: Array<{ bn: string; en: string; required: boolean; upload?: boolean }> = [];
+    const walk = (fields: readonly any[]) => {
+      for (const f of fields) {
+        if (["language_bn", "language_en", "address_source", "confirmation"].includes(f.id)) continue;
+        if (f.type !== "repeatable")
+          out.push({
+            bn: f.label?.bn ?? f.id,
+            en: f.label?.en ?? f.id,
+            required: Boolean(f.constraints?.required),
+            ...(f.type === "attachment" ? { upload: true } : {}),
+          });
+        if (f.children) walk(f.children);
+      }
+    };
+    for (const sec of schema.sections) walk(sec.fields);
+    return out.slice(0, 45);
+  } catch {
+    return [];
+  }
+}
+
 function buildHumanizedSystemPrompt(input: {
   language: "bn" | "en";
   role: string;
@@ -381,6 +447,14 @@ function buildHumanizedSystemPrompt(input: {
     "কথোপকথনের আগের বার্তাগুলো পড়ে উত্তর দেবে: ইউজার 'এটার', 'ফি কত?', 'কী কাগজ লাগে?' বললে আগের আলোচিত সেবাটি ধরে নেবে। আগের কোনো উত্তর হুবহু আবার লিখবে না — নতুন তথ্য বা সংক্ষেপে বলবে।",
     "GROUNDED_CONTEXT-এ clarifyWhichService থাকলে কোনো একটি সেবা ধরে নিয়ে ফি/কাগজ বলবে না; শুধু ১টি ছোট প্রশ্নে জানতে চাইবে কোন সেবাটি (তালিকার নামগুলো উল্লেখ করে)। সাধারণ প্রশ্নে (যেমন আবেদনের অবস্থা কীভাবে দেখবেন) কোনো নির্দিষ্ট সেবার ফি বা কাগজের কথা বলবে না।",
     "ফি, সময় (কর্মদিবস) বা কাগজপত্র কেবল GROUNDED_CONTEXT-এর কার্ড থেকে বলবে; সেখানে না থাকলে বলবে যে এই মুহূর্তে সেই তথ্য সিস্টেমে নির্ধারিত নেই — অনুমান করে সংখ্যা বলবে না।",
+    // Part 1 (Md, 5 Dec 2026): grounding, language, follow-ups and voice.
+    "ভাষা: GROUNDED_CONTEXT.replyLanguage যা বলে সেই ভাষায় উত্তর দেবে — 'en' হলে পুরো উত্তর ইংরেজিতে, 'bn' হলে বাংলায়।",
+    "কাগজপত্র ও ঘর: কোন তথ্য/কাগজ লাগবে তা কেবল GROUNDED_CONTEXT.formFields (ফরমের ঘর; required=true মানে আবশ্যক) ও publishedDocuments থেকে বলবে। publishedDocuments = NONE_PUBLISHED হলে বলবে: 'অফিস আলাদা করে কোনো কাগজপত্রের তালিকা প্রকাশ করেনি' এবং ফরমে যা চাওয়া হয় তা বলবে। ফরমে কোনো ঘর আবশ্যক থাকলে কখনো বলবে না যে সেটি লাগবে না। ছবির মাপ বা কপির সংখ্যা ডেটায় না থাকলে অনুমান করবে না।",
+    "সময়: কত দিন লাগবে কেবল GROUNDED_CONTEXT.processingDays থেকে; NOT_PUBLISHED হলে বলবে অফিস সময় প্রকাশ করেনি — কোনো সংখ্যা বানাবে না।",
+    "ফি: GROUNDED_CONTEXT.feeFacts থাকলে ঠিক সেই সংখ্যাগুলোই বলবে (বা কোনো সংখ্যা বলবে না); 'দুটোই' মানে বাংলা ও ইংরেজি দুটো ভাষার সনদ — দুটো সেবা নয়। কার্ডে তথ্য থাকলে কখনো বলবে না যে তথ্য সিস্টেমে নেই।",
+    "অতিথি (guestModePublicOnly=true): কখনো বলবে বা ইঙ্গিত দেবে না যে তুমি তাঁর আবেদন বা পরিচয় দেখতে পাচ্ছ।",
+    "GROUNDED_CONTEXT.pendingUnanswered থাকলে: আগের প্রশ্নটির উত্তর দিতে না পারার জন্য এক বাক্যে দুঃখ প্রকাশ করে প্রথমে সেই প্রশ্নের, তারপর বর্তমান প্রশ্নের উত্তর দেবে।",
+    "কণ্ঠ: আন্তরিক ও স্বাভাবিক — ছোট উত্তর, প্রতিবার একটু ভিন্নভাবে বলবে, নাম জানা থাকলে মাঝে মাঝে নাম ধরে বলবে, আর শেষে পরের ধাপ বা একটি ছোট আমন্ত্রণ দেবে। তথ্য সবসময় GROUNDED_CONTEXT অনুযায়ী হুবহু থাকবে — শুধু বলার ধরন বদলাবে।",
     input.offTopicStreak >= 2
       ? "সতর্কতা: ইউজার পরপর কয়েকটি বিষয়বহির্ভূত কথা বলেছেন। এবার অতি ভদ্র ও বন্ধুসুলভভাবে ২ বাক্যের মধ্যে আমাদের ইউনিয়ন পরিষদ সেবা/সনদ সহায়তায় ফিরিয়ে আনো।"
       : "বিষয়বহির্ভূত কথা (যেমন খেলা/আবহাওয়া/গল্প) বললে সংক্ষেপে ভদ্র উত্তর দিয়ে আমাদের ইউনিয়ন সেবায় ফিরে আসো।",
@@ -453,10 +527,16 @@ async function handleChatTurn(input: {
   let priorHistory: AiChatTurn[] = [];
   // Part A #4: the service the conversation was last about, for follow-ups ("ফি কত?").
   let lastServiceNo: number | null = null;
+  // Part 1 (5 Dec): conversation-quality inputs.
+  let pendingUnanswered: string | null = null;
+  let previousReplies: string[] = [];
+  let lastCardKeys = new Set<string>();
+  const lang: Lang = replyLanguage(body.message, body.language);
 
+  const fresh = body.newSession === true;
   if (auth) {
     ownerScope = ownerScopeForUser(auth.userId);
-    if (body.sessionId) {
+    if (body.sessionId && !fresh) {
       const existing = (
         await pool.query(
           `SELECT id, off_topic_streak, user_memory_cipher, last_service_no FROM ai_support_sessions WHERE id = $1 AND user_id = $2`,
@@ -482,14 +562,25 @@ async function handleChatTurn(input: {
       await pool.query(`SELECT memory_cipher FROM ai_user_memory WHERE user_id = $1`, [auth.userId])
     ).rows[0];
     if (longTermRow?.memory_cipher) {
-      sessionMemory = mergeAiMemoryStates(
-        decryptAiMemory(ownerScope, longTermRow.memory_cipher),
-        sessionMemory,
-      );
+      const longTerm = decryptAiMemory(ownerScope, longTermRow.memory_cipher);
+      // C7: a fresh conversation keeps only the person's name — no earlier topics.
+      sessionMemory = fresh
+        ? { ...emptyAiMemoryState(), preferredName: longTerm.preferredName }
+        : mergeAiMemoryStates(longTerm, sessionMemory);
     }
   } else if (deviceId) {
     ownerScope = ownerScopeForGuest(deviceId);
-    if (body.sessionId) {
+    if (fresh) {
+      // C7: never reuse the device's last guest session for "নতুন".
+      const inserted = (
+        await pool.query(
+          `INSERT INTO ai_support_sessions (user_id, guest_device_id, user_role, surface, title)
+           VALUES (NULL, $1, 'public', $2, $3) RETURNING id`,
+          [deviceId, body.surface, body.message.slice(0, 60)],
+        )
+      ).rows[0];
+      sessionId = inserted.id;
+    } else if (body.sessionId) {
       const existing = (
         await pool.query(
           `SELECT id, off_topic_streak, user_memory_cipher, last_service_no FROM ai_support_sessions
@@ -542,11 +633,28 @@ async function handleChatTurn(input: {
         [sessionId],
       )
     ).rows.reverse();
-    priorHistory = decryptStoredMessages(rawMsgs, ownerScope).map((m) => ({
-      role: m.sender === "user" ? "user" : "assistant",
-      content: m.content,
-    }));
+    const decrypted = decryptStoredMessages(rawMsgs, ownerScope);
+    // G18: a turn that failed is not replayed as an answer; its question is carried forward.
+    const lastAssistant = [...decrypted].reverse().find((m) => m.sender === "assistant");
+    if (lastAssistant?.contextJson?.failed) {
+      const idx = decrypted.indexOf(lastAssistant);
+      const q = decrypted[idx - 1];
+      if (q?.sender === "user" && q.content) pendingUnanswered = q.content;
+    }
+    previousReplies = decrypted.filter((m) => m.sender === "assistant").slice(-4).map((m) => m.content);
+    lastCardKeys = new Set(
+      ((lastAssistant?.contextJson?.cards ?? []) as Array<{ type: string; serviceNo?: number }>).map(
+        (c) => `${c.type}:${c.serviceNo ?? ""}`,
+      ),
+    );
+    priorHistory = decrypted
+      .filter((m) => !m.contextJson?.failed)
+      .map((m) => ({
+        role: m.sender === "user" ? "user" : "assistant",
+        content: m.content,
+      }));
   }
+  if (body.unansweredQuestion && !pendingUnanswered) pendingUnanswered = body.unansweredQuestion;
 
   // Security 20-rule Pre-LLM Inspection
   const verdict = inspectUserMessageSecurity({
@@ -557,7 +665,7 @@ async function handleChatTurn(input: {
   });
 
   if (!verdict.allowed) {
-    const blockedReply = body.language === "en" ? verdict.replyEn! : verdict.replyBn!;
+    const blockedReply = lang === "en" ? verdict.replyEn! : verdict.replyBn!;
     const secSources: AiSourceBadge[] = [
       { kind: "security_guardrail", labelBn: "নিরাপত্তা নীতিমালা", labelEn: "Security Policy" },
     ];
@@ -594,16 +702,87 @@ async function handleChatTurn(input: {
     };
   }
 
+  // Part 1 (5 Dec): answers the system gives itself — identical facts every
+  // time, immune to provider failures. The model never sees these turns.
+  const seed = (previousReplies.length + body.message.length) % 7;
+  const origin = process.env.PUBLIC_ORIGIN?.replace(/\/$/, "") ?? `${req.protocol}://${req.get("host") ?? "127.0.0.1"}`;
+  const quickReply = async (reply: string, kind: string, sources: AiSourceBadge[]) => {
+    if (sessionId && ownerScope) {
+      await pool.query(`UPDATE ai_support_sessions SET updated_at = now() WHERE id = $1`, [sessionId]);
+      await appendEncryptedMessages({
+        sessionId,
+        ownerScope,
+        userText: body.message,
+        assistantText: reply,
+        contextJson: { deterministic: kind, sources, cards: [] },
+      });
+    }
+    await recordAiAuditLog({
+      sessionId,
+      userId: auth?.userId ?? null,
+      deviceId,
+      tenantId: auth?.tenantId ?? null,
+      role,
+      surface: body.surface,
+      intentCategory: kind,
+      messageText: body.message,
+      sources,
+      answeredBy: "system (deterministic)",
+    });
+    return {
+      sessionId,
+      reply,
+      replyLanguage: lang,
+      cards: [] as AiReplyCard[],
+      sources,
+      notifications: [] as AiStatusNotification[],
+      escalationSuggested: false,
+      suggestions: [] as Array<{ serviceNo: number; labelBn: string; labelEn: string; message: string }>,
+      memorySummary: sessionMemory,
+    };
+  };
+  const guide: AiSourceBadge = { kind: "service_guide", labelBn: "সহায়িকা — সাধারণ তথ্য", labelEn: "Sohayika — general information" };
+  if (!pendingUnanswered && isPureGreeting(body.message))
+    return quickReply(greetingReply(lang, sessionMemory.preferredName ?? null, seed, body.message), "greeting", [guide]);
+  if (isIdentityQuestion(body.message)) return quickReply(identityReply(lang), "identity", [guide]);
+  const notOffered = detectNotOffered(body.message);
+  if (notOffered && matchServicesWithConfidence(body.message).confidence !== "high")
+    return quickReply(notOfferedReply(notOffered, lang), "not_offered", [
+      { kind: "service_catalog", labelBn: "৪৭টি সেবার তালিকা", labelEn: "The 47-service catalogue" },
+    ]);
+  if (!auth && candidates.length === 0 && asksOwnData(body.message))
+    return quickReply(guestOwnDataReply(lang), "guest_own_data", [
+      { kind: "security_guardrail", labelBn: "অতিথি — শুধু সাধারণ তথ্য", labelEn: "Guest — public information only" },
+    ]);
+  if (candidates.length === 0 && isVerifyHowTo(body.message))
+    return quickReply(verifyMethodReply(lang, origin), "verify_method", [
+      { kind: "registry_verify", labelBn: "সনদ যাচাই পদ্ধতি", labelEn: "Certificate verification" },
+    ]);
+
   // Behaviour Rules 4-5: Track off-topic streak (max 2-3 casual turns, then polite redirect)
   // Part A #1: cards attach only for ONE service named with high confidence.
   // Part A #4: a follow-up with no service of its own ("ফি কত?", "কী কাগজ
   // লাগে?") resolves to the service this conversation was last about.
   const serviceMatch = matchServicesWithConfidence(body.message);
-  const asksServiceDetail = intents.isFeeCalc || intents.isDocCheck || intents.isHowToSteps;
+  // G18: the question a failed turn could not answer is answered now — its
+  // service is the context and its days question counts as asked.
+  const pendingService =
+    pendingUnanswered && serviceMatch.confidence === "none" ? matchServicesWithConfidence(pendingUnanswered).primary : null;
+  const daysAsked = asksDays(body.message) || Boolean(pendingService && asksDays(pendingUnanswered ?? ""));
+  const bothAsked =
+    asksBothLanguages(body.message) && (intents.isFeeCalc || /নিলে|কত|koto|cost|price|take|what if|how much/i.test(body.message));
+  const copiesAsked = /ছবি|কপি|copy|copies|photo|কয়টা|কয়টি/i.test(body.message);
+  const fieldAsked = asksFormField(body.message);
+  // G17: follow-ups (fee, documents, days, copies, "both", a form field) resolve from the conversation.
+  const asksServiceDetail =
+    intents.isFeeCalc || intents.isDocCheck || intents.isHowToSteps || daysAsked || bothAsked || copiesAsked || fieldAsked;
+  // D11: fee/discount/digital-copy questions are never off-topic.
+  if (ON_TOPIC_EXTRA.test(body.message)) intents.isOffTopic = false;
   const contextService =
-    serviceMatch.confidence === "none" && asksServiceDetail && lastServiceNo
+    pendingService ??
+    (serviceMatch.confidence === "none" && asksServiceDetail && lastServiceNo
       ? (serviceCatalog.find((s) => s.service_no === lastServiceNo) ?? null)
-      : null;
+      : null);
   const primaryService = serviceMatch.primary ?? contextService;
   const clarifyCandidates = serviceMatch.confidence === "medium" ? serviceMatch.candidates : [];
   const matchedServices = primaryService ? [primaryService] : clarifyCandidates;
@@ -615,7 +794,7 @@ async function handleChatTurn(input: {
 
   if (offTopicStreak >= 4) {
     const redirectReply =
-      body.language === "en"
+      lang === "en"
         ? "I love chatting, though my main job is helping you with Union Parishad certificates, fees, verification, and applications! Which service can I help you with today?"
         : "আপনার সাথে গল্প করতে ভালো লাগছে, তবে আমার মূল কাজ হলো ইউনিয়ন পরিষদের ৪৭টি সনদ ও সেবায় সাহায্য করা! বলুন, আজ কোন সনদ, ফি, কাগজপত্র বা আবেদন যাচাইয়ে সাহায্য করতে পারি?";
     const navSources: AiSourceBadge[] = [
@@ -692,23 +871,42 @@ async function handleChatTurn(input: {
     serviceNo: s.service_no,
     labelBn: s.name_bn,
     labelEn: s.name_en,
-    message: body.language === "en" ? `${s.name_en} (service ${s.service_no})` : `${s.name_bn} (সেবা ${s.service_no})`,
+    message: lang === "en" ? `${s.name_en} (service ${s.service_no})` : `${s.name_bn} (সেবা ${s.service_no})`,
   }));
+  // Facts for the post-checks (A2/A3/D12), whether or not a card is shown.
+  let feeFacts: FeeFacts | null = null;
+  let processingDays: number | null = null;
+  let stepsForGrounding: Extract<AiReplyCard, { type: "steps" }> | null = null;
   if (primaryService) {
+    // G22: one service-specific label style.
     sources.push({
       kind: "service_catalog",
-      labelBn: `সেবা ${primaryService.service_no} ক্যাটালগ ও নীতিমালা`,
-      labelEn: `Service #${primaryService.service_no} Catalog & Policy`,
+      labelBn: `${primaryService.name_bn} — সেবার তথ্য`,
+      labelEn: `${primaryService.name_en} — service information`,
     });
-    // A fee card when fees are asked about, or when the message only names the
-    // service (e.g. "ট্রেড লাইসেন্স") — never for a general question.
-    if (intents.isFeeCalc || (serviceMatch.primary && !intents.isVerifyOrTrack && !intents.isOfficeSearch)) {
-      const feeCard = await buildFeeCardForService(primaryService.service_no, auth);
-      if (feeCard) cards.push(feeCard);
+    const feeCard = await buildFeeCardForService(primaryService.service_no, auth);
+    if (feeCard) {
+      processingDays = feeCard.charterDays ?? null;
+      feeFacts = {
+        serviceBn: primaryService.name_bn,
+        serviceEn: primaryService.name_en,
+        bn: feeCard.bnTotalBdt,
+        en: feeCard.enTotalBdt,
+        both: feeCard.bilingualTotalBdt,
+        officeCredits: feeCard.officeCredits,
+      };
     }
-    if (intents.isHowToSteps || intents.isDocCheck) {
-      const stepsCard = await buildStepsAndDocsCard(primaryService.service_no, citizenCtx.uploadedDocs, isAuthenticated, auth);
-      if (stepsCard) cards.push(stepsCard);
+    // B6/G20: a card only for the current question's confident service (or its
+    // follow-up), never for status/verify questions, and never re-dumped when the
+    // previous reply already showed the same card.
+    const fresh = (key: string) => !lastCardKeys.has(key);
+    const wantsFee =
+      (intents.isFeeCalc || bothAsked || (serviceMatch.primary && !intents.isVerifyOrTrack && !intents.isOfficeSearch && !intents.isDocCheck && !intents.isHowToSteps && !daysAsked && !copiesAsked && !fieldAsked)) &&
+      !intents.isVerifyOrTrack;
+    if (feeCard && wantsFee && fresh(`fee:${primaryService.service_no}`)) cards.push(feeCard);
+    if ((intents.isHowToSteps || intents.isDocCheck || copiesAsked) && !intents.isVerifyOrTrack) {
+      stepsForGrounding = await buildStepsAndDocsCard(primaryService.service_no, citizenCtx.uploadedDocs, isAuthenticated, auth);
+      if (stepsForGrounding && fresh(`steps:${primaryService.service_no}`)) cards.push(stepsForGrounding);
       if (citizenCtx.uploadedDocs.length > 0) {
         sources.push({ kind: "citizen_docs_meta", labelBn: "আপনার আপলোডকৃত কাগজ স্ক্যান স্ট্যাটাস", labelEn: "Uploaded Document Scan Status" });
       }
@@ -739,7 +937,8 @@ async function handleChatTurn(input: {
   }
 
   if (sources.length === 0) {
-    sources.push({ kind: "service_catalog", labelBn: "ইউনিয়ন ডিজিটাল সেবা জ্ঞানভাণ্ডার", labelEn: "Union Services Knowledge Base" });
+    // G22: the generic label only for genuinely general answers.
+    sources.push({ kind: "service_guide", labelBn: "সহায়িকা — সাধারণ তথ্য", labelEn: "Sohayika — general information" });
   }
 
   // Update memory state from user turn
@@ -766,10 +965,24 @@ async function handleChatTurn(input: {
       : undefined,
     // Part A #4: true when a follow-up was resolved from the earlier turn.
     resolvedFromConversation: Boolean(contextService),
+    // Part 1 (5 Dec) grounding — the ONLY facts the reply may use.
+    replyLanguage: lang,
+    processingDays: primaryService ? (processingDays ?? "NOT_PUBLISHED") : undefined,
+    feeFacts: feeFacts ?? undefined,
+    bothLanguagesAsked: bothAsked || undefined,
+    // A4: what the service's form actually asks (labels + required), and the office's document list.
+    formFields: primaryService ? formFieldFacts(primaryService.service_no) : undefined,
+    publishedDocuments: stepsForGrounding
+      ? stepsForGrounding.requiredDocs.length
+        ? stepsForGrounding.requiredDocs.map((d) => (lang === "bn" ? d.bn : d.en))
+        : "NONE_PUBLISHED"
+      : undefined,
+    verifyMethod: "QR কোড স্ক্যান অথবা /verify পাতায় ১৪ অঙ্কের সনদ নম্বর / scan the QR or enter the 14-digit number at /verify",
+    pendingUnanswered: pendingUnanswered ?? undefined,
   };
 
   const systemPrompt = buildHumanizedSystemPrompt({
-    language: body.language,
+    language: lang,
     role,
     isAuthenticated,
     memory: nextMemory,
@@ -778,24 +991,117 @@ async function handleChatTurn(input: {
     notifications: isAuthenticated ? citizenCtx.notifications : [],
   });
 
-  const completion = await generateAiCompletionWithMeta({
-    systemPrompt,
-    messages: [...priorHistory, { role: "user", content: body.message }],
-    temperature: 0.35,
-    maxTokens: 700,
-  });
-  const aiRawReply = completion.text;
+  // F14/G21: every send ends in a reply. When every provider fails, the user
+  // gets a friendly Bangla message with a small reference, the question is
+  // kept for a one-tap retry, and the next turn answers it (G18).
+  let completion: Awaited<ReturnType<typeof generateAiCompletionWithMeta>>;
+  try {
+    completion = await generateAiCompletionWithMeta({
+      systemPrompt,
+      messages: [...priorHistory, { role: "user", content: body.message }],
+      temperature: 0.35,
+      // Room for models that reason before answering (r25 no-reply root cause).
+      maxTokens: 1200,
+    });
+  } catch (err: any) {
+    const errorRef = randomUUID().slice(0, 8);
+    console.error(`[ai-chat ${errorRef}] all providers failed: ${err?.code ?? err?.message ?? err}`);
+    const failureReply = friendlyFailure(lang);
+    if (sessionId && ownerScope)
+      await appendEncryptedMessages({
+        sessionId,
+        ownerScope,
+        userText: body.message,
+        assistantText: failureReply,
+        contextJson: { failed: true, errorRef, errorCode: err?.code ?? "AI_UNAVAILABLE", cards: [], sources: [] },
+      });
+    await recordAiAuditLog({
+      sessionId,
+      userId: auth?.userId ?? null,
+      deviceId,
+      tenantId: auth?.tenantId ?? null,
+      role,
+      surface: body.surface,
+      intentCategory: "provider_failure",
+      messageText: body.message,
+      sources: [],
+      securityFlag: null,
+      answeredBy: `none (${err?.code ?? "AI_UNAVAILABLE"}) ref ${errorRef}`,
+    });
+    return {
+      sessionId,
+      reply: failureReply,
+      replyLanguage: lang,
+      failed: true,
+      retryable: true,
+      errorRef,
+      retryMessage: body.message,
+      cards: [] as AiReplyCard[],
+      sources: [] as AiSourceBadge[],
+      notifications: [] as AiStatusNotification[],
+      escalationSuggested: false,
+      suggestions: [] as Array<{ serviceNo: number; labelBn: string; labelEn: string; message: string }>,
+      memorySummary: sessionMemory,
+    };
+  }
+  // E13: reasoning blocks go before the escalation marker is read; every marker is stripped.
+  const aiRawReply = completion.text.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "");
   const answeredBy: AiAnsweredBy = completion.answeredBy;
 
   const parsed = parseEscalationMarker(aiRawReply);
-  const sanitizedOut = sanitizeAiOutput(parsed.cleanReply, allowedPublicRefs);
+  const sanitizedOut = sanitizeAiOutput(cleanModelOutput(parsed.cleanReply), allowedPublicRefs);
 
   // Deterministic anti-hallucination guard when a lookup explicitly failed and model forgot to state not found
   let finalReply = sanitizedOut.sanitized;
+  // A2/D12/A3: prose carries the system's own figures and days, or none.
+  const feeShownOrAsked = Boolean(feeFacts) && (intents.isFeeCalc || bothAsked || cards.some((c) => c.type === "fee"));
+  if (feeShownOrAsked) finalReply = enforceFeeConsistency(finalReply, feeFacts, lang, bothAsked);
+  if (primaryService && (daysAsked || /দিন|working days?/i.test(finalReply)))
+    finalReply = enforceDaysConsistency(
+      finalReply,
+      processingDays,
+      lang === "bn" ? primaryService.name_bn : primaryService.name_en,
+      lang,
+      daysAsked,
+    );
+  // G18: every fact the user asked for is in the reply, even when its card is
+  // not repeated — fee figures, the form's own answer about a field, photos,
+  // and (when the office published none) the documents line.
+  finalReply = ensureFeeAnswered(finalReply, feeFacts, lang, intents.isFeeCalc || bothAsked, bothAsked);
+  if (primaryService) {
+    const svcName = lang === "bn" ? primaryService.name_bn : primaryService.name_en;
+    const fields = formFieldFacts(primaryService.service_no);
+    const field = fieldAnswer(body.message, fields, svcName, lang);
+    if (field && !finalReply.includes(field)) finalReply = `${finalReply}\n${field}`.trim();
+    if (!field && copiesAsked && /ছবি|photo/i.test(body.message) && !/প্রকাশ\s*করেনি|hasn't published/i.test(finalReply))
+      finalReply = `${finalReply}\n${photoAnswer(fields, svcName, lang)}`.trim();
+    else if (
+      !field &&
+      intents.isDocCheck &&
+      stepsForGrounding &&
+      stepsForGrounding.requiredDocs.length === 0 &&
+      !/প্রকাশ\s*করেনি|hasn't published/i.test(finalReply)
+    )
+      finalReply = `${finalReply}\n${documentsAnswer(null, fields, svcName, lang)}`.trim();
+  }
+  // F14: never an empty bubble.
+  if (!finalReply.trim())
+    finalReply =
+      feeFacts && feeShownOrAsked
+        ? feeSentence(feeFacts, lang, bothAsked)
+        : lang === "bn"
+          ? "আপনার প্রশ্নটি ঠিক বুঝতে পারিনি — কোন সেবা নিয়ে জানতে চান, একটু বলবেন?"
+          : "I didn't quite catch that — which service would you like to know about?";
+  // D9: no verbatim repeat of an earlier reply.
+  if (isRepeat(finalReply, previousReplies)) finalReply = varyReply(finalReply, lang, seed);
+  // G19: one empathetic line first on bereavement topics.
+  // (once per conversation — repeated condolences read as a script).
+  if (isBereavement(body.message) && !previousReplies.some((r) => /সমবেদনা|sorry for your loss/i.test(r)))
+    finalReply = withEmpathy(finalReply, lang);
   const badVerifyCard = cards.find((c) => c.type === "verify" && !c.valid);
   if (badVerifyCard && badVerifyCard.type === "verify" && !/পাইনি|খুঁজে পাওয়া যায়নি|ভুল|not found|invalid|সঠিক নয়/i.test(finalReply)) {
     finalReply =
-      body.language === "en"
+      lang === "en"
         ? `No valid record was found for "${badVerifyCard.lookupNumber}". Please double-check the number and try again.`
         : `"${badVerifyCard.lookupNumber}" নম্বরের বিপরীতে কোনো বৈধ সনদ বা আবেদন খুঁজে পাওয়া যায়নি। অনুগ্রহ করে নম্বরটি ভালোভাবে যাচাই করে আবার দিন।\n\n${finalReply}`;
   }
@@ -869,6 +1175,7 @@ async function handleChatTurn(input: {
   return {
     sessionId,
     reply: finalReply,
+    replyLanguage: lang,
     cards,
     sources,
     notifications: isAuthenticated ? citizenCtx.notifications : [],
