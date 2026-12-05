@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { localDigits } from "./ui/fmt.js";
 import "./global-notices.css";
 
 /**
@@ -35,7 +36,7 @@ type PublicCoupon = {
 };
 
 export function GlobalNoticeBanner() {
-  useLanguage();
+  const [language] = useLanguage();
   const [notices, setNotices] = useState<GlobalNotice[]>([]);
   const [failed, setFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -66,11 +67,22 @@ export function GlobalNoticeBanner() {
       </div>
     );
   if (!notices.length) return null;
+  // Part 2 Z1: notices that read identically (same title, text and link in the
+  // current language) show once, with a count —
+  // distinct notices are never hidden.
+  const groups: Array<{ n: GlobalNotice; count: number }> = [];
+  for (const n of notices) {
+    const shown = (x: GlobalNotice) => `${choose({ bn: x.titleBn, en: x.titleEn })}|${choose({ bn: x.bodyBn, en: x.bodyEn })}|${x.linkUrl ?? ""}`;
+    const same = groups.find((g) => shown(g.n) === shown(n));
+    if (same) same.count += 1;
+    else groups.push({ n, count: 1 });
+  }
   return (
     <div className="du-global-notices" role="region" aria-label={choose({ bn: "ঘোষণা", en: "Announcements" })}>
-      {notices.map((n) => (
+      {groups.map(({ n, count }) => (
         <article className="du-global-notice" key={n.id}>
           <strong>{choose({ bn: n.titleBn, en: n.titleEn })}</strong>
+          {count > 1 ? <span className="du-global-notice-count">×{localDigits(count, language)}</span> : null}
           <span>{choose({ bn: n.bodyBn, en: n.bodyEn })}</span>
           {n.linkUrl && (
             <a href={n.linkUrl} target="_blank" rel="noreferrer">

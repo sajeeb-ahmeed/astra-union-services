@@ -85,6 +85,7 @@ import {
   DEMO_BANNER_EN,
   DEMO_NOTICE_BN,
   DEMO_NOTICE_EN,
+  demoMarksOnDocuments,
 } from "./demo-notice.js";
 import {
   CERT_BENGALI_FAMILY,
@@ -2758,7 +2759,7 @@ function CertificateDocument({
   const { bn } = ctx;
   // W-001: demo mode carries the demo banner + DEMO watermark; official
   // mode renders neither.
-  const demo = !ctx.official;
+  const demo = demoMarksOnDocuments() && !ctx.official; // Md 5 Dec: no demo wording on documents
   const serviceNo = input.service.service_no ?? 0;
   const format = certificatePageFormat(serviceNo);
   const isTrade = serviceNo === 42;

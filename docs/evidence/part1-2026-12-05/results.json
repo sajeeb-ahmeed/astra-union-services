@@ -1,0 +1,156 @@
+[
+  {
+    "id": "01-greeting",
+    "title": "হাই, কেমন আছো?",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "02-identity",
+    "title": "তুমি কে? / মানুষ নাকি রোবট?",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "03-not-offered-birth",
+    "title": "জন্ম সনদ",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "04-not-offered-correction",
+    "title": "জন্ম নিবন্ধন সংশোধন",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "05-fee-7-followup-both",
+    "title": "এটার ফি কত? (7) + দুটোই নিলে কত?",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "06-fee-25-followup",
+    "title": "এটার ফি কত? (25)",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "07-days-x3",
+    "title": "কত দিন লাগবে? ×3",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "08-tin",
+    "title": "TIN নম্বর লাগবে?",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "09-verify-howto",
+    "title": "সনদ যাচাই কীভাবে করবো?",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "10-english-fee",
+    "title": "English fee questions",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "11-same-fee-x3",
+    "title": "same fee question ×3",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "12-new-then-unrelated",
+    "title": "নতুন → unrelated",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "13-guest-own-data",
+    "title": "guest: আমার আবেদন দেখো",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "14-docs-photo-copies",
+    "title": "docs → ছবি কয় কপি লাগবে?",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "15-death-docs-empathy",
+    "title": "মৃত্যু প্রত্যয়ন পেতে কী লাগবে?",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "16-docs-only-followup",
+    "title": "documents-only follow-up",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "17-failed-send-retry",
+    "title": "failed send mid-conversation → retry",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "18-forced-provider-failure",
+    "title": "forced provider failure → next turn answers it",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "19-original-3",
+    "title": "নাগরিকত্ব কাগজ / ট্রেড লাইসেন্স ফি / আবেদনের অবস্থা",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "20-twenty-sends",
+    "title": "20 consecutive sends, mixed intents",
+    "width": 1440,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "05-fee-7-followup-both",
+    "title": "mobile",
+    "width": 390,
+    "ok": true,
+    "errors": []
+  },
+  {
+    "id": "17-failed-send-retry",
+    "title": "mobile",
+    "width": 390,
+    "ok": true,
+    "errors": []
+  }
+]

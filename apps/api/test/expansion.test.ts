@@ -1034,10 +1034,10 @@ test("PDF-ALL: service templates retain approved family rows, trade data and HTM
       "data:image/png;base64,DEMO",
       6,
     );
-    // W-001: a demo document marks itself demo, in both languages.
-    assert.ok(html.includes(DEMO_BANNER_BN), "Bengali demo banner");
-    assert.ok(html.includes(DEMO_BANNER_EN), "English demo banner");
-    assert.ok(html.includes(DEMO_NOTICE_EN), "English not-official line");
+    // Md 5 Dec 2026: no demo / non-government wording on any document, in any mode.
+    assert.ok(!html.includes(DEMO_BANNER_BN), "no Bengali demo banner");
+    assert.ok(!html.includes(DEMO_BANNER_EN), "no English demo banner");
+    assert.ok(!html.includes(DEMO_NOTICE_EN), "no English not-official line");
     assert.ok(html.includes("Approved details"));
     if (no === 2) assert.ok(html.includes('class="member"'));
     if (no === 42) {

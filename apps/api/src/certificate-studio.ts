@@ -1,3 +1,4 @@
+import { DEMO_BANNER_BN, DEMO_BANNER_EN, demoMarksOnDocuments } from "./demo-notice.js";
 import { z } from "zod";
 import { effectiveDeliveryLanguage } from "@astra/shared-schemas";
 import type { PdfInput } from "./certificate-template.js";
@@ -340,9 +341,8 @@ export function renderStudioHtml(design: StudioDesign, input: PdfInput, qrDataUr
     border.style === "none"
       ? ""
       : `<div class="frame" style="inset:${border.inset}mm;border:${border.style === "double" ? Math.max(border.width * 3, 2) : border.width}mm ${border.style === "double" ? "double" : "solid"} ${border.color};"></div>`;
-  const demo = official
-    ? ""
-    : `<div class="demo">${bn ? "নমুনা সনদ — DEMO CERTIFICATE" : "DEMO CERTIFICATE — not an official document"}</div>`;
+  // Md 5 Dec 2026: no demo wording on any document, in any mode.
+  const demo = demoMarksOnDocuments() && !official ? `<div class="demo">${bn ? DEMO_BANNER_BN : DEMO_BANNER_EN}</div>` : "";
   return `<!doctype html><html lang="${bn ? "bn" : "en"}"><head><meta charset="UTF-8"><style>
 ${certificateBengaliFontFace()}
 @page{size:${pw}mm ${ph}mm;margin:0}

@@ -3,6 +3,16 @@ import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { navigate } from "./navigate.js";
 import { measureImageClarity } from "./image-clarity.js";
+import { localDigits } from "./ui/fmt.js";
+
+/** E13: internal markers and reasoning blocks never reach the screen. */
+export function cleanAssistantText(raw: unknown): string {
+  return String(raw ?? "")
+    .replace(/<think>[\s\S]*?(<\/think>|$)/gi, "")
+    .replace(/\[\[[^\]]*\]\]/g, "")
+    .replace(/GROUNDED_CONTEXT|USER_MEMORY/g, "")
+    .trim();
+}
 import "./ai-assistant.css";
 
 interface AiSourceBadge {
@@ -101,6 +111,8 @@ interface ChatMsg {
   content: string;
   cards?: AiReplyCard[];
   sources?: AiSourceBadge[];
+  /** Part 1 G21: a failed turn keeps its question for a one-tap retry. */
+  retry?: { message: string; ref: string | null };
   /** Part A #1: services to choose from when the question was ambiguous. */
   suggestions?: Array<{ serviceNo: number; labelBn: string; labelEn: string; message: string }>;
   clarityReport?: {
@@ -443,9 +455,21 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
     setOpen(false);
   }
 
+  // Part 1 (5 Dec): never drop a question. A send while a reply is pending is
+  // queued; a send that failed keeps its question for a one-tap retry and is
+  // carried to the next send so the assistant answers it too.
+  const queuedRef = useRef<string[]>([]);
+  const unansweredRef = useRef<string | null>(null);
+  const freshNextRef = useRef(false);
   async function sendMessage(overrideText?: string, fromVoice = false) {
     const trimmed = (overrideText ?? input).trim();
-    if (!trimmed || !aiAvailable || sending) return;
+    if (!trimmed || !aiAvailable) return;
+    if (sending) {
+      queuedRef.current.push(trimmed);
+      if (!overrideText) setInput("");
+      setMessages((prev) => [...prev, { id: "u_q_" + Date.now(), sender: "user", content: trimmed }]);
+      return;
+    }
     setErrorBanner("");
     setTicketCreatedNo("");
     if (!overrideText) setInput("");
@@ -458,13 +482,19 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
       const endpoint = authenticated ? "/ai/chat" : "/ai/public/chat";
       const activeDev = deviceId || (!authenticated ? getOrCreateAiDeviceId() : undefined);
       const surf = serviceNo ? `${surface}:svc-${serviceNo}` : currentPath ? `${surface}:${currentPath}` : surface;
+      const unanswered = unansweredRef.current && unansweredRef.current !== trimmed ? unansweredRef.current : null;
+      const fresh = freshNextRef.current;
       const res = await api<any>(endpoint, "POST", {
-        ...(sessionId ? { sessionId } : {}),
+        ...(sessionId && !fresh ? { sessionId } : {}),
         ...(activeDev ? { deviceId: activeDev } : {}),
         message: trimmed,
         surface: surf,
         language,
+        ...(fresh ? { newSession: true } : {}),
+        ...(unanswered ? { unansweredQuestion: unanswered } : {}),
       });
+      freshNextRef.current = false;
+      unansweredRef.current = res.failed ? trimmed : null;
       if (res.sessionId) setSessionId(res.sessionId);
       if (Array.isArray(res.notifications)) setNotifications(res.notifications);
       if (res.memorySummary?.preferredName) setMemoryName(res.memorySummary.preferredName);
@@ -473,7 +503,9 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
       const botMsg: ChatMsg = {
         id: botId,
         sender: "assistant",
-        content: res.reply,
+        // E13: defence in depth — internal markers never reach the screen.
+        content: cleanAssistantText(res.reply),
+        retry: res.failed ? { message: res.retryMessage ?? trimmed, ref: res.errorRef ?? null } : undefined,
         cards: Array.isArray(res.cards) ? res.cards : undefined,
         sources: Array.isArray(res.sources) ? res.sources : undefined,
         suggestions: Array.isArray(res.suggestions) && res.suggestions.length ? res.suggestions : undefined,
@@ -493,12 +525,25 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
         }
       }
     } catch (e: any) {
-      setErrorBanner(
-        e?.message ||
-          lbl("AI উত্তর আনতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।", "Failed to reach AI assistant. Please try again."),
-      );
+      // G21: a friendly message in the conversation, the question kept for retry.
+      unansweredRef.current = trimmed;
+      const ref = String(e?.details?.error?.errorId ?? e?.details?.errorId ?? "").slice(0, 12) || null;
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: "a_err_" + Date.now(),
+          sender: "assistant",
+          content: lbl(
+            "দুঃখিত, এখন একটু সমস্যা হচ্ছে — এক মিনিট পর আবার পাঠিয়ে দেখুন। আপনার প্রশ্নটি রেখে দিয়েছি।",
+            "Sorry, something went wrong just now — please try again in a minute. I've kept your question.",
+          ),
+          retry: { message: trimmed, ref },
+        },
+      ]);
     } finally {
       setSending(false);
+      const next = queuedRef.current.shift();
+      if (next) window.setTimeout(() => void sendMessage(next), 50);
     }
   }
 
@@ -619,12 +664,14 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
           <div className="ai-chat-header">
             <div style={{ minWidth: 0, flex: "1 1 auto" }}>
               <div className="ai-chat-header-title">
-                {lbl("সহায়িকা AI — নাগরিক ও অফিস সহকারী", "Sohayika AI Assistant")}
+                {lbl("সহায়িকা", "Sohayika")}
               </div>
+              {/* Part 2 E1: an honest one-line identity with an online dot. */}
               <div className="ai-chat-header-sub">
+                <span className="ai-online-dot" aria-hidden="true" />
                 {memoryName
-                  ? lbl(`স্বাগতম ${memoryName} · ৪৭টি সেবা, যাচাই ও নির্দেশিকা`, `Welcome ${memoryName} · 47 services & verification`)
-                  : lbl("৪৭টি সেবা, ফি, সনদ যাচাই ও ফরম সাহায্য (Read-only)", "47 services, fees, verification & form guide (Read-only)")}
+                  ? lbl(`AI সহকারী — মানুষ নই · স্বাগতম ${memoryName}`, `AI assistant — not a person · Welcome ${memoryName}`)
+                  : lbl("AI সহকারী — মানুষ নই · ৪৭টি সেবা, ফি ও সনদ যাচাই", "AI assistant — not a person · 47 services, fees & verification")}
               </div>
             </div>
             <div className="ai-header-actions" style={{ flex: "0 0 auto" }}>
@@ -633,6 +680,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                 className="ai-icon-btn"
                 data-testid="ai-theme-toggle-btn"
                 title={lbl("থিম পরিবর্তন করুন", "Toggle light/dark theme")}
+                aria-label={lbl("থিম পরিবর্তন করুন", "Toggle light/dark theme")}
                 onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
               >
                 {theme === "dark" ? "☀️" : "🌙"}
@@ -643,6 +691,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                   className="ai-icon-btn"
                   data-testid="ai-voice-auto-btn"
                   title={lbl("স্বয়ংক্রিয় ভয়েস উত্তর", "Auto-speak answers")}
+                  aria-label={lbl("স্বয়ংক্রিয় ভয়েস উত্তর", "Auto-speak answers")}
                   onClick={() => setAutoSpeak((v) => !v)}
                 >
                   {autoSpeak ? "🔊" : "🔇"}
@@ -653,6 +702,10 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                 className="ai-icon-btn"
                 data-testid="ai-new-chat-btn"
                 onClick={() => {
+                  // C7: the next message starts a truly fresh conversation on the server too.
+                  freshNextRef.current = true;
+                  unansweredRef.current = null;
+                  queuedRef.current = [];
                   setSessionId(null);
                   setMessages([]);
                   setShowTicketForm(false);
@@ -722,7 +775,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
             )}
 
             {messages.map((m) => (
-              <div key={m.id} className={`ai-msg ${m.sender}`}>
+              <div key={m.id} className={`ai-msg ${m.sender}${m.retry ? " failed" : ""}`}>
                 <div>{m.content}</div>
 
                 {m.clarityReport && (
@@ -759,6 +812,15 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                       </div>
                     ) : null}
                     <small>{lbl("ফাইলটি কোথাও সংরক্ষণ করা হয়নি।", "The file was not saved anywhere.")}</small>
+                  </div>
+                )}
+
+                {m.retry && (
+                  <div className="ai-retry" data-testid="ai-retry">
+                    <button type="button" className="ai-chip-btn" disabled={sending} onClick={() => void sendMessage(m.retry!.message)}>
+                      {lbl("আবার পাঠান", "Send again")}
+                    </button>
+                    {m.retry.ref ? <small className="ai-ref">ref {m.retry.ref}</small> : null}
                   </div>
                 )}
 
@@ -814,54 +876,71 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                       }
                       if (card.type === "fee") {
                         return (
+                          // Part 2 E1 (approved 5 Dec): one fee table, digits in the UI language.
+                          // The owner's platform-fee label stays visible; its figures are
+                          // repeated only when they differ from the totals.
                           <div key={cIdx} className="ai-card fee" data-testid="ai-card-fee">
                             <div className="ai-card-head">
                               <span>
-                                {lbl(`💰 ফি হিসাব (সেবা ${card.serviceNo})`, `💰 Fee Calculator (#${card.serviceNo})`)}
+                                {lbl(
+                                  `💰 ফি হিসাব — ${card.serviceBn} (সেবা ${localDigits(card.serviceNo, "bn")})`,
+                                  `💰 Fee — ${card.serviceEn} (#${card.serviceNo})`,
+                                )}
                               </span>
                               {card.charterDays ? (
                                 <span>
-                                  {card.charterDays} {lbl("কর্মদিবস", "days")}
+                                  {localDigits(card.charterDays, language)} {lbl("কর্মদিবস", "days")}
                                 </span>
                               ) : null}
                             </div>
-                            <div className="ai-fee-grid">
-                              <div className="ai-fee-pill">
-                                <small>{lbl("বাংলা", "Bangla")}</small>
-                                <strong>৳{card.bnTotalBdt}</strong>
+                            <table className="ai-fee-table">
+                              <tbody>
+                                <tr>
+                                  <th scope="row">{lbl("বাংলা", "Bangla")}</th>
+                                  <td>৳{localDigits(card.bnTotalBdt, language)}</td>
+                                </tr>
+                                <tr>
+                                  <th scope="row">{lbl("ইংরেজি", "English")}</th>
+                                  <td>৳{localDigits(card.enTotalBdt, language)}</td>
+                                </tr>
+                                <tr>
+                                  <th scope="row">{lbl("দুটোই", "Both")}</th>
+                                  <td>৳{localDigits(card.bilingualTotalBdt, language)}</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                            {card.statutoryBdt || card.processingBdt || card.digitalCopyFeeBdt ? (
+                              <div className="ai-fee-note">
+                                {lbl(
+                                  `সরকারি ফি ৳${localDigits(card.statutoryBdt, "bn")} · প্রসেসিং ৳${localDigits(card.processingBdt, "bn")} · ডিজিটাল কপি ৳${localDigits(card.digitalCopyFeeBdt, "bn")}`,
+                                  `Statutory ৳${card.statutoryBdt} · Processing ৳${card.processingBdt} · Digital ৳${card.digitalCopyFeeBdt}`,
+                                )}
                               </div>
-                              <div className="ai-fee-pill">
-                                <small>{lbl("ইংরেজি", "English")}</small>
-                                <strong>৳{card.enTotalBdt}</strong>
-                              </div>
-                              <div className="ai-fee-pill">
-                                <small>{lbl("উভয় ভাষা", "Bilingual")}</small>
-                                <strong>৳{card.bilingualTotalBdt}</strong>
-                              </div>
-                            </div>
-                            <div>
-                              {lbl(
-                                `সরকারি ফি ৳${card.statutoryBdt} · প্রসেসিং ৳${card.processingBdt} · ডিজিটাল কপি ৳${card.digitalCopyFeeBdt}`,
-                                `Statutory ৳${card.statutoryBdt} · Processing ৳${card.processingBdt} · Digital ৳${card.digitalCopyFeeBdt}`,
-                              )}
-                            </div>
+                            ) : null}
                             {/* Add-on 3: both owner-managed charges, each under its own owner-set name. */}
                             {card.platformLabelBn ? (
-                              <div data-testid="ai-fee-platform-line">
+                              <div className="ai-fee-note" data-testid="ai-fee-platform-line">
                                 {bn ? card.platformLabelBn : card.platformLabelEn}:{" "}
                                 {card.platformEnabled === false
                                   ? lbl("প্রযোজ্য নয়", "not charged")
-                                  : lbl(
-                                      `বাংলা ৳${card.platformBnBdt} · ইংরেজি ৳${card.platformEnBdt} · দুটোই ৳${card.platformBilingualBdt}`,
-                                      `Bangla ৳${card.platformBnBdt} · English ৳${card.platformEnBdt} · Both ৳${card.platformBilingualBdt}`,
-                                    )}
+                                  : card.platformBnBdt === card.bnTotalBdt &&
+                                      card.platformEnBdt === card.enTotalBdt &&
+                                      card.platformBilingualBdt === card.bilingualTotalBdt
+                                    ? lbl("ওপরের হিসাবেই ধরা আছে", "included in the figures above")
+                                    : lbl(
+                                        `বাংলা ৳${localDigits(card.platformBnBdt ?? 0, "bn")} · ইংরেজি ৳${localDigits(card.platformEnBdt ?? 0, "bn")} · দুটোই ৳${localDigits(card.platformBilingualBdt ?? 0, "bn")}`,
+                                        `Bangla ৳${card.platformBnBdt} · English ৳${card.platformEnBdt} · Both ৳${card.platformBilingualBdt}`,
+                                      )}
                               </div>
                             ) : null}
                             {card.officeCreditLabelBn ? (
-                              <div data-testid="ai-fee-office-line">
+                              <div className="ai-fee-note" data-testid="ai-fee-office-line">
                                 {bn ? card.officeCreditLabelBn : card.officeCreditLabelEn}:{" "}
                                 {card.officeCredits
-                                  ? lbl(`${card.officeCredits} ক্রেডিট (অফিসের ওয়ালেট থেকে)`, `${card.officeCredits} credit(s) (from the office wallet)`)
+                                  ? lbl(
+                                      `${localDigits(card.officeCredits, "bn")} ক্রেডিট (অফিসের ওয়ালেট থেকে)`,
+                                      `${card.officeCredits} credit(s) (from the office wallet)`,
+                                    )
                                   : lbl("প্রযোজ্য নয়", "not charged")}
                               </div>
                             ) : null}
@@ -881,6 +960,14 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                             </ol>
                             <div>
                               <strong>{lbl("প্রয়োজনীয় কাগজপত্র:", "Required documents:")}</strong>
+                              {card.requiredDocs.length === 0 ? (
+                                <p style={{ margin: "4px 0 0" }} data-testid="ai-no-published-docs">
+                                  {lbl(
+                                    "অফিস আলাদা করে কোনো কাগজপত্রের তালিকা প্রকাশ করেনি — আবেদন ফরমে যা চাওয়া হয়েছে তা দিন।",
+                                    "The office has not published a separate document list — provide what the application form asks for.",
+                                  )}
+                                </p>
+                              ) : null}
                               <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
                                 {card.requiredDocs.map((d, i) => (
                                   <li key={i}>

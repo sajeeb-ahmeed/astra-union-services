@@ -781,7 +781,7 @@ app.get(
       await pool.query("SELECT * FROM public_verify($1)", [digest(token)])
     ).rows[0];
     if (!record) fail(404, "NOT_FOUND", "Verification record not found.");
-    res.json(camelRow(record));
+    res.json({ ...camelRow(record), ...(await verifyHolder(digest(token), null)) });
   }),
 );
 app.get(
@@ -833,38 +833,41 @@ app.get(
       await lookupBudget.recordFailure(budgetKey);
       fail(404, "NOT_FOUND", "Verification record not found.");
     }
-    // QA-06: a demo-mode number must never verify as a real document, and the
-    // verifier gets a masked holder name to compare against the paper.
-    const holder = (
-      await pool.query("SELECT * FROM public_verify_holder_by_number($1)", [
-        matched,
-      ])
-    ).rows[0];
+    // QA-06: a demo-mode number must never verify as a real document.
     // S-006: a successful lookup clears this number's failure budget, so a
     // holder who mistyped twice is not punished for eventually succeeding.
     await lookupBudget.clear(budgetKey);
     res.json({
       ...camelRow(record),
       demo: Boolean(record.demo) || matched.startsWith("DEMO-"),
-      holderMaskedBn: holder ? maskName(holder.name_bn) : null,
-      holderMaskedEn: holder ? maskName(holder.name_en) : null,
+      ...(await verifyHolder(null, matched)),
     });
   }),
 );
-/** QA-06: "রহিম উদ্দিন" -> "র**ম উ***ন": first and last grapheme of each word,
- * so a verifier can match the paper without the full name being published. */
-function maskName(name: unknown): string | null {
-  if (typeof name !== "string" || !name.trim()) return null;
-  const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  return name
-    .trim()
-    .split(/\s+/)
-    .map((word) => {
-      const g = [...seg.segment(word)].map((s) => s.segment);
-      if (g.length <= 2) return g[0] + "*".repeat(g.length - 1);
-      return g[0] + "*".repeat(g.length - 2) + g[g.length - 1];
-    })
-    .join(" ");
+/**
+ * Md's verify-page spec (5 Dec 2026): the public result shows the holder in
+ * full — name, father's name and the certificate number. Only the NID and the
+ * mobile number stay masked: the NID comes as the stored, already-masked hint
+ * (the NID itself is never read here) and the mobile is masked below, so the
+ * full number never leaves the server.
+ */
+async function verifyHolder(tokenDigest: string | null, number: string | null) {
+  const h = (await pool.query("SELECT * FROM public_verify_holder($1, $2)", [tokenDigest, number])).rows[0];
+  return {
+    certificateNumber: h?.number ?? number ?? null,
+    holderNameBn: h?.name_bn ?? null,
+    holderNameEn: h?.name_en ?? null,
+    fatherNameBn: h?.father_name_bn ?? null,
+    fatherNameEn: h?.father_name_en ?? null,
+    nidMasked: h?.nid_hint ?? null,
+    mobileMasked: maskMobile(h?.contact_mobile),
+  };
+}
+/** "01912342420" -> "019****2420": the first three and last four digits only. */
+export function maskMobile(mobile: unknown): string | null {
+  const digits = typeof mobile === "string" ? mobile.replace(/\D/g, "") : "";
+  if (digits.length < 8) return null;
+  return digits.slice(0, 3) + "*".repeat(digits.length - 7) + digits.slice(-4);
 }
 // S-006: per-number failure budget for the public verify/track lookups.
 // Ten failed lookups of one number in 15 minutes lock that number out;
@@ -3388,14 +3391,15 @@ async function recordApprovalOnGate(a: Auth, id: string) {
  * uniqueness is enforced by certificates_number_key (migration 001,
  * re-asserted by migration 063) and issuance retries with a fresh number
  * when the insert reports a collision (see issueWithFreshNumber).
- * Test/demo mode keeps the DEMO- marker so a sandbox document can never be
- * mistaken for an official one. Existing records keep their numbers
+ * (Before 5 Dec 2026 demo mode prefixed DEMO-; Md removed all demo wording,
+ * so new numbers are plain digits in every mode.) Existing records keep their numbers
  * (16-digit CERTNO-01 numbers still verify) — nothing renumbers.
  * Exported for the CERTNO-DDMM format test.
  */
 export function newCertificateNumber(): string {
   const digits = `${dhakaDayMonthStamp()}${randomTenDigits()}`;
-  return process.env.ISSUANCE_MODE === "official" ? digits : `DEMO-${digits}`;
+  // Md 5 Dec 2026: no demo wording anywhere — every new number is the plain 14 digits.
+  return digits;
 }
 
 /**

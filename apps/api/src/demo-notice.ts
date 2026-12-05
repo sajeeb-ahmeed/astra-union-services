@@ -27,3 +27,10 @@ export const DEMO_NOTICE_EN =
   "This is a demo certificate made for testing only. It is not valid for official use.";
 
 export const isDemoIssuance = () => process.env.ISSUANCE_MODE !== "official";
+
+/**
+ * Md (5 Dec 2026): no demo or non-government wording anywhere in the system —
+ * so no banner, notice or DEMO watermark on any document, in any mode. The
+ * texts above are kept only so the marks can be switched back on here.
+ */
+export const demoMarksOnDocuments = (): boolean => false;

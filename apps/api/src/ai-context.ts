@@ -314,7 +314,9 @@ export function detectUserIntents(
   const isHowToSteps =
     /কীভাবে|কিভাবে|আবেদন\s*করব|ধাপ|নিয়ম|প্রক্রিয়া|kivabe|how\s*to\s*apply|steps|process|guide/i.test(nfc);
   const isDocCheck =
-    /কাগজ|কাগজপত্র|নথি|ডকুমেন্ট|অ্যাটাচমেন্ট|আপলোড|kagoj|document|attachment|upload|nid\s*lagbe/i.test(nfc);
+    /কাগজ|কাগজপত্র|নথি|ডকুমেন্ট|অ্যাটাচমেন্ট|আপলোড|kagoj|document|attachment|upload|nid\s*lagbe/i.test(nfc) ||
+    // Part 1 A4: "পেতে কী লাগবে?", "কী কী লাগে", "what do I need" are document questions too.
+    /(?:কী|কি)\s*(?:কী|কি)?\s*(?:লাগবে|লাগে)|ki\s*(?:ki\s*)?lag(?:be|e)|what\s+(?:do\s+i\s+|is\s+)?need|requirements?/i.test(nfc);
   const isOfficeSearch =
     /কাছের\s*(?:অফিস|ইউনিয়ন)|অফিসের?\s*(?:ঠিকানা|সময়)|কোথায়\s*অফিস|ঠিকানা|খোলা\s*থাকে|office\s*(?:address|hours|time|find)|nearest\s*office|kacher\s*(?:office|union)|thikana|somoy/i.test(
       nfc,
@@ -670,12 +672,11 @@ export async function buildStepsAndDocsCard(
       info = infoRows.find((r) => r.slug === slugRow.slug) ?? info;
     }
   }
+  // Part 1 A4: only the office's published list — never a generic "NID + photo" fallback.
+  // An empty list means the office published none; the widget and the reply say exactly that.
   const rawDocs: Array<{ bn?: string; en?: string }> = Array.isArray(info?.required_documents)
     ? info.required_documents
-    : [
-        { bn: "আবেদনকারীর জাতীয় পরিচয়পত্র (NID) বা জন্ম নিবন্ধন", en: "Applicant National ID (NID) or Birth Registration" },
-        { bn: "পাসপোর্ট সাইজ ছবি ও প্রযোজ্য ক্ষেত্রে সহায়ক প্রমাণপত্র", en: "Passport-size photo and supporting proof if applicable" },
-      ];
+    : [];
 
   const nidDoc = uploadedDocs.find((d) => d.kind === "nid");
   const birthDoc = uploadedDocs.find((d) => d.kind === "birth_reg");

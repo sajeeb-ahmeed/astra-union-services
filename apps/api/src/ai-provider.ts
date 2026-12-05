@@ -64,6 +64,14 @@ function normalizedProvider(raw: unknown): AiProviderKind | null {
   return (AI_PROVIDER_KINDS as readonly string[]).includes(v) ? (v as AiProviderKind) : null;
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
 function timeoutMs(): number {
   const parsed = Number(process.env.AI_TIMEOUT_MS);
   return Number.isFinite(parsed) && parsed >= 1000 && parsed <= 60_000 ? Math.floor(parsed) : 20_000;
@@ -334,6 +342,10 @@ async function callTarget(target: AiTarget, req: CompletionRequest): Promise<str
           model: target.model,
           temperature,
           max_tokens: maxTokens,
+          // Part 1 F14 (r25 no-reply): reasoning models on Groq (e.g. Qwen3) put
+          // <think>…</think> in the reply text and can spend the whole token
+          // budget there. Ask Groq to keep the reasoning out of the reply.
+          ...(/(^|\.)groq\.com$/i.test(hostOf(endpoint)) ? { reasoning_format: "hidden" } : {}),
           messages: [
             { role: "system", content: req.systemPrompt },
             ...req.messages.map((m, i) =>

@@ -17,7 +17,7 @@ import {
   DEMO_BANNER_EN,
   DEMO_NOTICE_BN,
   DEMO_NOTICE_EN,
-  isDemoIssuance,
+  demoMarksOnDocuments,
 } from "./demo-notice.js";
 
 /**
@@ -3155,7 +3155,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
   // W-001 (Phase 4, integrated): a demo document says so on its face, in
   // both languages. Official mode stays clean (owner instruction 16 Nov 2026:
   // production output carries no demo content of any kind).
-  const demo = isDemoIssuance();
+  const demo = demoMarksOnDocuments();
   const bannerBits = demo
     ? `<div class="draft-wm">DEMO</div><div class="draft-banner">${escape(DEMO_BANNER_BN)}<br>${escape(DEMO_BANNER_EN)}</div>`
     : "";

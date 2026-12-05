@@ -23,7 +23,9 @@ import { closePdfBrowser } from "../src/pdf.js";
 //    Migration 041 drops the CHECK; demo provisioning stays explicit.
 //    (Verify semantics were later tightened by QA-06 in PR #55: a DEMO-
 //    prefixed certificate number always verifies as demo:true, whatever the
-//    tenant flag says. Fix 2's verify assertion pins that newer contract.)
+//    tenant flag says. Md 5 Dec 2026 removed all demo wording — new numbers
+//    are plain 14 digits in every mode — so Fix 2's verify assertion now
+//    pins the tenant-flag-as-is contract for plain numbers.)
 // The PDF text assertions use the system pdftotext (poppler) — the same tool
 // the repo's live-verification drivers use to prove certificate content.
 // These tests exercise the sandbox settlement route, off unless enabled.
@@ -266,10 +268,11 @@ test("integration fix 3: an EN order issues an English document, the form's lang
   );
 
   // The same certificate verifies publicly. The tenant's demo flag is false
-  // (owner-API onboarding), but this test server issues in demo mode, so the
-  // certificate number is DEMO- prefixed — and per QA-06 (PR #55) a demo-mode
-  // number must never verify as a real document, so verify reports demo:true
-  // here regardless of the tenant flag.
+  // (owner-API onboarding). Md 5 Dec 2026 removed all demo wording: new
+  // certificate numbers are plain 14 digits in every mode (no DEMO- prefix),
+  // so verify reports the tenant's demo flag as-is — false here. (This
+  // supersedes the QA-06 rule that a DEMO- prefixed number verifies as
+  // demo:true; old DEMO- numbers still resolve by number.)
   const byNumber = await request(
     "GET",
     `/verify/by-number/${encodeURIComponent(certificateNumber)}`,
@@ -278,18 +281,19 @@ test("integration fix 3: an EN order issues an English document, the form's lang
   );
   assert.equal(byNumber.status, 200, JSON.stringify(byNumber.body));
   assert.equal(byNumber.body.status, "ISSUED");
-  assert.ok(
-    certificateNumber.startsWith("DEMO-"),
-    "premise: the test server issues demo-mode numbers",
+  assert.match(
+    certificateNumber,
+    /^\d{14}$/,
+    "premise: new numbers are plain 14 digits in every mode (Md 5 Dec: no DEMO- marker)",
   );
   assert.equal(
     byNumber.body.demo,
-    true,
-    "a DEMO- prefixed number verifies as demo:true (QA-06), even for a demo=false tenant",
+    false,
+    "a plain-numbered certificate from a demo=false tenant verifies as demo:false (Md 5 Dec)",
   );
 });
 
-test("integration fix 2: a production tenant can be onboarded demo=false; verify still flags its demo-mode numbers", async () => {
+test("integration fix 2: a production tenant can be onboarded demo=false; its plain-numbered certificates verify as demo:false (Md 5 Dec)", async () => {
   // The onboarding step migration 041 enables: before it, this UPDATE was
   // rejected by tenants_demo_check (proven live in Phase Z, PHASEZ-LIVE J4).
   await admin.query("UPDATE tenants SET demo=false WHERE id=$1", [office.id]);
@@ -305,15 +309,14 @@ test("integration fix 2: a production tenant can be onboarded demo=false; verify
   );
   assert.equal(byNumber.status, 200, JSON.stringify(byNumber.body));
   assert.equal(byNumber.body.status, "ISSUED");
-  // QA-06 (PR #55): verify reports demo:true for a DEMO- prefixed number even
-  // when the issuing tenant's flag is false — a demo-mode number must never
-  // verify as a real document. (Before PR #55 this asserted demo:false; the
-  // semantics changed deliberately and this test now pins the new contract.
-  // On production, official-mode issuance mints plain numbers, so the clause
-  // does not fire there.)
+  // Md 5 Dec 2026: new numbers are plain 14 digits in every mode (no DEMO-
+  // prefix), so verify reports the tenant's demo flag as-is — false here.
+  // (This supersedes the QA-06 rule that a DEMO- prefixed number verifies as
+  // demo:true even when the tenant flag is false; old DEMO- numbers still
+  // resolve by number and keep the prefix-based flag.)
   assert.equal(
     byNumber.body.demo,
-    true,
-    "a DEMO- prefixed number verifies as demo:true (QA-06) even when the tenant flag is false",
+    false,
+    "a plain-numbered certificate from a demo=false tenant verifies as demo:false (Md 5 Dec)",
   );
 });

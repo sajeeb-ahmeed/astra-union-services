@@ -44,6 +44,7 @@ const EmployeerRegistration = lazyWithRetry(
 );
 import "./public-usability.css";
 import "./public-portal.css";
+import "./public-batch2.css";
 // Public pages need names only; canonical metadata parity is checked by the web tests.
 import serviceCatalog from "./service-catalog.js";
 import { api, items, ApiError } from "./api.js";
@@ -518,6 +519,12 @@ export function PublicPortal({
     state: "loading" | "ready" | "error";
     offices: any[];
   } | null>(null);
+  // Part 2 P3 (Md approved 5 Dec): the service page shows ONE office at a
+  // time, chosen from a picker, instead of every office one after another.
+  const [officePick, setOfficePick] = useState<{ no: number; slug: string; q: string }>({ no: 0, slug: "", q: "" });
+  // Part 2 P5 (Md approved 5 Dec): on phones the office-area selects open
+  // from a "ফিল্টার (এলাকা)" button; on desktop they are always shown.
+  const [areaOpen, setAreaOpen] = useState(false);
   // BUNDLE06-R5 C2: published fee/time summaries for the catalog cards.
   const [officeSummaries, setOfficeSummaries] =
     useState<Map<number, ServiceOfficeSummary> | null>(null);
@@ -884,7 +891,9 @@ export function PublicPortal({
               })}
             </p>
           ) : (
-            info.offices.map((o) =>
+            (() => {
+              // The per-office block below is unchanged; only how many offices show at once changed.
+              const renderOffice = (o: any) =>
               o.policyVersion == null ? (
                 /* REFINEMENT-02 P1-6: an office that has not published its
                    fee/time/documents collapses to a one-line muted row —
@@ -988,7 +997,62 @@ export function PublicPortal({
                   ),
                 )}
               </article>
-            ))
+                );
+              const offices = info.offices;
+              const mine = officePick.no === selected.service_no;
+              const q = mine ? officePick.q.trim().toLowerCase() : "";
+              const area = (o: any) => [o.upazila, o.district, o.division].filter(Boolean).join(" · ");
+              const optionLabel = (o: any) => `${choose({ bn: o.nameBn, en: o.nameEn })} — ${area(o)}`;
+              const shown = offices.length === 1 ? offices[0] : mine ? offices.find((o) => o.slug === officePick.slug) : undefined;
+              const listed = offices.filter(
+                (o) => !q || o === shown || optionLabel(o).toLowerCase().includes(q),
+              );
+              return (
+                <>
+                  {offices.length > 1 && (
+                    <div className="service-office-picker">
+                      <p className="hint">
+                        {choose({
+                          bn: `${localDigits(String(offices.length), language)}টি অফিস এই সেবা দেয় — আপনার ইউনিয়ন বেছে নিলে সেই অফিসের ফি, সময় ও কাগজপত্র দেখাবে।`,
+                          en: `${offices.length} offices offer this service — choose your union to see its fee, time and documents.`,
+                        })}
+                      </p>
+                      {offices.length > 8 && (
+                        <label htmlFor="service-office-filter">
+                          {choose({ bn: "ইউনিয়নের নাম লিখে তালিকা ছোট করুন", en: "Type a union name to narrow the list" })}
+                          <input
+                            id="service-office-filter"
+                            type="search"
+                            value={mine ? officePick.q : ""}
+                            onChange={(e) =>
+                              setOfficePick({ no: selected.service_no, slug: mine ? officePick.slug : "", q: e.target.value })
+                            }
+                          />
+                        </label>
+                      )}
+                      <label htmlFor="service-office-select">
+                        {choose({ bn: "অফিস বেছে নিন", en: "Choose an office" })}
+                        <select
+                          id="service-office-select"
+                          value={shown?.slug ?? ""}
+                          onChange={(e) =>
+                            setOfficePick({ no: selected.service_no, slug: e.target.value, q: mine ? officePick.q : "" })
+                          }
+                        >
+                          <option value="">{choose({ bn: "— অফিস বেছে নিন —", en: "— Choose an office —" })}</option>
+                          {listed.map((o) => (
+                            <option key={o.slug} value={o.slug}>
+                              {optionLabel(o)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  {shown ? renderOffice(shown) : null}
+                </>
+              );
+            })()
           ),
         )}
       </div>
@@ -1045,8 +1109,10 @@ export function PublicPortal({
   // QAFIX-09 (B2): the not-found state for an unresolved
   // /services/<segment> URL — a real missing page with a way back
   // to the catalogue, never the catalogue itself (soft-404).
+  // Part 2 P4 (Md approved 5 Dec): a centred card with a way forward — search
+  // straight into the catalogue, or browse all services / go home.
   const serviceNotFoundView = () => (
-    <>
+    <section className="service-not-found-card">
       <div className="public-section-heading">
         <div>
           <span className="eyebrow">
@@ -1061,10 +1127,33 @@ export function PublicPortal({
           </p>
         </div>
       </div>
-      <button type="button" onClick={closeService}>
-        {choose({ bn: "সব সেবা দেখুন", en: "Browse all services" })}
-      </button>
-    </>
+      <form
+        className="service-not-found-search"
+        role="search"
+        onSubmit={(e) => {
+          e.preventDefault();
+          closeService();
+        }}
+      >
+        <input
+          id="service-not-found-q"
+          aria-label={choose({ bn: "সেবা খুঁজুন", en: "Search services" })}
+          type="search"
+          placeholder={choose({ bn: "সেবার নাম বা নম্বর লিখুন", en: "Type a service name or number" })}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <button type="submit">{choose({ bn: "খুঁজুন", en: "Search" })}</button>
+      </form>
+      <p className="service-not-found-actions">
+        <button type="button" className="secondary" onClick={closeService}>
+          {choose({ bn: "সব সেবা দেখুন", en: "Browse all services" })}
+        </button>
+        <button type="button" className="secondary" onClick={() => nav("home")}>
+          {choose({ bn: "হোম", en: "Home" })}
+        </button>
+      </p>
+    </section>
   );
   const servicesView = () => (
     <>
@@ -1308,27 +1397,7 @@ export function PublicPortal({
             })}
           </p>
         )}
-        {/* F-002: who can apply. The eligibility texts are owner-supplied
-            only (see service-seo.ts) — until a service has them, the page
-            says so honestly instead of inventing requirements. */}
-        <section className="service-eligibility" aria-label={choose({ bn: "কারা আবেদন করতে পারবেন", en: "Who can apply" })}>
-          <h2>{choose({ bn: "কারা আবেদন করতে পারবেন", en: "Who can apply" })}</h2>
-          {selectedSeo?.eligibilityBn ? (
-            <p>
-              {choose({
-                bn: selectedSeo.eligibilityBn,
-                en: selectedSeo.eligibilityEn ?? selectedSeo.eligibilityBn,
-              })}
-            </p>
-          ) : (
-            <p className="service-not-published">
-              {choose({
-                bn: "এই সেবার জন্য কারা আবেদন করতে পারবেন তা এখনও প্রকাশ করা হয়নি।",
-                en: "Who can apply for this service has not been published yet.",
-              })}
-            </p>
-          )}
-        </section>
+        {/* Part 2 P3 (Md approved 5 Dec): the at-a-glance facts come first. */}
         <section className="service-facts" aria-label={choose({ bn: "এক নজরে", en: "At a glance" })}>
           <h2>{choose({ bn: "এক নজরে", en: "At a glance" })}</h2>
           <dl>
@@ -1353,6 +1422,27 @@ export function PublicPortal({
               <dd>{choose({ bn: "QR কোড ও সনদ নম্বর", en: "QR code and certificate number" })}</dd>
             </div>
           </dl>
+        </section>
+        {/* F-002: who can apply. The eligibility texts are owner-supplied
+            only (see service-seo.ts) — until a service has them, the page
+            says so honestly instead of inventing requirements. */}
+        <section className="service-eligibility" aria-label={choose({ bn: "কারা আবেদন করতে পারবেন", en: "Who can apply" })}>
+          <h2>{choose({ bn: "কারা আবেদন করতে পারবেন", en: "Who can apply" })}</h2>
+          {selectedSeo?.eligibilityBn ? (
+            <p>
+              {choose({
+                bn: selectedSeo.eligibilityBn,
+                en: selectedSeo.eligibilityEn ?? selectedSeo.eligibilityBn,
+              })}
+            </p>
+          ) : (
+            <p className="service-not-published">
+              {choose({
+                bn: "এই সেবার জন্য কারা আবেদন করতে পারবেন তা এখনও প্রকাশ করা হয়নি।",
+                en: "Who can apply for this service has not been published yet.",
+              })}
+            </p>
+          )}
         </section>
         {tx(serviceOfficeInfo())}
         {infoNeeded.length > 0 && (
@@ -1638,13 +1728,25 @@ export function PublicPortal({
                         void loadOffices(1);
                       }}
                     >
-                      <GeographyFields
-                        prefix="directory-geo"
-                        value={directoryGeography}
-                        onChange={setDirectoryGeography}
-                        through="union"
-                        legend="অফিসের এলাকা / Office area"
-                      />
+                      {/* Part 2 P5: on phones the same area selects open from this button. */}
+                      <button
+                        type="button"
+                        className="secondary directory-area-toggle"
+                        aria-expanded={areaOpen}
+                        aria-controls="directory-area"
+                        onClick={() => setAreaOpen((v) => !v)}
+                      >
+                        {choose({ bn: "ফিল্টার (এলাকা)", en: "Filter (area)" })} {areaOpen ? "▴" : "▾"}
+                      </button>
+                      <div id="directory-area" className="directory-area" data-open={areaOpen ? "true" : "false"}>
+                        <GeographyFields
+                          prefix="directory-geo"
+                          value={directoryGeography}
+                          onChange={setDirectoryGeography}
+                          through="union"
+                          legend="অফিসের এলাকা / Office area"
+                        />
+                      </div>
                       <label htmlFor="directory-name">
                         {t("Office name ")}
                         <input
@@ -2525,8 +2627,8 @@ export function PublicPortal({
                     <h2>{choose({ bn: "সম্পর্কে", en: "About this service" })}</h2>
                     <p>
                       {choose({
-                        bn: "DigitalUnion ইউনিয়ন পরিষদের নাগরিক সেবা প্রদানের সফটওয়্যার। এখানে ইস্যু করা সনদ সংশ্লিষ্ট ইউনিয়ন পরিষদের দাপ্তরিক নথি; প্রতিটি সনদের QR কোড বা নম্বর দিয়ে সত্যতা যাচাই করা যায়। প্রদর্শনী সংস্করণে ইস্যু করা সনদে নমুনা লেখা থাকে এবং তা দাপ্তরিক কাজে বৈধ নয়।",
-                        en: "DigitalUnion is the software Union Parishads use to deliver citizen services. Certificates issued here are the issuing Union Parishad's official documents; every certificate can be checked by its QR code or number. Certificates issued in a demonstration deployment are marked as demo and are not valid for official use.",
+                        bn: "DigitalUnion ইউনিয়ন পরিষদের নাগরিক সেবা প্রদানের সফটওয়্যার। এখানে ইস্যু করা সনদ সংশ্লিষ্ট ইউনিয়ন পরিষদের দাপ্তরিক নথি; প্রতিটি সনদের QR কোড বা নম্বর দিয়ে সত্যতা যাচাই করা যায়।",
+                        en: "DigitalUnion is the software Union Parishads use to deliver citizen services. Certificates issued here are the issuing Union Parishad's official documents; every certificate can be checked by its QR code or number.",
                       })}
                     </p>
                     <h2>{choose({ bn: "ফি ও রসিদ", en: "Fees and receipts" })}</h2>

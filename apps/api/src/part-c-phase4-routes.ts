@@ -101,16 +101,9 @@ publicPartCPhase4Router.get(
       demo: isDemo,
       qrVerifyEnhanced: true,
       verifiedAt: new Date().toISOString(),
-      authenticBadgeBn: isRevoked
-        ? "বাতিলকৃত সনদ"
-        : isDemo
-          ? "নমুনা সনদ (যাচাইকৃত)"
-          : "ডিজিটাল QR যাচাইকৃত ও বৈধ",
-      authenticBadgeEn: isRevoked
-        ? "Revoked Certificate"
-        : isDemo
-          ? "Demo Record (Verified)"
-          : "Digitally QR-Verified & Authentic",
+      // Md 5 Dec 2026: no demo wording — a record is valid or cancelled.
+      authenticBadgeBn: isRevoked ? "বাতিলকৃত সনদ" : "ডিজিটাল QR যাচাইকৃত ও বৈধ",
+      authenticBadgeEn: isRevoked ? "Cancelled Certificate" : "Digitally QR-Verified & Authentic",
     });
   }),
 );

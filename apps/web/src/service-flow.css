@@ -238,3 +238,69 @@
   margin-top: 16px;
   max-width: 340px;
 }
+
+/* ------------------------------------------------------------------ */
+/* Part 2 Z3 (Md approved 5 Dec 2026) — look only. Fields, labels,     */
+/* options, required flags and order are untouched (same-to-same).     */
+/* ------------------------------------------------------------------ */
+@media (min-width: 768px) {
+  /* A stepper with a connecting line: numbered circles, labels below. */
+  .ax-flow-head ~ .ax-stepper-wrap .ax-stepper {
+    position: relative;
+    gap: 0;
+    margin: 6px 0 20px;
+  }
+  .ax-flow-head ~ .ax-stepper-wrap .ax-stepper::before {
+    content: "";
+    position: absolute;
+    top: 17px;
+    left: 12%;
+    right: 12%;
+    height: 3px;
+    background: var(--ax-line);
+  }
+  .ax-flow-head ~ .ax-stepper-wrap .ax-stepper li {
+    position: relative;
+    z-index: 1;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    text-align: center;
+  }
+  .ax-flow-head ~ .ax-stepper-wrap .ax-step-number {
+    width: 36px;
+    height: 36px;
+    background: #fff;
+    border: 2px solid var(--ax-line);
+  }
+  .ax-flow-head ~ .ax-stepper-wrap .ax-stepper li.is-done .ax-step-number {
+    background: var(--ax-green-100);
+    border-color: var(--ax-green-600);
+  }
+  .ax-flow-head ~ .ax-stepper-wrap .ax-stepper li.is-current .ax-step-number {
+    background: #006a4e;
+    border-color: #006a4e;
+    color: #fff;
+  }
+  .ax-flow-head ~ .ax-stepper-wrap .ax-step-label {
+    white-space: normal;
+  }
+}
+/* The three optional AI helpers become one compact row of chips. */
+[data-testid="serviceflow-assist-bar"] button.secondary {
+  min-height: 36px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+  background: #fff;
+}
+/* One primary action, clearly separated. */
+.ax-flow-panel .ax-flow-actions {
+  border-top: 1px solid var(--ax-line);
+  padding-top: var(--ax-space-3);
+}

@@ -1,0 +1,205 @@
+/* ------------------------------------------------------------------ */
+/* Part 2 batch 2 (Md approved 5 Dec 2026) — P2 services, P3 service    */
+/* detail, P4 service not found, P5 offices. Look only: the same        */
+/* searches, filters, options and texts; P3 section order, the P3       */
+/* office picker and the P5 phone area button were confirmed by Md.     */
+/* ------------------------------------------------------------------ */
+
+/* P2 — search, one scrollable row of category chips, even cards. */
+#public-service-search {
+  min-height: 48px;
+  font-size: 16px;
+  border-radius: 10px;
+}
+.service-category-filters {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scrollbar-width: thin;
+}
+.service-category-filters button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  border-radius: 999px;
+}
+.public-service-grid .svc-card {
+  height: 100%;
+}
+.public-service-grid .svc-card-fee {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--du-green-50, #eef6f2);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+@media (max-width: 600px) {
+  /* One card per row on phones — two columns cramped every name. */
+  .public-section .public-service-grid,
+  .public-service-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+
+/* P3 — desktop: the apply box is a side panel that stays in view and
+   never paints over the text; phones: a slim two-button bar. */
+@media (min-width: 1100px) {
+  .service-detail {
+    max-width: none;
+    display: grid;
+    grid-template-columns: minmax(0, 860px) 300px;
+    column-gap: 32px;
+    row-gap: 0;
+    align-items: start;
+  }
+  .service-detail > * {
+    grid-column: 1;
+  }
+  .service-detail > .service-apply-bar {
+    grid-column: 2;
+    grid-row: 1 / span 40;
+    position: sticky;
+    top: 16px;
+    bottom: auto;
+    margin-top: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    background: #fff;
+    color: var(--du-ink, #1a2b21);
+    border: 1px solid var(--du-line, #dde7da);
+    border-top: 4px solid var(--du-green-700, #1f7d5e);
+    box-shadow: 0 6px 18px rgb(3 40 20 / 8%);
+  }
+  .service-detail > .service-apply-bar .service-apply-actions {
+    flex-direction: column;
+  }
+  .service-detail > .service-apply-bar .service-apply-actions button {
+    width: 100%;
+  }
+  .service-detail > .service-apply-bar .secondary {
+    background: #fff;
+    color: var(--du-green-800, #175f48);
+    border-color: var(--du-green-700, #1f7d5e);
+  }
+}
+@media (max-width: 767px) {
+  .service-apply-bar {
+    padding: 8px 10px;
+    border-radius: 10px;
+    gap: 8px;
+  }
+  .service-apply-bar > span:first-child {
+    display: none;
+  }
+  .service-apply-actions {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+  }
+  .service-apply-actions button {
+    flex: 1 1 0;
+    min-height: 44px;
+  }
+}
+/* P3 — the office picker. */
+.service-office-picker {
+  display: grid;
+  gap: 8px;
+  max-width: 620px;
+  margin: 8px 0 14px;
+}
+.service-office-picker .hint {
+  margin: 0;
+}
+.service-office-picker label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+.service-office-picker select,
+.service-office-picker input {
+  width: 100%;
+  min-height: 46px;
+}
+
+/* P4 — a centred card with a way forward. */
+.service-not-found-card {
+  max-width: 640px;
+  margin: 24px auto;
+  padding: 28px 24px;
+  text-align: center;
+  background: #fff;
+  border: 1px solid var(--du-line, #dde7da);
+  border-radius: 12px;
+}
+.service-not-found-card .public-section-heading {
+  justify-content: center;
+}
+.service-not-found-search {
+  display: flex;
+  gap: 8px;
+  margin: 18px 0 12px;
+}
+.service-not-found-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 46px;
+}
+.service-not-found-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+/* P5 — desktop: the four area selects in one row, then name, type,
+   per-page and the button aligned on one baseline. Phones: the same
+   area selects open from the "ফিল্টার (এলাকা)" button. */
+.directory-area-toggle {
+  display: none;
+}
+.directory-filters .directory-area {
+  grid-column: 1 / -1;
+}
+@media (min-width: 768px) {
+  .directory-filters {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: end;
+  }
+  .directory-filters > label {
+    display: grid;
+    gap: 4px;
+    align-content: end;
+  }
+  .directory-filters > label input,
+  .directory-filters > label select,
+  .directory-filters > button {
+    min-height: 46px;
+  }
+}
+@media (max-width: 767px) {
+  .directory-area-toggle {
+    display: inline-flex;
+    justify-content: center;
+    grid-column: 1 / -1;
+    min-height: 44px;
+  }
+  .directory-filters .directory-area[data-open="false"] {
+    display: none;
+  }
+}
+/* Fixes found in the after screenshots. */
+.service-detail > .public-service-back,
+.service-detail > .eyebrow {
+  justify-self: start;
+}
+@media (min-width: 768px) {
+  .directory-filters > label input,
+  .directory-filters > label select,
+  .directory-filters > button {
+    margin: 0;
+  }
+}

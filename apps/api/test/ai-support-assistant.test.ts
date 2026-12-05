@@ -752,7 +752,17 @@ test("Part A #1/#4 (SPARK r24): general questions get no service card; follow-up
   });
   assert.equal(followUp.status, 200);
   const fee = followUp.body.cards.find((c: any) => c.type === "fee");
-  assert.equal(fee?.serviceNo, 3, "the follow-up fee question resolves to the service discussed before");
+  const shownBefore = named.body.cards.find((c: any) => c.type === "fee");
+  if (shownBefore) {
+    // Part 1 G20 (5 Dec): the card the previous reply showed is not dumped again;
+    // G18: the follow-up's prose carries the same figures instead.
+    assert.equal(shownBefore.serviceNo, 3);
+    assert.equal(fee, undefined, "the same fee card is not re-dumped");
+    const bnDigits = (n: number) => String(n).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
+    assert.ok(followUp.body.reply.includes(bnDigits(shownBefore.bnTotalBdt)), followUp.body.reply);
+  } else {
+    assert.equal(fee?.serviceNo, 3, "the follow-up fee question resolves to the service discussed before");
+  }
   const followPrompt = capturedPrompts.at(-1)!;
   assert.ok(followPrompt.system.includes('"resolvedFromConversation":true'));
 

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E1 সহায়িকা AI — প্রস্তাবিত নকশা</title>
+<link rel="stylesheet" href="mock.css">
+<style>
+body { background: #e9eeeb; min-height: 100vh; }
+.backdrop { position: fixed; inset: 0; background: repeating-linear-gradient(45deg, #eef2f0 0 24px, #e6ebe8 24px 48px); }
+.backdrop span { position: absolute; left: 40px; top: 40px; color: #9aa9a2; font-size: 14px; }
+.drawer { position: fixed; right: 24px; bottom: 24px; width: 420px; height: 760px; max-height: calc(100vh - 48px); background: #fff; border-radius: 16px; box-shadow: 0 18px 48px rgba(0,40,28,.28); display: flex; flex-direction: column; overflow: hidden; }
+.dh { background: var(--green); color: #fff; padding: 14px 16px; display: flex; align-items: center; gap: 10px; }
+.av { width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,.18); display: grid; place-items: center; font-weight: 700; }
+.dh b { display: block; font-size: 16px; } .dh small { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: .9; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #7ef0b0; }
+.dh .acts { margin-left: auto; display: flex; gap: 6px; }
+.dh .acts span { min-width: 34px; height: 34px; border-radius: 8px; background: rgba(255,255,255,.14); display: grid; place-items: center; font-size: 13px; padding: 0 8px; }
+.msgs { flex: 1; overflow: hidden; padding: 14px; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; background: #f6f8f7; }
+.u { align-self: flex-end; max-width: 80%; background: var(--green); color: #fff; padding: 8px 14px; border-radius: 14px 14px 4px 14px; font-size: 15px; }
+.a { align-self: flex-start; max-width: 92%; background: #fff; border: 1px solid var(--line); padding: 10px 14px; border-radius: 14px 14px 14px 4px; font-size: 15px; }
+.a .meta { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.src { font-size: 12px; background: var(--green-50); color: var(--green-d); border-radius: 99px; padding: 1px 10px; }
+.listen { margin-left: auto; font-size: 12px; color: var(--muted); }
+.fee { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.fee h4 { margin: 0; font-size: 14px; background: var(--green-50); padding: 6px 12px; color: var(--green-d); }
+.fee table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.fee td { padding: 6px 12px; border-top: 1px solid var(--line); } .fee td:last-child { text-align: right; font-weight: 700; }
+.fee .sub { font-size: 12px; color: var(--muted); padding: 6px 12px; border-top: 1px solid var(--line); }
+.fail { border-left: 4px solid var(--amber); background: var(--amber-50); }
+.fail .meta .btn { min-height: 34px; }
+.ref { font-size: 11px; color: var(--muted); }
+.typing { align-self: flex-start; font-size: 13px; color: var(--muted); }
+.tools { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line); overflow: hidden; }
+.tools .chip { font-size: 13px; padding: 3px 10px; white-space: nowrap; }
+.inp { display: flex; gap: 8px; padding: 10px 12px 12px; }
+.inp div { flex: 1; border: 1px solid #b9c8c1; border-radius: 10px; padding: 10px 12px; color: var(--muted); font-size: 14px; }
+.inp .btn { min-width: 76px; }
+.privacy { font-size: 11px; color: var(--muted); text-align: center; padding: 0 12px 8px; }
+@media (max-width: 600px) {
+  .drawer { right: 0; bottom: 0; left: 0; top: 0; width: auto; height: auto; max-height: none; border-radius: 0; }
+  .dh .acts span.hide-m { display: none; }
+}
+</style></head>
+<body>
+<span class="mock-tag">প্রস্তাবিত নকশা — নমুনা, কোড নয়</span>
+<div class="backdrop"><span>(পেছনের পাতা)</span></div>
+<div class="drawer">
+  <div class="dh"><div class="av">স</div>
+    <div><b>সহায়িকা</b><small><span class="dot"></span>AI সহকারী — মানুষ নই · ৪৭টি সেবা, ফি ও সনদ যাচাই</small></div>
+    <div class="acts"><span>নতুন</span><span class="hide-m">🔇</span><span class="hide-m">🌙</span><span>✕</span></div></div>
+  <div class="msgs">
+    <div class="u">মৃত্যু প্রত্যয়নের ফি কত?</div>
+    <div class="a">আপনার পরিবারের এই কঠিন সময়ে আন্তরিক সমবেদনা জানাই। মৃত্যু প্রত্যয়নের প্ল্যাটফর্ম ফি নিচে দেওয়া হলো; ইউনিয়নের নিজস্ব ফি (থাকলে) আলাদা।
+      <div class="fee"><h4>💰 ফি হিসাব — মৃত্যু প্রত্যয়ন (সেবা ৭)</h4>
+        <table><tr><td>বাংলা</td><td>৳১৫</td></tr><tr><td>ইংরেজি</td><td>৳১৫</td></tr><tr><td>দুটোই</td><td>৳৩০</td></tr></table>
+        <div class="sub">অফিস সেবা ক্রেডিট: ১ ক্রেডিট (অফিসের ওয়ালেট থেকে)</div></div>
+      <div class="meta"><span class="src">মৃত্যু প্রত্যয়ন — সেবার তথ্য</span><span class="listen">🔊 শুনুন</span></div></div>
+    <div class="u">কত দিন লাগবে?</div>
+    <div class="a fail">দুঃখিত, এখন একটু সমস্যা হচ্ছে — এক মিনিট পর আবার পাঠিয়ে দেখুন। আপনার প্রশ্নটি রেখে দিয়েছি।
+      <div class="meta"><a class="btn primary sm">আবার পাঠান</a><span class="ref">ref a627fb31</span></div></div>
+    <div class="typing">সহায়িকা লিখছে…</div>
+  </div>
+  <div class="tools"><span class="chip">📷 ছবি/NID মান যাচাই</span><span class="chip">🎤 ভয়েস</span><span class="chip">🗣️ কথা বলে জিজ্ঞাসা</span></div>
+  <div class="inp"><div>বাংলা, বাংলিশ বা ইংরেজিতে প্রশ্ন লিখুন…</div><a class="btn primary">পাঠান</a></div>
+  <div class="privacy">ছবি/ফাইল শুধু যাচাইয়ের জন্য পড়া হয়, সংরক্ষণ করা হয় না।</div>
+</div>
+</body></html>

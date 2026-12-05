@@ -27,7 +27,7 @@ async function browserInstance(): Promise<Browser> {
  * by the demo-banner unit test (DemoBanner renders nothing there).
  */
 test(
-  "F-008: demo-mode banner is visible on the public home page",
+  "Md 5 Dec: no demo or non-government wording on the public home page, even in demo mode",
   { timeout: 90000 },
   async () => {
     const browser = await browserInstance();
@@ -35,9 +35,10 @@ test(
       const page = await browser.newPage({ viewport: { width: 1366, height: 900 } });
       await page.addInitScript(() => { if (!localStorage.getItem("astra.language")) localStorage.setItem("astra.language", "en"); });
       await page.goto(`${origin}/`);
-      const banner = page.locator(".du-demo-banner");
-      await banner.waitFor();
-      assert.match((await banner.textContent()) ?? "", /not official/i);
+      await page.locator("#public-content, main").first().waitFor();
+      assert.equal(await page.locator(".du-demo-banner").count(), 0, "no demo banner");
+      const text = await page.locator("body").innerText();
+      assert.doesNotMatch(text, /not official|Demonstration|demo certificate|নমুনা সংস্করণ|সরকারি নয়/i);
     } finally {
       await browser.close();
     }

@@ -1,12 +1,15 @@
 /**
- * W-001 (Phase 4 Stage 1, P1) — every newly generated demo certificate PDF
- * carries clear unofficial/demo wording in Bengali AND English.
+ * Md 5 Dec 2026 — all demo / non-government wording removed: NO generated
+ * certificate PDF carries demo wording in any mode (this reverses the
+ * W-001 marking rule). demoMarksOnDocuments() is always false, so the
+ * banner, notice and watermark never render; the dormant texts stay in
+ * demo-notice.ts only so the marks could be switched back on.
  *
- * HTML assertions check the exact Bengali strings; PDF text extraction
- * (pdftotext) checks the English lines, "DEMO" and the Bengali banner head
- * "নমুনা সনদ" — pdftotext reorders Bengali pre-base vowel signs (see
- * pdf-react-engine.test.ts), so full Bengali sentences are asserted at the
- * HTML level, not on extracted PDF text.
+ * HTML assertions check the exact Bengali strings are absent; PDF text
+ * extraction (pdftotext) checks the English lines, "DEMO" and the Bengali
+ * banner head "নমুনা সনদ" are absent — pdftotext reorders Bengali pre-base
+ * vowel signs (see pdf-react-engine.test.ts), so full Bengali sentences
+ * are asserted at the HTML level, not on extracted PDF text.
  */
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -76,30 +79,23 @@ async function pdfWords(pdf: Buffer): Promise<string> {
   const { stdout } = await execFileAsync("pdftotext", ["-bbox", file, "-"]);
   return stdout;
 }
-function assertDemoText(text: string, where: string) {
-  assert.ok(text.includes("DEMO"), `${where}: DEMO watermark text`);
-  assert.ok(text.includes("This is not an official certificate"), `${where}: English banner line`);
-  assert.ok(
-    text.includes("This is a demo certificate made for testing only. It is not valid for official use."),
-    `${where}: English not-official line`,
-  );
-  assert.ok(text.includes("নমুনা সনদ"), `${where}: Bengali banner head`);
-}
 function assertNoDemoText(text: string, where: string) {
   assert.ok(!text.includes("DEMO"), `${where}: no DEMO word`);
   assert.ok(!text.includes("not an official certificate"), `${where}: no not-official line`);
   assert.ok(!text.includes("নমুনা সনদ"), `${where}: no Bengali demo banner`);
 }
 
-test("W-001: demo HTML (template 6 and 7) carries the banner, watermark and both-language lines; official carries none", () => {
+test("Md 5 Dec: HTML (template 6 and 7) carries no demo banner, watermark or not-official lines in any mode", () => {
   delete process.env.ISSUANCE_MODE;
   for (const version of [6, 7]) {
-    const html = renderCertificateHtml(residentInput, qr, version);
-    assert.ok(html.includes(DEMO_BANNER_BN), `v${version}: Bengali banner`);
-    assert.ok(html.includes(DEMO_BANNER_EN), `v${version}: English banner`);
-    assert.ok(html.includes(DEMO_NOTICE_BN), `v${version}: Bengali notice`);
-    assert.ok(html.includes(DEMO_NOTICE_EN), `v${version}: English notice`);
-    assert.ok(html.includes("DEMO"), `v${version}: DEMO watermark`);
+    // Plain number (new numbers carry no DEMO- marker), so the bare "DEMO"
+    // absence check below measures the marks, not the printed number.
+    const html = renderCertificateHtml({ ...residentInput, number: "2026112512345678" }, qr, version);
+    assert.ok(!html.includes(DEMO_BANNER_BN), `v${version}: no Bengali banner`);
+    assert.ok(!html.includes(DEMO_BANNER_EN), `v${version}: no English banner`);
+    assert.ok(!html.includes(DEMO_NOTICE_BN), `v${version}: no Bengali notice`);
+    assert.ok(!html.includes(DEMO_NOTICE_EN), `v${version}: no English notice`);
+    assert.ok(!html.includes("DEMO"), `v${version}: no DEMO watermark`);
   }
   process.env.ISSUANCE_MODE = "official";
   try {
@@ -118,20 +114,20 @@ test("W-001: demo HTML (template 6 and 7) carries the banner, watermark and both
   }
 });
 
-test("W-001: demo PDF text extraction (Chromium engine, template 7 and 6) carries the demo wording; official does not", async () => {
+test("Md 5 Dec: PDF text extraction (Chromium engine, template 7 and 6) carries no demo wording in any mode", async () => {
   delete process.env.ISSUANCE_MODE;
   try {
     for (const version of [7, 6]) {
-      const pdf = await generatePdf(residentInput, version);
+      const pdf = await generatePdf({ ...residentInput, number: "2026112512345678" }, version);
       assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
-      assertDemoText(await pdfText(pdf), `Chromium v${version} demo PDF`);
+      assertNoDemoText(await pdfText(pdf), `Chromium v${version} demo-mode PDF`);
     }
-    // The banner sits at the top of the page, not buried in the footer.
-    const v7 = await generatePdf(residentInput, 7);
+    // No demo banner anywhere on the page: the banner's CERTIFICATE word
+    // must not be extractable at all.
+    const v7 = await generatePdf({ ...residentInput, number: "2026112512345678" }, 7);
     const bbox = await pdfWords(v7);
     const certWord = /<word xMin="[\d.]+" yMin="([\d.]+)"[^>]*>CERTIFICATE<\/word>/.exec(bbox);
-    assert.ok(certWord, "the banner CERTIFICATE word is extractable with coordinates");
-    assert.ok(Number(certWord[1]) < 150, `banner near the top of the page (yMin ${certWord[1]} < 150)`);
+    assert.ok(!certWord, "no demo banner CERTIFICATE word in the PDF");
   } finally {
     delete process.env.ISSUANCE_MODE;
   }
@@ -146,12 +142,12 @@ test("W-001: demo PDF text extraction (Chromium engine, template 7 and 6) carrie
   }
 });
 
-test("W-001: demo PDF text extraction (react-pdf engine, template 7) carries the demo wording; official does not", async () => {
+test("Md 5 Dec: PDF text extraction (react-pdf engine, template 7) carries no demo wording in any mode", async () => {
   delete process.env.ISSUANCE_MODE;
   try {
-    const demo = await renderCertificatePdfReact(residentInput, qr);
+    const demo = await renderCertificatePdfReact({ ...residentInput, number: "2026112512345678" }, qr);
     assert.equal(demo.subarray(0, 5).toString(), "%PDF-");
-    assertDemoText(await pdfText(demo), "react-pdf demo PDF");
+    assertNoDemoText(await pdfText(demo), "react-pdf demo-mode PDF");
   } finally {
     delete process.env.ISSUANCE_MODE;
   }

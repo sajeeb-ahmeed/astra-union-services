@@ -177,7 +177,7 @@ test("STUDIO-02: owner-only; a new format from scratch previews, is assigned, an
   assert.equal(bad.body.error.code, "DESIGN_GUARDRAIL");
   const preview = await req("POST", "/owner/certificate-studio/preview", { design: created.body.design, serviceNo: SERVICE, lang: "bn" }, owner);
   assert.equal(preview.status, 200, JSON.stringify(preview.body));
-  assert.match(preview.body.html, /DEMO CERTIFICATE/, "demo wording outside official mode");
+  assert.doesNotMatch(preview.body.html, /DEMO CERTIFICATE/, "no demo wording in any mode (Md 5 Dec)");
   assert.match(preview.body.html, /verify\?searchText=/);
   const assigned = await req("PUT", `/owner/certificate-format-assignments/service:${SERVICE}`, { formatId: id }, owner);
   assert.equal(assigned.status, 200, JSON.stringify(assigned.body));

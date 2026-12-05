@@ -394,3 +394,87 @@
 .ws-logout-item {
   color: #b3261e;
 }
+
+/* ------------------------------------------------------------------ */
+/* Part 2 Z1 (Md approved 5 Dec 2026) — look only. Same sidebar items, */
+/* same 47 cards, same emergency rail, same texts (Prottoyon parity:    */
+/* no in-grid search, welcome strip wording unchanged).                 */
+/* ------------------------------------------------------------------ */
+.cd-welcome-banner {
+  border-radius: 12px;
+  background: linear-gradient(120deg, #004f3a, #006a4e);
+}
+.cd-svc-card {
+  justify-content: flex-start;
+  min-height: 124px;
+}
+.cd-svc-card:hover,
+.cd-svc-card:focus-visible {
+  border-color: #006a4e;
+  box-shadow: 0 4px 14px rgba(0, 79, 58, 0.12);
+}
+.cd-emergency-rail {
+  border-top: 4px solid #c8102e;
+}
+@media (max-width: 767px) {
+  /* Bug fix: the first phone screen was all header. The sidebar becomes
+     one compact sticky bar (brand · office · sign-out) and the page header
+     keeps search on its own row with language, bell and avatar beside it. */
+  .shell:has(.citizen-dashboard) > aside {
+    position: sticky;
+    flex-direction: row;
+    top: 0;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: #fff;
+    border-bottom: 1px solid var(--du-line, #d9e2dc);
+  }
+  .shell:has(.citizen-dashboard) > aside .brand {
+    flex: 0 0 auto;
+  }
+  /* The logo alone in the bar; the office name sits beside it. */
+  .shell:has(.citizen-dashboard) > aside .brand-lockup-words {
+    display: none;
+  }
+  .shell:has(.citizen-dashboard) > aside .office {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .shell:has(.citizen-dashboard) > aside .office small {
+    display: none;
+  }
+  .shell:has(.citizen-dashboard) > aside .sidebar-bottom {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0;
+  }
+  .shell:has(.citizen-dashboard) > main {
+    padding-top: 10px;
+  }
+  .shell:has(.citizen-dashboard) > main > header {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .shell:has(.citizen-dashboard) > main > header h1 {
+    font-size: 21px;
+  }
+  .shell:has(.citizen-dashboard) .workspace-header-actions {
+    width: 100%;
+    gap: 8px;
+  }
+  .shell:has(.citizen-dashboard) .ws-global-search {
+    flex: 1 0 100%;
+  }
+  .cd-svc-card {
+    min-height: 112px;
+  }
+}

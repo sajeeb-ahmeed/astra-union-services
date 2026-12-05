@@ -7,7 +7,7 @@ import { VERIFY_SEO } from "./seo/service-seo.js";
 import { applyPageHead } from "./seo/head.js";
 import { IssuanceModeProvider } from "./mode.js";
 import { applicationStatusMeta } from "./ui/kit.js";
-import { formatDateTime } from "./ui/fmt.js";
+import { formatDateTime, localDigits } from "./ui/fmt.js";
 import { AsyncPanel, LoadingPanel, lazyWithRetry } from "./AsyncPanel.js";
 import { installPublicLinkInterceptor } from "./navigate.js";
 import { MfaChallenge, type MfaLoginChallenge } from "./MfaChallenge.js";
@@ -95,37 +95,24 @@ function CertificateVerification({
                 {/* HOME-REDESIGN-01: the answer first, in one sentence a bank
                     clerk can act on — valid, revoked or demo — with colour,
                     icon and words all saying the same thing. */}
+                {/* Md's verify-page spec (5 Dec 2026): the answer first — valid or
+                    cancelled — then the holder in full. Only the NID and the
+                    mobile number are masked (the server sends them masked). */}
                 {(() => {
                   const status = String(verification.status ?? "");
-                  // Revocation wins over the demo marker: in demo mode a
-                  // revoked certificate used to read exactly like a valid
-                  // demo one, so the withdrawal was invisible to the
-                  // verifier. Its wording ("do not accept it for official
-                  // use") is still safe for a demo document.
-                  const verdict =
-                    status === "REVOKED"
-                      ? "revoked"
-                      : verification.demo
-                        ? "demo"
-                        : status === "ISSUED"
-                          ? "valid"
-                          : "other";
+                  const verdict = status === "REVOKED" ? "revoked" : status === "ISSUED" ? "valid" : "other";
                   const head =
                     verdict === "valid"
                       ? { bn: "সনদটি বৈধ", en: "This certificate is valid" }
                       : verdict === "revoked"
-                        ? { bn: "এই সনদ প্রত্যাহার করা হয়েছে", en: "This certificate has been revoked" }
-                        : verdict === "demo"
-                          ? { bn: "এই সনদটি সরকারি নয়", en: "This is not an official certificate" }
-                          : applicationStatusMeta(status);
+                        ? { bn: "এই সনদ বাতিল করা হয়েছে", en: "This certificate has been cancelled" }
+                        : applicationStatusMeta(status);
                   const sub =
                     verdict === "valid"
                       ? { bn: "ইস্যুকারী অফিসের নথির সঙ্গে মিলেছে। নিচের তথ্য কাগজের সনদের সঙ্গে মিলিয়ে নিন।", en: "It matches the issuing office's record. Compare the details below with the paper." }
                       : verdict === "revoked"
-                        ? { bn: "ইস্যুকারী অফিস সনদটি বাতিল করেছে। দাপ্তরিক কাজে এটি গ্রহণ করবেন না।", en: "The issuing office withdrew it. Do not accept it for official use." }
-                        : verdict === "demo"
-                          ? { bn: "পরীক্ষার জন্য তৈরি। দাপ্তরিক কাজে এটি বৈধ নয়।", en: "Made for testing. It is not valid for official use." }
-                          : { bn: "বিস্তারিত জানতে ইস্যুকারী অফিসে যোগাযোগ করুন।", en: "Contact the issuing office for details." };
+                        ? { bn: "ইস্যুকারী অফিস সনদটি বাতিল করেছে। এটি গ্রহণ করবেন না।", en: "The issuing office cancelled it. Do not accept it." }
+                        : { bn: "বিস্তারিত জানতে ইস্যুকারী অফিসে যোগাযোগ করুন।", en: "Contact the issuing office for details." };
                   return (
                     <div className={`verify-verdict is-${verdict}`} role="status">
                       <span className="verify-verdict-icon" aria-hidden="true">
@@ -147,67 +134,46 @@ function CertificateVerification({
                   );
                 })()}
                 <dl className="verify-facts">
-                  {certificateNumber && (
-                    <>
-                      <dt>{choose({ bn: "সনদ নম্বর", en: "Certificate number" })}</dt>
-                      <dd className="verify-facts-number">{certificateNumber}</dd>
-                    </>
-                  )}
                   {tx(
-                    [
+                    (
                       [
-                        choose({ bn: "অফিস", en: "Office" }),
-                        choose({
-                          bn: verification.officeBn,
-                          en: verification.officeEn,
-                        }),
-                      ],
-                      [
-                        choose({ bn: "সেবা", en: "Service" }),
-                        choose({
-                          bn: verification.serviceBn,
-                          en: verification.serviceEn,
-                        }),
-                      ],
-                      [
-                        choose({ bn: "ইস্যুর তারিখ", en: "Issued on" }),
-                        formatDateTime(verification.issuedAt, language),
-                      ],
-                      // QA-06: a partly masked holder name to compare with the
-                      // paper, and a clear warning for demo-mode documents.
-                      ...(verification.holderMaskedBn
-                        ? [
-                            [
-                              choose({ bn: "সনদধারী (আংশিক)", en: "Holder (partial)" }),
-                              choose({
-                                bn: verification.holderMaskedBn,
-                                en: verification.holderMaskedEn ?? verification.holderMaskedBn,
-                              }),
-                            ],
-                          ]
-                        : []),
-                      [
-                        choose({ bn: "ডিজিটাল প্রমাণ", en: "Digital authenticity" }),
-                        choose(
+                        [
+                          { bn: "সনদধারীর নাম", en: "Holder's name" },
+                          choose({ bn: verification.holderNameBn, en: verification.holderNameEn ?? verification.holderNameBn }),
+                        ],
+                        [
+                          { bn: "পিতার নাম", en: "Father's name" },
+                          choose({ bn: verification.fatherNameBn, en: verification.fatherNameEn ?? verification.fatherNameBn }),
+                        ],
+                        [{ bn: "সনদ নম্বর", en: "Certificate number" }, verification.certificateNumber ?? certificateNumber],
+                        [{ bn: "সেবা", en: "Service" }, choose({ bn: verification.serviceBn, en: verification.serviceEn })],
+                        [{ bn: "অফিস", en: "Office" }, choose({ bn: verification.officeBn, en: verification.officeEn })],
+                        [{ bn: "ইস্যুর তারিখ", en: "Issued on" }, formatDateTime(verification.issuedAt, language)],
+                        [
+                          { bn: "অবস্থা", en: "Status" },
                           String(verification.status ?? "") === "REVOKED"
-                            ? { bn: "বাতিলকৃত সনদ", en: "Revoked Certificate" }
-                            : verification.demo
-                              ? { bn: "নমুনা সনদ (যাচাইকৃত)", en: "Demo Record (Verified)" }
-                              : { bn: "ডিজিটাল QR যাচাইকৃত ও বৈধ", en: "Digitally QR-Verified & Authentic" },
-                        ),
-                      ],
-                    ].map(([label, content]) => (
-                      <React.Fragment key={label}>
-                        <dt>{label}</dt>
-                        <dd>{content}</dd>
-                      </React.Fragment>
-                    )),
+                            ? choose({ bn: "বাতিল", en: "Cancelled" })
+                            : String(verification.status ?? "") === "ISSUED"
+                              ? choose({ bn: "বৈধ", en: "Valid" })
+                              : choose(applicationStatusMeta(String(verification.status ?? ""))),
+                        ],
+                        [{ bn: "জাতীয় পরিচয়পত্র নম্বর", en: "NID number" }, verification.nidMasked ? localDigits(verification.nidMasked, language) : null],
+                        [{ bn: "মোবাইল নম্বর", en: "Mobile number" }, verification.mobileMasked ? localDigits(verification.mobileMasked, language) : null],
+                      ] as Array<[{ bn: string; en: string }, React.ReactNode]>
+                    )
+                      .filter(([, content]) => content !== null && content !== undefined && content !== "")
+                      .map(([label, content]) => (
+                        <React.Fragment key={label.en}>
+                          <dt>{choose(label)}</dt>
+                          <dd className={label.en === "Certificate number" ? "verify-facts-number" : undefined}>{content}</dd>
+                        </React.Fragment>
+                      )),
                   )}
                 </dl>
                 <p className="hint">
                   {choose({
-                    bn: "এই ফলাফল প্ল্যাটফর্মের নথির সঙ্গে মিলিয়ে দেখানো হয়েছে। সনদধারীর নাম আংশিক দেখানো হয় — কাগজের সনদের নামের সঙ্গে মিলিয়ে নিন। পুরো নাম বা আবেদনের বিবরণ দেখানো হয় না।",
-                    en: "This result was matched against the platform's record. The holder name is partly masked — compare it with the name on the paper. Full names and application details are never shown.",
+                    bn: "এই ফলাফল ইস্যুকারী অফিসের নথির সঙ্গে মিলিয়ে দেখানো হয়েছে — কাগজের সনদের সঙ্গে মিলিয়ে নিন। জাতীয় পরিচয়পত্র ও মোবাইল নম্বর আংশিক দেখানো হয়।",
+                    en: "This result was matched against the issuing office's record — compare it with the paper. The NID and mobile numbers are shown partly masked.",
                   })}
                 </p>
                 <a className="button secondary" href="/verify">

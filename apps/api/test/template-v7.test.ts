@@ -672,14 +672,15 @@ test("v7 modes: demo shows no emblem; official shows the emblem header + UP-seal
   };
   delete process.env.ISSUANCE_MODE;
   const demo = render(input);
-  // W-001: a demo document marks itself demo, in both languages (the old
-  // no-demo-wording assertions here encoded the bug).
-  assert.ok(demo.includes(DEMO_BANNER_BN), "Bengali demo banner");
-  assert.ok(demo.includes(DEMO_BANNER_EN), "English demo banner");
-  assert.ok(demo.includes(DEMO_NOTICE_BN), "Bengali not-official line");
-  assert.ok(demo.includes(DEMO_NOTICE_EN), "English not-official line");
-  assert.ok(demo.includes('class="draft-wm"'), "DEMO watermark in demo mode");
-  assert.ok(demo.includes('class="draft-banner"'), "demo banner box in demo mode");
+  // Md 5 Dec 2026: no demo / non-government wording on any document, in any
+  // mode — the demo banner, notice and watermark are gone everywhere (this
+  // reverses the W-001 marking rule). The emblem rule below is unchanged.
+  assert.ok(!demo.includes(DEMO_BANNER_BN), "no Bengali demo banner");
+  assert.ok(!demo.includes(DEMO_BANNER_EN), "no English demo banner");
+  assert.ok(!demo.includes(DEMO_NOTICE_BN), "no Bengali not-official line");
+  assert.ok(!demo.includes(DEMO_NOTICE_EN), "no English not-official line");
+  assert.ok(!demo.includes('class="draft-wm"'), "no DEMO watermark in demo mode");
+  assert.ok(!demo.includes('class="draft-banner"'), "no demo banner box in demo mode");
   assert.ok(!demo.includes('class="emblem"'), "no emblem in demo mode");
   assert.ok(!demo.includes('class="emblem-wm"'), "no emblem watermark in demo mode");
   assert.ok(!demo.includes('class="seal-wm"'), "no seal watermark in demo mode");
@@ -956,9 +957,9 @@ test("template 6 remains selectable and byte-stable in shape", () => {
     qr,
     6,
   );
-  // W-001: template 6 in demo mode carries the demo banner + watermark.
-  assert.ok(html.includes(DEMO_BANNER_BN), "Bengali demo banner");
-  assert.ok(html.includes(DEMO_BANNER_EN), "English demo banner");
+  // Md 5 Dec 2026: no demo wording on any document, in any mode.
+  assert.ok(!html.includes(DEMO_BANNER_BN), "no Bengali demo banner");
+  assert.ok(!html.includes(DEMO_BANNER_EN), "no English demo banner");
   assert.ok(html.includes("Template 6"));
   assert.ok(!html.includes("সনদ নং:-"));
 });
