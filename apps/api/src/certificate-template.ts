@@ -11,7 +11,7 @@ import {
   DEMO_BANNER_EN,
   DEMO_NOTICE_BN,
   DEMO_NOTICE_EN,
-  isDemoIssuance,
+  demoMarksOnDocuments,
 } from "./demo-notice.js";
 /** New issues use the current template version. Existing stored PDFs and metadata are never rewritten. */
 // Template 6 (Phase W): one signature block — the Chairman approves and issues; there is
@@ -212,7 +212,7 @@ function renderCertificateHtmlV6(
   // W-001: a demo document says so on its face, in both languages — the
   // 17 Nov 2026 owner purge that stripped ALL demo wording from the
   // templates is reversed for demo mode only. Official mode stays clean.
-  const demo = isDemoIssuance();
+  const demo = demoMarksOnDocuments();
   // The template renders clean product text in every mode.
   const selected = effectiveDeliveryLanguage(input.payload);
   const language: CertificateLanguage =

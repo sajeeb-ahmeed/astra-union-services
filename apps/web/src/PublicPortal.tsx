@@ -2627,8 +2627,8 @@ export function PublicPortal({
                     <h2>{choose({ bn: "সম্পর্কে", en: "About this service" })}</h2>
                     <p>
                       {choose({
-                        bn: "DigitalUnion ইউনিয়ন পরিষদের নাগরিক সেবা প্রদানের সফটওয়্যার। এখানে ইস্যু করা সনদ সংশ্লিষ্ট ইউনিয়ন পরিষদের দাপ্তরিক নথি; প্রতিটি সনদের QR কোড বা নম্বর দিয়ে সত্যতা যাচাই করা যায়। প্রদর্শনী সংস্করণে ইস্যু করা সনদে নমুনা লেখা থাকে এবং তা দাপ্তরিক কাজে বৈধ নয়।",
-                        en: "DigitalUnion is the software Union Parishads use to deliver citizen services. Certificates issued here are the issuing Union Parishad's official documents; every certificate can be checked by its QR code or number. Certificates issued in a demonstration deployment are marked as demo and are not valid for official use.",
+                        bn: "DigitalUnion ইউনিয়ন পরিষদের নাগরিক সেবা প্রদানের সফটওয়্যার। এখানে ইস্যু করা সনদ সংশ্লিষ্ট ইউনিয়ন পরিষদের দাপ্তরিক নথি; প্রতিটি সনদের QR কোড বা নম্বর দিয়ে সত্যতা যাচাই করা যায়।",
+                        en: "DigitalUnion is the software Union Parishads use to deliver citizen services. Certificates issued here are the issuing Union Parishad's official documents; every certificate can be checked by its QR code or number.",
                       })}
                     </p>
                     <h2>{choose({ bn: "ফি ও রসিদ", en: "Fees and receipts" })}</h2>

@@ -389,7 +389,7 @@ export function OwnerCertificateStudio() {
               </select>
             </label>
             <label>
-              {label("নমুনা সেবা", "Sample service")}{" "}
+              {label("প্রিভিউয়ের সেবা", "Preview service")}{" "}
               <select value={serviceNo} onChange={(e) => setServiceNo(Number(e.target.value))}>
                 {(list?.services ?? []).map((s: any) => (
                   <option key={s.serviceNo} value={s.serviceNo}>
@@ -572,7 +572,7 @@ export function OwnerCertificateStudio() {
             </div>
 
             <div className="studio-preview">
-              <h4>{label("লাইভ প্রিভিউ (নমুনা তথ্য)", "Live preview (sample data)")}</h4>
+              <h4>{label("লাইভ প্রিভিউ", "Live preview")}</h4>
               {previewHtml ? (
                 <iframe
                   title={label("সনদ প্রিভিউ", "Certificate preview")}

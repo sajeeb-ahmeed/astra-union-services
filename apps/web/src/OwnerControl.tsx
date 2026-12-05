@@ -653,7 +653,6 @@ export function OwnerOfficeDetail({ tenants }: { tenants: any[] }) {
                 {detail.tenant.status === "ACTIVE"
                   ? label("সক্রিয়", "Active")
                   : label("স্থগিত", "Suspended")}
-                {detail.tenant.demo ? ` · ${label("ডেমো", "Demo")}` : ` · ${label("অফিসিয়াল", "Official")}`}
               </strong>
               <small>
                 {label("যাচাই", "Verification")}: {detail.tenant.verificationStatus ?? "—"} ·{" "}

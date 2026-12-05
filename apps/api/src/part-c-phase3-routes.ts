@@ -212,8 +212,8 @@ export function buildSamplePdfInput(
     if (field.type === "geography") {
       samplePayload[field.id] = "01";
       geographyNames[field.id] = {
-        bn: "নমুনা ওয়ার্ড ০১, নমুনা ইউনিয়ন, ঢাকা",
-        en: "Sample Ward 01, Sample Union, Dhaka",
+        bn: "ওয়ার্ড, ইউনিয়ন, জেলা",
+        en: "Ward, Union, District",
         wardNo: 1,
       };
     } else if (field.type === "checkbox") {
@@ -227,7 +227,7 @@ export function buildSamplePdfInput(
     } else if (field.id === "ward_no") {
       samplePayload[field.id] = "01";
     } else {
-      samplePayload[field.id] = lang === "bn" ? `${field.label.bn} (নমুনা)` : `${field.label.en} (Sample)`;
+      samplePayload[field.id] = lang === "bn" ? `${field.label.bn}` : `${field.label.en}`;
     }
   }
   const now = new Date().toISOString();
@@ -243,8 +243,8 @@ export function buildSamplePdfInput(
     number: demoSonod,
     verificationUrl: `${origin}/verify?searchText=${latinDigits(demoSonod)}`,
     tenant: {
-      name_bn: tpl.headerBn || "নমুনা ১নং ইউনিয়ন পরিষদ",
-      name_en: tpl.headerEn || "Sample Union Parishad No. 1",
+      name_bn: tpl.headerBn || "ইউনিয়ন পরিষদের নাম",
+      name_en: tpl.headerEn || "Union Parishad name",
       division: "ঢাকা",
       district: "ঢাকা",
       upazila: "সাভার",

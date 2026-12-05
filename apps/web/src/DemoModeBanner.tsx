@@ -1,5 +1,4 @@
 import React from "react";
-import { choose } from "./i18n.js";
 import { useIssuanceMode, type IssuanceMode } from "./mode.js";
 
 /**
@@ -15,16 +14,10 @@ import { useIssuanceMode, type IssuanceMode } from "./mode.js";
  * the site. This is NOT the F-009 "not a government website" footer
  * statement — that wording and placement is an owner decision.
  */
-export function DemoBanner({ mode }: { mode: IssuanceMode }) {
-  if (mode !== "DEMO") return null;
-  return (
-    <div className="du-demo-banner" role="note">
-      {choose({
-        bn: "নমুনা সংস্করণ — এখানে ইস্যু করা সনদ সরকারি নয়।",
-        en: "Demonstration — certificates issued here are not official.",
-      })}
-    </div>
-  );
+export function DemoBanner(_props: { mode: IssuanceMode }) {
+  // Md (5 Dec 2026): no demo or non-government wording anywhere in the
+  // system — the banner never renders, in any mode.
+  return null;
 }
 
 export function DemoModeBanner() {
