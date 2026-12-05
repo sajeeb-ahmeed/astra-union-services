@@ -28,6 +28,15 @@ import {
   stepsFor,
   type ServiceFormFacts,
 } from "./seo/service-seo.js";
+import {
+  BLOG_SEO,
+  FEES_SEO,
+  STATUS_GUIDE,
+  TRACKING_SEO,
+  articleForService,
+  blogArticle,
+  blogPath,
+} from "./seo/blog-articles.js";
 import { applyPageHead } from "./seo/head.js";
 import { BrandLockup } from "./BrandLockup.js";
 import { getServiceSchema } from "@astra/shared-schemas/web";
@@ -36,6 +45,10 @@ import React, { Suspense, useEffect, useRef, useState } from "react";
 // Phase 4c: the witness generator loads only on /witness, keeping the public start-up bundle small.
 const UserGuide = lazyWithRetry(() => import("./UserGuide.js"), (m) => m.UserGuide);
 const WitnessGenerator = lazyWithRetry(() => import("./WitnessGenerator.js"), (m) => m.WitnessGenerator);
+// SEO-R1: blog guides and the fee chart load only on their routes.
+const BlogIndex = lazyWithRetry(() => import("./BlogPages.js"), (m) => m.BlogIndex);
+const BlogArticleView = lazyWithRetry(() => import("./BlogPages.js"), (m) => m.BlogArticleView);
+const FeesPage = lazyWithRetry(() => import("./FeesPage.js"), (m) => m.FeesPage);
 // R21 (Md, 1 Dec 2026): /register carries the account-type select — the
 // administrative branch shows the existing Prottoyon employeer form in place.
 const EmployeerRegistration = lazyWithRetry(
@@ -72,6 +85,8 @@ const publicPages: Record<string, [string, string]> = {
   guide: ["ব্যবহার নির্দেশিকা", "User guide"],
   tracking: ["আবেদনের অবস্থা", "Track application"],
   verify: ["সনদ যাচাই", "Verify certificate"],
+  blog: ["সনদ গাইড", "Certificate guides"],
+  fees: ["ফি চার্ট", "Fee chart"],
   "verify-email": ["ইমেইল যাচাই", "Verify email"],
   login: ["লগইন", "Sign in"],
   register: ["নিবন্ধন", "Register"],
@@ -262,6 +277,7 @@ function ApplicationTracking() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
+    <>
     <div className="public-tool-grid">
       <section className="panel">
         <h1>{choose({ bn: "আবেদনের বর্তমান অবস্থা", en: "Application status" })}</h1>
@@ -345,6 +361,22 @@ function ApplicationTracking() {
         </p>
       </div>
     </div>
+    {/* SEO-R1: what each status means — the same STATUS_GUIDE list the
+        prerendered copy renders. */}
+    <section className="panel tracking-guide">
+      <h2>{choose({ bn: "অবস্থাগুলোর মানে", en: "What each status means" })}</h2>
+      <dl>
+        {STATUS_GUIDE.map((s) => (
+          <div key={s.label.en}>
+            <dt>
+              <strong>{choose(s.label)}</strong>
+            </dt>
+            <dd>{choose(s.meaning)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+    </>
   );
 }
 export function CivicIcon({ index = 0 }: { index?: number }) {
@@ -497,6 +529,29 @@ export function PublicPortal({
     officeSlugRef.current = next;
     setOfficeSlugState(next);
   }
+  // SEO-R1: a blog article is addressable at /blog/<slug>; the slug
+  // lives in state alongside the page, like the office slug above.
+  const initialBlogSlug =
+    initial === "blog" && location.pathname.split("/")[2]
+      ? decodeURIComponent(location.pathname.split("/")[2])
+      : null;
+  const [blogSlug, setBlogSlug] = useState<string | null>(initialBlogSlug);
+  function openArticle(slug: string) {
+    onNavigate?.();
+    setPage("blog");
+    setBlogSlug(slug);
+    setError("");
+    history.pushState({}, "", blogPath(slug));
+    window.scrollTo(0, 0);
+  }
+  function openBlogIndex() {
+    onNavigate?.();
+    setPage("blog");
+    setBlogSlug(null);
+    setError("");
+    history.pushState({}, "", "/blog");
+    window.scrollTo(0, 0);
+  }
   const [page, setPage] = useState(initial),
     [search, setSearch] = useState(""),
     [category, setCategory] = useState(""),
@@ -614,6 +669,7 @@ export function PublicPortal({
     setPage(next);
     setOffice(null);
     if (next !== "offices") setOfficeSlug(null);
+    if (next !== "blog") setBlogSlug(null);
     setError("");
     history.pushState({}, "", next === "home" ? "/" : `/${next}`);
     window.scrollTo(0, 0);
@@ -644,6 +700,13 @@ export function PublicPortal({
         if (!slug) setOffice(null);
       } else {
         setOffice(null);
+      }
+      // SEO-R1: back/forward restores an open blog article likewise.
+      if (next === "blog") {
+        const slug = location.pathname.split("/")[2] ?? "";
+        setBlogSlug(slug ? decodeURIComponent(slug) : null);
+      } else {
+        setBlogSlug(null);
       }
     };
     addEventListener("popstate", pop);
@@ -700,10 +763,45 @@ export function PublicPortal({
         canonicalPath: "/verify",
       });
     } else if (page === "tracking") {
+      // SEO-R1: /tracking is now a guide page (status meanings + tool),
+      // so it carries the guide head and stays indexable; results are
+      // same-page and never appear in a URL.
       applyPageHead({
-        title: `${choose({ bn: "আবেদনের অবস্থা", en: "Track application" })} | DigitalUnion`,
+        title: TRACKING_SEO.title[language],
+        description: TRACKING_SEO.description[language],
         canonicalPath: "/tracking",
-        robots: "noindex, follow",
+      });
+    } else if (page === "blog" && blogSlug) {
+      const article = blogArticle(blogSlug);
+      if (article) {
+        applyPageHead({
+          title: `${article.title[language]} | DigitalUnion`,
+          description: article.description[language],
+          canonicalPath: blogPath(article.slug),
+          ogType: "article",
+        });
+      } else {
+        applyPageHead({
+          title: `${choose({ bn: "গাইডটি পাওয়া যায়নি", en: "Guide not found" })} | DigitalUnion`,
+          description: choose({
+            bn: "এই ঠিকানায় কোনো গাইড নেই।",
+            en: "There is no guide at this address.",
+          }),
+          canonicalPath: location.pathname,
+          robots: "noindex, follow",
+        });
+      }
+    } else if (page === "blog") {
+      applyPageHead({
+        title: BLOG_SEO.title[language],
+        description: BLOG_SEO.description[language],
+        canonicalPath: "/blog",
+      });
+    } else if (page === "fees") {
+      applyPageHead({
+        title: FEES_SEO.title[language],
+        description: FEES_SEO.description[language],
+        canonicalPath: "/fees",
       });
     } else if (["login", "register", "recover", "verify-email", "witness"].includes(page)) {
       applyPageHead({
@@ -717,7 +815,7 @@ export function PublicPortal({
         canonicalPath: `/${page}`,
       });
     }
-  }, [page, serviceNo, office, language, slugMiss]);
+  }, [page, serviceNo, office, language, slugMiss, blogSlug]);
   async function loadOffices(
     p = 1,
     overrides?: { q?: string; type?: string; geography?: GeographyValue },
@@ -1283,11 +1381,11 @@ export function PublicPortal({
     // plain checklist of the information the form asks for, derived from
     // the service's own schema via serviceFormFacts (the same facts feed
     // the service-specific FAQ item and apply step, so the three agree).
-    let formFacts: ServiceFormFacts = { fields: [], attachmentsAsked: false };
+    let formFacts: ServiceFormFacts = { fields: [], attachmentsAsked: false, documents: [] };
     try {
       formFacts = serviceFormFacts(getServiceSchema(selected.service_no));
     } catch {
-      formFacts = { fields: [], attachmentsAsked: false };
+      formFacts = { fields: [], attachmentsAsked: false, documents: [] };
     }
     const infoNeeded = formFacts.fields;
     const attachmentsAsked = formFacts.attachmentsAsked;
@@ -1445,7 +1543,7 @@ export function PublicPortal({
           )}
         </section>
         {tx(serviceOfficeInfo())}
-        {infoNeeded.length > 0 && (
+        {(infoNeeded.length > 0 || formFacts.documents.length > 0) && (
           <section className="service-info-needed">
             <h2>{choose({ bn: "কী তথ্য দিতে হবে", en: "What information you will need" })}</h2>
             <p>
@@ -1459,6 +1557,30 @@ export function PublicPortal({
                 <li key={j}>{choose(label)}</li>
               ))}
             </ul>
+            {/* SEO-R1: the documents the form itself names (schema facts —
+                e.g. svc 22's guardian consent letter). The per-office
+                published list above stays the office authority. */}
+            {formFacts.documents.length > 0 && (
+              <>
+                <p>
+                  <strong>
+                    {choose({ bn: "ফরমে যুক্ত করতে হবে:", en: "Attach in the form:" })}
+                  </strong>
+                </p>
+                <ul>
+                  {formFacts.documents.map((doc, j) => (
+                    <li key={j}>
+                      {choose(doc.label)}
+                      {choose({
+                        bn: doc.required ? " (বাধ্যতামূলক)" : " (ঐচ্ছিক)",
+                        en: doc.required ? " (required)" : " (optional)",
+                      })}
+                      {doc.description && <> — {choose(doc.description)}</>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             {attachmentsAsked && (
               <p>
                 {choose({
@@ -1520,6 +1642,33 @@ export function PublicPortal({
             </details>
           ))}
         </section>
+        {/* SEO-R1: the service's guide article + fee chart, where they exist. */}
+        {articleForService(selected.service_no) && (
+          <p className="service-guide-link">
+            <a
+              href={blogPath(articleForService(selected.service_no)!.slug)}
+              onClick={(e) => {
+                e.preventDefault();
+                openArticle(articleForService(selected.service_no)!.slug);
+              }}
+            >
+              {choose({
+                bn: `বিস্তারিত গাইড পড়ুন: ${articleForService(selected.service_no)!.title.bn}`,
+                en: `Read the full guide: ${articleForService(selected.service_no)!.title.en}`,
+              })}
+            </a>
+            {tx(" · ")}
+            <a
+              href="/fees"
+              onClick={(e) => {
+                e.preventDefault();
+                nav("fees");
+              }}
+            >
+              {choose({ bn: "সব সেবার ফি চার্ট", en: "Fee chart for all services" })}
+            </a>
+          </p>
+        )}
         {siblings.length > 0 && (
           <section className="service-siblings">
             <h2>{choose({ bn: "সম্পর্কিত সেবা", en: "Related services" })}</h2>
@@ -2294,6 +2443,7 @@ export function PublicPortal({
               )}
               {tx(
                 page === "verify" && (
+                  <>
                   <div className="public-tool-grid">
                     <section className="panel">
                       <h1>{choose({ bn: "সনদ যাচাই করুন", en: "Verify a certificate" })}</h1>
@@ -2407,11 +2557,71 @@ export function PublicPortal({
                       </p>
                     </div>
                   </div>
+                  {/* SEO-R1: the verify guide — how verification works and
+                      what the public result shows (same text as the
+                      prerendered copy). */}
+                  <section className="panel verify-guide">
+                    <h2>{choose({ bn: "কীভাবে যাচাই করবেন", en: "How to verify" })}</h2>
+                    <ol>
+                      <li>
+                        {choose({
+                          bn: "সনদে ছাপা QR কোডটি মোবাইলের ক্যামেরা দিয়ে স্ক্যান করুন — যাচাই পেজ সরাসরি খুলবে।",
+                          en: "Scan the QR code printed on the certificate with your phone camera — the verification page opens directly.",
+                        })}
+                      </li>
+                      <li>
+                        {choose({
+                          bn: "অথবা উপরের বাক্সে সনদের নম্বরটি (১৪ সংখ্যার) লিখে 'যাচাই করুন' চাপুন। বাংলা সংখ্যায় লিখলেও চলবে।",
+                          en: "Or type the certificate number (14 digits) in the box above and press Verify. Bangla digits are accepted.",
+                        })}
+                      </li>
+                      <li>
+                        {choose({
+                          bn: "অথবা QR কোডের লিংক বা যাচাই কোডটি বাক্সে বসান।",
+                          en: "Or paste the QR link or verification code into the box.",
+                        })}
+                      </li>
+                    </ol>
+                    <h2>{choose({ bn: "যাচাই ফলাফলে কী দেখা যায়", en: "What the result shows" })}</h2>
+                    <p>
+                      {choose({
+                        bn: "ফলাফলে সনদধারীর পূর্ণ নাম ও পিতার নাম, সনদ নম্বর, সেবার নাম, ইস্যুকারী অফিস, ইস্যুর তারিখ ও সনদের অবস্থা (বৈধ / বাতিল) দেখা যায়। জাতীয় পরিচয় নম্বর ও মোবাইল নম্বর আংশিক ঢাকা থাকে। অ্যাকাউন্ট ছাড়াই যাচাই করা যায় — লগইন লাগে না।",
+                        en: "The result shows the holder's full name and father's name, the certificate number, service, issuing office, issue date and the certificate's status (valid / cancelled). The national ID and mobile numbers stay partially masked. No account is needed — verification works without signing in.",
+                      })}
+                    </p>
+                    <h2>{choose({ bn: "সনদ বাতিল দেখালে", en: "If a certificate shows as cancelled" })}</h2>
+                    <p>
+                      {choose({
+                        bn: "কোনো সনদ অফিস প্রত্যাহার করে থাকলে যাচাইয়ে তা 'বাতিল' দেখাবে। এমন সনদ গ্রহণ করবেন না — প্রয়োজনে ইস্যুকারী অফিসে যোগাযোগ করুন। জন্ম নিবন্ধন সনদের যাচাই এই পেজে হয় না — সেটি BDRIS-এর যাচাই পেজে (everify.bdris.gov.bd) করতে হয়।",
+                        en: "If an office has revoked a certificate, verification shows it as cancelled. Do not accept such a certificate — contact the issuing office if needed. Birth registration certificates are not verified here — use the BDRIS verification page (everify.bdris.gov.bd) for those.",
+                      })}
+                    </p>
+                  </section>
+                  </>
                 ),
               )}
               {page === "guide" && (
                 <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
                   <UserGuide />
+                </Suspense>
+              )}
+              {page === "blog" && (
+                <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+                  {blogSlug ? (
+                    <BlogArticleView
+                      slug={blogSlug}
+                      onOpenArticle={openArticle}
+                      onOpenService={openService}
+                      onBackToIndex={openBlogIndex}
+                    />
+                  ) : (
+                    <BlogIndex onOpenArticle={openArticle} />
+                  )}
+                </Suspense>
+              )}
+              {page === "fees" && (
+                <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
+                  <FeesPage onOpenService={openService} />
                 </Suspense>
               )}
               {page === "witness" && (

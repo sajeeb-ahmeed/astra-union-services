@@ -1,4 +1,4 @@
-# DigitalUnion — robots.txt (SEO-STRATEGY-01 design D6)
+# DigitalUnion — robots.txt (SEO-STRATEGY-01 design D6, SEO-R1 update)
 # Public pages are crawlable; the API, authenticated workspaces and
 # utility/result surfaces are not.
 User-agent: *
@@ -6,13 +6,15 @@ Allow: /
 Allow: /services
 Allow: /offices
 Allow: /verify
+Allow: /tracking
+Allow: /blog
+Allow: /fees
 Disallow: /api/
 Disallow: /login
 Disallow: /register
 Disallow: /register-office
 Disallow: /recover
 Disallow: /verify-email
-Disallow: /tracking
 Disallow: /witness
 Disallow: /payments/
 

@@ -22,9 +22,46 @@ const ROOT_FILE_EXTENSIONS = new Set([".txt", ".xml", ".png", ".ico", ".webp", "
 const SPA_EXACT_ROUTES = new Set([
   "/", "/services", "/offices", "/notices", "/help", "/witness", "/guide",
   "/tracking", "/verify", "/verify-email", "/login", "/register",
+  // SEO-R1: the guide hub and fee chart.
+  "/blog", "/fees",
   "/policies", "/privacy", "/terms", "/recover", "/register-office", "/payments/return",
 ]);
-const SPA_PREFIX_ROUTES = ["/services/", "/offices/", "/verify/"];
+const SPA_PREFIX_ROUTES = ["/services/", "/offices/", "/verify/", "/blog/"];
+
+/**
+ * SEO-R1 GA4 hook: when the GA_MEASUREMENT_ID environment variable is
+ * set (and looks like a GA4 measurement ID), every HTML response gets
+ * the gtag snippet injected before </head>. No ID is ever hardcoded —
+ * with the variable unset the pages are served byte-identical to the
+ * build output. Production sets GA_MEASUREMENT_ID at deploy time.
+ */
+function gaSnippet(): string | null {
+  const id = (process.env.GA_MEASUREMENT_ID ?? "").trim();
+  if (!/^G-[A-Z0-9]{4,}$/i.test(id)) return null;
+  return `<script async src="https://www.googletagmanager.com/gtag/js?id=${id}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${id}');</script>`;
+}
+const htmlCache = new Map<string, { mtimeMs: number; body: string }>();
+function sendHtml(res: express.Response, filePath: string) {
+  const snippet = gaSnippet();
+  if (!snippet) {
+    res.sendFile(filePath);
+    return;
+  }
+  try {
+    const stat = fs.statSync(filePath);
+    const cached = htmlCache.get(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs) {
+      res.type("html").send(cached.body);
+      return;
+    }
+    const raw = fs.readFileSync(filePath, "utf8");
+    const body = raw.includes("</head>") ? raw.replace("</head>", `${snippet}</head>`) : raw;
+    htmlCache.set(filePath, { mtimeMs: stat.mtimeMs, body });
+    res.type("html").send(body);
+  } catch {
+    res.sendFile(filePath);
+  }
+}
 function isKnownSpaRoute(requestPath: string): boolean {
   const normalized =
     requestPath.length > 1 && requestPath.endsWith("/")
@@ -118,7 +155,7 @@ export function mountWeb(app: express.Express, directory = path.resolve("apps/we
       const candidate = path.join(directory, req.path.replace(/^\//, ""), "index.html");
       if (fs.existsSync(candidate)) {
         res.setHeader("Cache-Control", PRERENDER_CACHE);
-        res.sendFile(candidate);
+        sendHtml(res, candidate);
         return;
       }
     }
@@ -134,7 +171,13 @@ export function mountWeb(app: express.Express, directory = path.resolve("apps/we
       const slug = req.path.slice("/services/".length);
       if (slug.includes("/") || !knownServiceSlugs.has(slug)) res.status(404);
     }
-    res.sendFile(path.join(directory, "index.html"));
+    // SEO-R1: same honest-404 rule for blog articles — with a
+    // prerendered build present, a /blog/<slug> with no prerendered
+    // page is a missing article, not a 200.
+    if (prerendered && req.path.startsWith("/blog/") && req.path.length > "/blog/".length) {
+      res.status(404);
+    }
+    sendHtml(res, path.join(directory, "index.html"));
   });
   app.use((error: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     res.status(error.status === 404 ? 404 : 500).type("text").send(error.status === 404 ? "File not found." : "Unable to load page.");

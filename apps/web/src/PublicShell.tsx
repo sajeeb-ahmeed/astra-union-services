@@ -46,6 +46,9 @@ const DRAWER_EXTRA = [
   // account" label as a second entry point.
   { href: "/register", bn: "নতুন অ্যাকাউন্ট খুলুন", en: "Create an account" },
   { href: "/offices", bn: "ইউনিয়ন অফিস", en: "Union offices" },
+  // SEO-R1: the guide hub and fee chart.
+  { href: "/blog", bn: "সনদ গাইড", en: "Certificate guides" },
+  { href: "/fees", bn: "ফি চার্ট", en: "Fee chart" },
   { href: "/witness", bn: "সাক্ষীর প্রত্যয়ন", en: "Witness statement" },
   { href: "/guide", bn: "ব্যবহার নির্দেশিকা", en: "User guide" },
   { href: "/policies", bn: "নীতি", en: "Policies" },
@@ -398,6 +401,8 @@ export function SiteFooter({
             {link("/help", "সাধারণ জিজ্ঞাসা", "Help & FAQ")}
             {link("/notices", "নোটিশ বোর্ড", "Notice board")}
             {link("/guide", "ব্যবহার নির্দেশিকা", "User guide")}
+            {link("/blog", "সনদ গাইড", "Certificate guides")}
+            {link("/fees", "ফি চার্ট", "Fee chart")}
           </ul>
           {(contact.phone || contact.email) && (
             <ul className="du-footer-contact">

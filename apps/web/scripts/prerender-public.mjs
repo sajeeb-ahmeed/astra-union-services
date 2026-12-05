@@ -56,7 +56,23 @@ const {
   serviceFormFacts,
   servicePath,
   serviceTitle,
+  stepsFor,
 } = registry;
+// SEO-R1: blog/guide registry (articles compose from the same registry
+// data + the service's own form facts, so prerender and client agree).
+const blogRegistry = await import("../src/seo/blog-articles.ts");
+const {
+  BLOG_ARTICLES,
+  BLOG_SEO,
+  FEES_SEO,
+  TRACKING_SEO,
+  STATUS_GUIDE,
+  FEE_HONESTY,
+  articleForService,
+  articleServiceLink,
+  blogPath,
+  composeArticle,
+} = blogRegistry;
 // F-004: the FAQ JSON-LD must carry the same schema-derived item the
 // client renders — the form facts come from the shared schemas package
 // (node-side here, so no bundle cost).
@@ -160,6 +176,7 @@ function head({ title, description, canonicalPath, jsonLd = [], robots = "index,
   return `<meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#04592c" />
+    <meta name="google-site-verification" content="Aas8AcrBXQVY3aMv6Rd1PkLjQtuH_QALIs657PLg7WM" />
     <title>${esc(title)}</title>
     <meta name="description" content="${esc(description)}" />
     <meta name="robots" content="${robots}" />
@@ -201,6 +218,8 @@ const headerHtml = `<header><nav aria-label="প্রধান মেনু">
       <a href="/offices">ইউনিয়ন অফিস</a> ·
       <a href="/verify">সনদ যাচাই</a> ·
       <a href="/tracking">আবেদনের অবস্থা</a> ·
+      <a href="/blog">সনদ গাইড</a> ·
+      <a href="/fees">ফি চার্ট</a> ·
       <a href="/register">নিবন্ধন</a> ·
       <a href="/login">লগইন</a> ·
       <a href="/register-office">অফিস অ্যাকাউন্ট</a>
@@ -209,10 +228,44 @@ const footerHtml = `<footer>
       <nav aria-label="সেবা">
         <a href="/services">সব নাগরিক সেবা</a> ·
         <a href="/offices">অংশগ্রহণকারী অফিস</a> ·
-        <a href="/verify">সনদ যাচাই</a>
+        <a href="/verify">সনদ যাচাই</a> ·
+        <a href="/blog">সনদ গাইড</a> ·
+        <a href="/fees">ফি চার্ট</a>
       </nav>
       <p>© ${new Date().getFullYear()} ${SITE_NAME} · স্মার্ট ইউনিয়ন, স্মার্ট বাংলাদেশ</p>
     </footer>`;
+
+/* SEO-R1: taka formatting identical to the client's ServicePriceList
+ * (integer minor units, Bangla digits) for the per-office fee lines. */
+const bnDigits = (value) => String(value).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
+const taka = (minor) => {
+  const n = Number(minor ?? 0);
+  const text = `৳${Math.trunc(n / 100).toLocaleString("en-IN")}${n % 100 ? `.${String(n % 100).padStart(2, "0")}` : ""}`;
+  return bnDigits(text);
+};
+/* One office's published policy (fee, time, documents) as the client
+ * renders it — only when the office-info API answered at build time. */
+function officePolicyHtml(o) {
+  if (o.policyVersion == null) return "";
+  const delivery = (o.deliveryModes ?? [])
+    .map((mode) =>
+      mode === "office_collection"
+        ? `অফিস থেকে সংগ্রহ ${taka(o.officeCollectionFeeMinor)}`
+        : `ডিজিটাল কপি ${taka(o.digitalCopyFeeMinor)}`,
+    )
+    .join(" · ");
+  const urgent = (o.urgencies ?? []).includes("urgent")
+    ? ` · জরুরি (অতিরিক্ত) ${taka(o.emergencySurchargeMinor)}`
+    : "";
+  const docs = (o.requiredDocuments ?? []).map((d) => d.bn ?? d.en ?? "").filter(Boolean);
+  return `<p><strong>অফিসের সেবা ফি:</strong> ${taka((o.statutoryFeeMinor ?? 0) + (o.processingFeeMinor ?? 0))}${delivery ? ` · ${esc(delivery)}` : ""}${esc(urgent)}</p>
+        <p><strong>সেবা প্রদানের সময়:</strong> ${o.charterDays ? `${bnDigits(o.charterDays)} দিন` : "অফিস সময় উল্লেখ করেনি"}</p>
+        ${
+          docs.length
+            ? `<p><strong>প্রয়োজনীয় কাগজপত্র:</strong></p><ul>${docs.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>`
+            : `<p>অফিস আলাদা করে কোনো কাগজপত্রের তালিকা প্রকাশ করেনি।</p>`
+        }`;
+}
 function breadcrumbs(items) {
   return `<nav aria-label="breadcrumb"><ol>${items
     .map((item, i) =>
@@ -285,7 +338,13 @@ writePage(
           )
           .join("\n        ")}
       </ul>
-      <p><a href="/verify">সনদ যাচাই করুন</a> · <a href="/offices">অংশগ্রহণকারী অফিস দেখুন</a></p>
+      <h2>সনদ গাইড</h2>
+      <ul>
+        ${BLOG_ARTICLES.map(
+          (a) => `<li><a href="${blogPath(a.slug)}">${esc(a.title.bn)}</a></li>`,
+        ).join("\n        ")}
+      </ul>
+      <p><a href="/verify">সনদ যাচাই করুন</a> · <a href="/offices">অংশগ্রহণকারী অফিস দেখুন</a> · <a href="/fees">ফি চার্ট দেখুন</a></p>
     </main>
     ${footerHtml}`,
   }),
@@ -398,6 +457,7 @@ for (const seo of SERVICE_SEO) {
         { label: entry.name_bn },
       ])}
       <h1>${esc(entry.name_bn)}</h1>
+      <p lang="en">${esc(entry.name_en)} · ${esc(seo.banglish)}</p>
       <p>${esc(seo.introBn)}</p>
       ${seo.noteBn ? `<p><strong>দ্রষ্টব্য:</strong> ${esc(seo.noteBn)}</p>` : ""}
       <h2>এক নজরে</h2>
@@ -406,29 +466,54 @@ for (const seo of SERVICE_SEO) {
         <li><strong>সনদের ধরন:</strong> QR কোড দিয়ে অনলাইনে যাচাইযোগ্য ডিজিটাল সনদ</li>
         <li><strong>ফি ও সময়:</strong> প্রতিটি অফিস নিজে নির্ধারণ করে — নিচে অফিসের তালিকায় প্রকাশিত</li>
       </ul>
-      <h2>প্রয়োজনীয় কাগজপত্র</h2>
-      <p>প্রয়োজনীয় কাগজপত্র প্রতিটি অফিস নিজে নির্ধারণ করে নিচের অফিসভিত্তিক অংশে প্রকাশ করে। আবেদনের আগে আপনার অফিসের প্রকাশিত তালিকা দেখে নিন।</p>
+      <h2>কারা আবেদন করতে পারবেন</h2>
+      ${
+        seo.eligibilityBn
+          ? `<p>${esc(seo.eligibilityBn)}</p>`
+          : `<p>এই সেবার জন্য কারা আবেদন করতে পারবেন তা এখনও প্রকাশ করা হয়নি।</p>`
+      }
+      <h2>প্রয়োজনীয় কাগজপত্র ও তথ্য</h2>
+      ${
+        formFacts?.documents?.length
+          ? `<p>ফরমে নিচের নথি যুক্ত করতে হয়:</p><ul>${formFacts.documents
+              .map(
+                (d) =>
+                  `<li>${esc(d.label.bn)}${d.required ? " (বাধ্যতামূলক)" : " (ঐচ্ছিক)"}${d.description ? ` — ${esc(d.description.bn)}` : ""}</li>`,
+              )
+              .join("")}</ul>`
+          : ""
+      }
+      ${
+        formFacts?.fields?.length
+          ? `<p>ফরমে নিচের তথ্যগুলো লিখতে হবে: ${esc(formFacts.fields.map((f) => f.bn).join(", "))}।${formFacts.attachmentsAsked ? " ফরমে চাওয়া হলে প্রয়োজনীয় নথির স্ক্যান বা ছবি যুক্ত করতে হবে।" : ""}</p>`
+          : ""
+      }
+      <p>এছাড়া প্রয়োজনীয় কাগজপত্র প্রতিটি অফিস নিজে নির্ধারণ করে নিচের অফিসভিত্তিক অংশে প্রকাশ করে। আবেদনের আগে আপনার অফিসের প্রকাশিত তালিকা দেখে নিন।</p>
       <h2>কীভাবে আবেদন করবেন</h2>
       <ol>
-        <li>আপনার ইউনিয়ন পরিষদ অফিস বেছে নিয়ে একটি অ্যাকাউন্ট খুলুন।</li>
-        <li>এই সেবার ফর্মটি পূরণ করে প্রয়োজনীয় কাগজপত্র সংযুক্ত করুন।</li>
-        <li>আবেদন জমা দিন — অফিস যাচাই করে অনুমোদন করলেই QR-যাচাইযোগ্য সনদ ইস্যু হবে।</li>
-        <li>সনদটি আপনার অ্যাকাউন্ট থেকে ডাউনলোড করুন; সত্যতা যেকোনো সময় অনলাইনে যাচাই করা যায়।</li>
+        ${stepsFor(seo, formFacts)
+          .map((step) => `<li>${esc(step.bn)}</li>`)
+          .join("\n        ")}
       </ol>
       <h2>কোন অফিসে পাবেন</h2>
       ${
         serviceOffices
-          ? `<ul>${offeringOffices
+          ? offeringOffices
               .map((o) => {
                 const name = officeName(o);
-                return `<li><a href="/offices/${esc(o.slug)}">${esc(name.bn)}</a>${officeArea(o) ? ` — ${esc(officeArea(o))}` : ""}${
+                return `<article><h3><a href="/offices/${esc(o.slug)}">${esc(name.bn)}</a>${officeArea(o) ? ` — ${esc(officeArea(o))}` : ""}</h3>${
                   o.policyVersion == null
-                    ? " — এই অফিস এখনও এই সেবার ফি, সময় ও কাগজপত্র প্রকাশ করেনি।"
-                    : ""
-                }</li>`;
+                    ? `<p>এই অফিস এখনও এই সেবার ফি, সময় ও কাগজপত্র প্রকাশ করেনি।</p>`
+                    : officePolicyHtml(o)
+                }</article>`;
               })
-              .join("")}</ul>`
+              .join("\n      ")
           : `<p>অংশগ্রহণকারী অফিসের তালিকা দেখুন: <a href="/offices">ইউনিয়ন অফিস</a>। প্রতিটি অফিস এই সেবার ফি, সময় ও প্রয়োজনীয় কাগজপত্র নিজে প্রকাশ করে।</p>`
+      }
+      ${
+        articleForService(seo.no)
+          ? `<p><a href="${blogPath(articleForService(seo.no).slug)}">বিস্তারিত গাইড পড়ুন: ${esc(articleForService(seo.no).title.bn)}</a> · <a href="/fees">সব সেবার ফি চার্ট</a></p>`
+          : `<p><a href="/fees">সব সেবার ফি চার্ট</a></p>`
       }
       <h2>সাধারণ প্রশ্ন</h2>
       ${faq
@@ -573,6 +658,299 @@ writePage(
         <button type="submit">যাচাই করুন</button>
       </form>
       <p>সনদের ওপরের QR কোড স্ক্যান করলেও সরাসরি যাচাই পেজে পৌঁছানো যায়।</p>
+      <h2>কীভাবে যাচাই করবেন</h2>
+      <ol>
+        <li>সনদে ছাপা QR কোডটি মোবাইলের ক্যামেরা দিয়ে স্ক্যান করুন — যাচাই পেজ সরাসরি খুলবে।</li>
+        <li>অথবা উপরের বাক্সে সনদের নম্বরটি (১৪ সংখ্যার) লিখে 'যাচাই করুন' চাপুন। বাংলা সংখ্যায় লিখলেও চলবে।</li>
+        <li>অথবা QR কোডের লিংক বা যাচাই কোডটি বাক্সে বসান।</li>
+      </ol>
+      <h2>যাচাই ফলাফলে কী দেখা যায়</h2>
+      <p>ফলাফলে সনদধারীর পূর্ণ নাম ও পিতার নাম, সনদ নম্বর, সেবার নাম, ইস্যুকারী অফিস, ইস্যুর তারিখ ও সনদের অবস্থা (বৈধ / বাতিল) দেখা যায়। জাতীয় পরিচয় নম্বর ও মোবাইল নম্বর আংশিক ঢাকা থাকে। অ্যাকাউন্ট ছাড়াই যাচাই করা যায় — লগইন লাগে না।</p>
+      <h2>সনদ বাতিল দেখালে</h2>
+      <p>কোনো সনদ অফিস প্রত্যাহার করে থাকলে যাচাইয়ে তা 'বাতিল' দেখাবে। এমন সনদ গ্রহণ করবেন না — প্রয়োজনে ইস্যুকারী অফিসে যোগাযোগ করুন। জন্ম নিবন্ধন সনদের যাচাই এই পেজে হয় না — সেটি BDRIS-এর যাচাই পেজে (everify.bdris.gov.bd) করতে হয়।</p>
+      <p><a href="/tracking">আবেদনের অবস্থা দেখুন</a> · <a href="/blog">সনদ গাইড পড়ুন</a></p>
+    </main>
+    ${footerHtml}`,
+  }),
+);
+
+/* Blog index (SEO-R1) */
+writePage(
+  "/blog",
+  page({
+    title: BLOG_SEO.title.bn,
+    description: BLOG_SEO.description.bn,
+    canonicalPath: "/blog",
+    jsonLd: [
+      breadcrumbJsonLd([
+        { label: "হোম", path: "/" },
+        { label: "সনদ গাইড" },
+      ]),
+      {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        itemListElement: BLOG_ARTICLES.map((a, i) => ({
+          "@type": "ListItem",
+          position: i + 1,
+          name: a.title.bn,
+          url: `${SITE_ORIGIN}${blogPath(a.slug)}`,
+        })),
+      },
+    ],
+    body: `${headerHtml}
+    <main>
+      ${breadcrumbs([{ label: "হোম", path: "/" }, { label: "সনদ গাইড" }])}
+      <h1>সনদ গাইড</h1>
+      <p>${esc(BLOG_SEO.description.bn)}</p>
+      ${BLOG_ARTICLES.map(
+        (a) => `<article><h2><a href="${blogPath(a.slug)}">${esc(a.title.bn)}</a></h2><p>${esc(a.description.bn)}</p></article>`,
+      ).join("\n      ")}
+    </main>
+    ${footerHtml}`,
+  }),
+);
+
+/* Blog articles (SEO-R1) — composed from the same registry data and
+ * form facts the client renders, so both copies agree. */
+for (const article of BLOG_ARTICLES) {
+  let facts;
+  if (article.serviceNo !== null) {
+    try {
+      facts = serviceFormFacts(getServiceSchema(article.serviceNo));
+    } catch {
+      facts = undefined;
+    }
+  }
+  const composed = composeArticle(article, facts);
+  const serviceLink = articleServiceLink(article);
+  const related = article.relatedArticles
+    .map((slug) => BLOG_ARTICLES.find((a) => a.slug === slug))
+    .filter(Boolean);
+  writePage(
+    blogPath(article.slug),
+    page({
+      title: `${article.title.bn} | ${SITE_NAME}`,
+      description: article.description.bn,
+      canonicalPath: blogPath(article.slug),
+      jsonLd: [
+        {
+          "@context": "https://schema.org",
+          "@type": "Article",
+          headline: article.title.bn,
+          description: article.description.bn,
+          inLanguage: "bn",
+          datePublished: article.datePublished,
+          author: { "@type": "Organization", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
+          publisher: { "@type": "Organization", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
+          mainEntityOfPage: `${SITE_ORIGIN}${blogPath(article.slug)}`,
+        },
+        ...(composed.faq.length
+          ? [
+              {
+                "@context": "https://schema.org",
+                "@type": "FAQPage",
+                mainEntity: composed.faq.map((item) => ({
+                  "@type": "Question",
+                  name: item.q.bn,
+                  acceptedAnswer: { "@type": "Answer", text: item.a.bn },
+                })),
+              },
+            ]
+          : []),
+        breadcrumbJsonLd([
+          { label: "হোম", path: "/" },
+          { label: "সনদ গাইড", path: "/blog" },
+          { label: article.title.bn },
+        ]),
+      ],
+      body: `${headerHtml}
+    <main>
+      ${breadcrumbs([
+        { label: "হোম", path: "/" },
+        { label: "সনদ গাইড", path: "/blog" },
+        { label: article.title.bn },
+      ])}
+      <article>
+      <h1>${esc(article.title.bn)}</h1>
+      <p lang="en">${esc(article.title.en)}</p>
+      <p>${esc(composed.intro.bn)}</p>
+      ${
+        composed.documents.length || composed.infoFields.length
+          ? `<h2>কী কী লাগবে</h2>
+      ${
+        composed.documents.length
+          ? `<p>ফরমে নিচের নথি যুক্ত করতে হয়:</p><ul>${composed.documents
+              .map(
+                (d) =>
+                  `<li>${esc(d.label.bn)}${d.required ? " (বাধ্যতামূলক)" : " (ঐচ্ছিক)"}${d.description ? ` — ${esc(d.description.bn)}` : ""}</li>`,
+              )
+              .join("")}</ul>`
+          : ""
+      }
+      ${
+        composed.infoFields.length
+          ? `<p>ফরমে নিচের তথ্যগুলো লিখতে হবে: ${esc(composed.infoFields.map((f) => f.bn).join(", "))}।${composed.attachmentsAsked ? " ফরমে চাওয়া হলে প্রয়োজনীয় নথির স্ক্যান বা ছবি যুক্ত করতে হবে।" : ""}</p>`
+          : ""
+      }
+      <p>এছাড়া প্রতিটি অফিস নিজের প্রয়োজনীয় কাগজপত্রের তালিকা সেবার পেজে প্রকাশ করে — আবেদনের আগে আপনার অফিসের তালিকা দেখে নিন।</p>`
+          : ""
+      }
+      ${
+        composed.steps.length
+          ? `<h2>ধাপে ধাপে আবেদনের নিয়ম</h2>
+      <ol>${composed.steps.map((s) => `<li>${esc(s.bn)}</li>`).join("")}</ol>`
+          : ""
+      }
+      <h2>ফি কত?</h2>
+      <p>${esc(FEE_HONESTY.bn)}</p>
+      ${(article.extraSections ?? [])
+        .map(
+          (s) =>
+            `<h2>${esc(s.heading.bn)}</h2>${s.paragraphs.map((p) => `<p>${esc(p.bn)}</p>`).join("")}`,
+        )
+        .join("\n      ")}
+      ${
+        composed.faq.length
+          ? `<h2>সাধারণ প্রশ্ন</h2>
+      ${composed.faq
+        .map((item) => `<article><h3>${esc(item.q.bn)}</h3><p>${esc(item.a.bn)}</p></article>`)
+        .join("\n      ")}`
+          : ""
+      }
+      ${serviceLink ? `<p><a href="${serviceLink.path}">${esc(serviceLink.label.bn)}</a></p>` : ""}
+      ${
+        related.length
+          ? `<h2>আরও গাইড</h2><ul>${related
+              .map((a) => `<li><a href="${blogPath(a.slug)}">${esc(a.title.bn)}</a></li>`)
+              .join("")}</ul>`
+          : ""
+      }
+      </article>
+    </main>
+    ${footerHtml}`,
+    }),
+  );
+}
+
+/* Fee chart (SEO-R1): live per-service fee ranges from the summaries
+ * endpoint when the API answers at build time; otherwise the honest
+ * per-office explanation (the client page loads the same data live). */
+async function loadSummaries() {
+  const base = process.env.SEO_API_BASE ?? "http://127.0.0.1:3041";
+  try {
+    const response = await fetch(`${base}/api/v1/services/summaries`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const rows = Array.isArray(data) ? data : data.items ?? [];
+    const map = new Map();
+    for (const row of rows) {
+      const no = row.serviceNo ?? row.service_no;
+      if (no) map.set(no, row);
+    }
+    console.log(`prerender: fee summaries from API ${base} (${map.size}).`);
+    return map;
+  } catch {
+    console.log("prerender: fee summaries API unreachable — honest fallback chart.");
+    return null;
+  }
+}
+const summaries = await loadSummaries();
+writePage(
+  "/fees",
+  page({
+    title: FEES_SEO.title.bn,
+    description: FEES_SEO.description.bn,
+    canonicalPath: "/fees",
+    jsonLd: [
+      breadcrumbJsonLd([
+        { label: "হোম", path: "/" },
+        { label: "ফি চার্ট" },
+      ]),
+      {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        itemListElement: catalog.map((s, i) => ({
+          "@type": "ListItem",
+          position: i + 1,
+          name: s.name_bn,
+          url: `${SITE_ORIGIN}${servicePath(s.service_no)}`,
+        })),
+      },
+    ],
+    body: `${headerHtml}
+    <main>
+      ${breadcrumbs([{ label: "হোম", path: "/" }, { label: "ফি চার্ট" }])}
+      <h1>সনদ ফি চার্ট</h1>
+      <p>${esc(FEE_HONESTY.bn)}</p>
+      <table>
+        <thead><tr><th>সেবা</th><th>প্রকাশিত ফি</th><th>সেবা প্রদানের সময়</th></tr></thead>
+        <tbody>
+        ${catalog
+          .map((s) => {
+            const row = summaries?.get(s.service_no);
+            const fee = row
+              ? row.feeMinMinor === row.feeMaxMinor
+                ? taka(row.feeMinMinor)
+                : `${taka(row.feeMinMinor)} – ${taka(row.feeMaxMinor)}`
+              : "অফিস এখনও ফি প্রকাশ করেনি";
+            const days = row
+              ? row.daysMin == null
+                ? "—"
+                : row.daysMin === row.daysMax
+                  ? `${bnDigits(row.daysMin)} দিন`
+                  : `${bnDigits(row.daysMin)}–${bnDigits(row.daysMax)} দিন`
+              : "—";
+            return `<tr><th scope="row"><a href="${servicePath(s.service_no)}">${esc(s.name_bn)}</a></th><td>${esc(fee)}</td><td>${esc(days)}</td></tr>`;
+          })
+          .join("\n        ")}
+        </tbody>
+      </table>
+      <p>প্রতিটি সেবার পেজে অফিস অনুযায়ী ফি, জরুরি সার্ভিস, বিতরণ ফি ও প্রয়োজনীয় কাগজপত্র দেখা যায়।</p>
+    </main>
+    ${footerHtml}`,
+  }),
+);
+
+/* Tracking guide (SEO-R1): the status tool plus what each status means. */
+writePage(
+  "/tracking",
+  page({
+    title: TRACKING_SEO.title.bn,
+    description: TRACKING_SEO.description.bn,
+    canonicalPath: "/tracking",
+    jsonLd: [
+      {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        name: TRACKING_SEO.title.bn,
+        url: `${SITE_ORIGIN}/tracking`,
+        about: { "@type": "Organization", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
+      },
+      breadcrumbJsonLd([
+        { label: "হোম", path: "/" },
+        { label: "আবেদনের অবস্থা" },
+      ]),
+    ],
+    body: `${headerHtml}
+    <main>
+      ${breadcrumbs([{ label: "হোম", path: "/" }, { label: "আবেদনের অবস্থা" }])}
+      <h1>আবেদনের অবস্থা দেখুন</h1>
+      <p>${esc(TRACKING_SEO.description.bn)}</p>
+      <form action="/tracking" method="get">
+        <label for="tracking-search">আবেদনের রেফারেন্স নম্বর</label>
+        <input id="tracking-search" name="searchText" required />
+        <button type="submit">অবস্থা দেখুন</button>
+      </form>
+      <p>রেফারেন্স নম্বর জমা দেওয়ার পর প্রাপ্তি ও আপনার অ্যাকাউন্টের আবেদন তালিকায় থাকে। খসড়া আবেদন ট্র্যাক করা যায় না — আগে জমা দিন। ফলাফলে শুধু অবস্থা ও সেবার তথ্য দেখা যায়।</p>
+      <h2>অবস্থাগুলোর মানে</h2>
+      <dl>
+        ${STATUS_GUIDE.map(
+          (s) => `<div><dt><strong>${esc(s.label.bn)}</strong></dt><dd>${esc(s.meaning.bn)}</dd></div>`,
+        ).join("\n        ")}
+      </dl>
+      <p>ইস্যু হওয়া সনদ যাচাই করতে <a href="/verify">সনদ যাচাই</a> পেজ ব্যবহার করুন।</p>
     </main>
     ${footerHtml}`,
   }),
@@ -587,6 +965,10 @@ const urls = [
   "/offices",
   ...offices.map((o) => `/offices/${o.slug}`),
   "/verify",
+  "/tracking",
+  "/fees",
+  "/blog",
+  ...BLOG_ARTICLES.map((a) => blogPath(a.slug)),
 ];
 fs.writeFileSync(
   path.join(dist, "sitemap.xml"),
