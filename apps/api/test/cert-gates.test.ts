@@ -356,7 +356,7 @@ test("W-002 api/demo: approval and issuance succeed with no chairman signature a
   assert.equal(issued.status, 200, JSON.stringify(issued.body));
   assert.equal(issued.body.state, "ISSUED");
   assert.ok(issued.body.certificate?.id, "a certificate is issued even without a signature asset");
-  assert.ok(issued.body.certificate.number.startsWith("DEMO-"), "demo-mode number keeps the DEMO- marker");
+  assert.match(issued.body.certificate.number, /^\d{14}$/, "numbers are plain 14 digits in every mode (Md 5 Dec: no DEMO- marker)");
 });
 
 test("W-002 api/demo: a valid synthetic-signature fixture lets issuance pass", async () => {
@@ -371,7 +371,7 @@ test("W-002 api/demo: a valid synthetic-signature fixture lets issuance pass", a
   );
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   assert.equal(approved.body.state, "ISSUED");
-  assert.ok(approved.body.certificate?.number.startsWith("DEMO-"));
+  assert.match(approved.body.certificate?.number ?? "", /^\d{14}$/, "plain 14-digit number (Md 5 Dec: no DEMO- marker)");
 });
 
 test("W-002 api/demo: a one-sided language pair blocks at submit in demo mode too (R19: earlier than issuance)", async () => {

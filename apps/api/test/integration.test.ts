@@ -730,9 +730,19 @@ test("CER-01 / CER-02 / WAL-01 / WAL-02: concurrent issuance produces one real P
   assert.equal(verified.status, 200);
   assert.equal(verified.body.status, "ISSUED");
   assert.equal(verified.body.demo, true);
+  // Md's verify spec (5 Dec 2026): the public result shows the holder in
+  // full — name, father's name, certificate number, status — with only the
+  // NID (stored masked hint) and mobile (masked server-side) partial.
   assert.deepEqual(Object.keys(verified.body).sort(), [
+    "certificateNumber",
     "demo",
+    "fatherNameBn",
+    "fatherNameEn",
+    "holderNameBn",
+    "holderNameEn",
     "issuedAt",
+    "mobileMasked",
+    "nidMasked",
     "officeBn",
     "officeEn",
     "serviceBn",
@@ -740,7 +750,8 @@ test("CER-01 / CER-02 / WAL-01 / WAL-02: concurrent issuance produces one real P
     "serviceNo",
     "status",
   ]);
-  assert.ok(!JSON.stringify(verified.body).includes(citizen.nameEn));
+  assert.equal(verified.body.holderNameEn, citizen.nameEn);
+  assert.equal(verified.body.holderNameBn, citizen.nameBn);
   const c = await admin.query(
     "SELECT count(*)::int n FROM certificates WHERE application_id=$1",
     [parked.id],
@@ -1251,9 +1262,9 @@ test("CER-01: current resident PDFs contain the residency and genuine bn/en/bili
       "data:image/png;base64,DEMO",
       6,
     );
-    // W-001: a demo document marks itself demo, in both languages.
-    assert.ok(html.includes(DEMO_BANNER_BN), "Bengali demo banner");
-    assert.ok(html.includes(DEMO_BANNER_EN), "English demo banner");
+    // Md 5 Dec 2026: no demo wording on any document, in any mode.
+    assert.ok(!html.includes(DEMO_BANNER_BN), "no Bengali demo banner");
+    assert.ok(!html.includes(DEMO_BANNER_EN), "no English demo banner");
     const body = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)![1]!;
     assert.ok(html.includes(`data-delivery-language="${language}"`));
     if (language !== "en") {

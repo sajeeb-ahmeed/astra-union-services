@@ -120,7 +120,7 @@ test("certno: new certificate numbers are DDMM + 10 random digits, never duplica
     assert.match(official, /^\d{14}$/, "official number is 14 digits");
     assert.equal(official.slice(0, 4), dhakaDayMonthStamp(), "prefix is today's Dhaka DDMM");
     delete process.env.ISSUANCE_MODE;
-    assert.match(newCertificateNumber(), /^DEMO-\d{14}$/, "test-mode number keeps the DEMO- marker over 14 digits");
+    assert.match(newCertificateNumber(), /^\d{14}$/, "numbers are plain 14 digits in every mode (Md 5 Dec: no DEMO- marker)");
   } finally {
     if (previous === undefined) delete process.env.ISSUANCE_MODE;
     else process.env.ISSUANCE_MODE = previous;
@@ -607,7 +607,7 @@ test("certno: one issuance stores both languages under one 14-digit number; lega
   const approved = await req("POST", `/applications/${id}/transition`, { action: "approve" }, "approver");
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   const certificate = approved.body.certificate;
-  assert.match(certificate.number, /^DEMO-\d{14}$/, "test-mode number keeps the DEMO- marker over 14 digits (CERTNO-DDMM)");
+  assert.match(certificate.number, /^\d{14}$/, "numbers are plain 14 digits in every mode (CERTNO-DDMM; Md 5 Dec: no DEMO- marker)");
   const digits = certificate.number.replace(/\D/g, "");
   assert.equal(digits.length, 14);
   assert.equal(digits.slice(0, 4), dhakaDayMonthStamp(), "the number starts with today's Dhaka DDMM");
@@ -656,7 +656,7 @@ test("certno: an already-issued 16-digit CERTNO-01 number still verifies after C
   const approved = await req("POST", `/applications/${id}/transition`, { action: "approve" }, "approver");
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
   const certificate = approved.body.certificate;
-  assert.match(certificate.number, /^DEMO-\d{14}$/, "new issuance mints the 14-digit CERTNO-DDMM format");
+  assert.match(certificate.number, /^\d{14}$/, "new issuance mints the plain 14-digit CERTNO-DDMM format (Md 5 Dec: no DEMO- marker)");
   // Simulate a pre-CERTNO-DDMM issued row: rewrite the stored number to a
   // 16-digit CERTNO-01 value (fixture date, never minted) and prove the
   // by-number lookup still resolves it — plain and grouped.

@@ -195,7 +195,8 @@ test(
       await visitor.locator("#home-tab-verify").click();
       await visitor.locator("#home-verify-input").fill(certificate.number);
       await Promise.all([visitor.waitForURL(/\/verify\?searchText=/), visitor.locator("#home-verify-input").press("Enter")]);
-      await visitor.getByText("This is not an official certificate", { exact: true }).waitFor();
+      // Md's verify spec (5 Dec 2026): valid/cancelled verdict, holder in full.
+      await visitor.getByText("This certificate is valid", { exact: true }).waitFor();
       await publicContext.close();
       await context.close();
       assert.deepEqual(errors, []);

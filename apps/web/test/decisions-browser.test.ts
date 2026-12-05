@@ -155,7 +155,8 @@ test("Decisions in the browser: the Chairman rejects (citizen sees the reason) a
     await visitor.locator("#home-tab-verify").click();
     await visitor.locator("#home-verify-input").fill(certificate.number);
     await Promise.all([visitor.waitForURL(/\/verify\?searchText=/), visitor.locator("#home-verify-input").press("Enter")]);
-    await visitor.getByText("This certificate has been revoked", { exact: true }).waitFor();
+    // Md's verify spec (5 Dec 2026): a REVOKED certificate reads "cancelled".
+    await visitor.getByText("This certificate has been cancelled", { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

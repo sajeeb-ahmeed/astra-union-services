@@ -13,13 +13,10 @@ import {
 } from "../src/demo-notice.js";
 
 // ISSUANCE_MODE gate (default "demo"): health reports OFFICIAL only when
-// the variable is exactly "official". W-001 (Phase 4 Stage 1): demo
-// certificates DO carry demo wording — a banner + "not an official
-// certificate" line in Bengali and English, plus a DEMO watermark — while
-// official certificates carry none of it. (The old assertion below that
-// demo mode carries NO demo wording encoded the W-001 bug itself and was
-// reversed with the fix; the 17 Nov 2026 owner purge it cited is superseded
-// for demo mode. Official mode stays clean.) Env is restored after every test.
+// the variable is exactly "official". Md 5 Dec 2026: all demo /
+// non-government wording removed — certificates carry NO demo banner,
+// notice or watermark in any mode (demoMarksOnDocuments is always false;
+// this reverses the W-001 marking rule). Env is restored after every test.
 let server: ReturnType<typeof app.listen>;
 let base: string;
 
@@ -75,19 +72,18 @@ test("issuance mode: health reports DEMO_ONLY by default and OFFICIAL when gated
   assert.equal(again.mode, "DEMO_ONLY");
 });
 
-test("issuance mode: template 6 demo certificate carries the demo banner, watermark and not-official lines (W-001)", () => {
+test("issuance mode: template 6 certificate carries no demo banner, watermark or not-official lines in any mode (Md 5 Dec 2026)", () => {
   delete process.env.ISSUANCE_MODE;
   const html = renderCertificateHtml(residentInput, qr, 6);
-  // W-001: the old assertion here (no demo wording in demo mode) encoded
-  // the bug — a demo PDF with no unofficial marking could be mistaken for
-  // an official certificate. Demo mode now marks the document in Bengali
-  // AND English, banner + watermark + honesty line.
-  assert.ok(html.includes('class="demo-banner"'), "demo banner box present");
-  assert.ok(html.includes(DEMO_BANNER_BN), "Bengali demo banner");
-  assert.ok(html.includes(DEMO_BANNER_EN), "English demo banner");
-  assert.ok(html.includes(DEMO_NOTICE_BN), "Bengali not-official line");
-  assert.ok(html.includes(DEMO_NOTICE_EN), "English not-official line");
-  assert.ok(html.includes('<div class="watermark">DEMO</div>'), "DEMO watermark");
+  // Md 5 Dec 2026: all demo / non-government wording removed — no banner,
+  // notice or watermark on any document, in any mode (demoMarksOnDocuments
+  // is always false). This reverses the W-001 marking rule.
+  assert.ok(!html.includes('class="demo-banner"'), "no demo banner box");
+  assert.ok(!html.includes(DEMO_BANNER_BN), "no Bengali demo banner");
+  assert.ok(!html.includes(DEMO_BANNER_EN), "no English demo banner");
+  assert.ok(!html.includes(DEMO_NOTICE_BN), "no Bengali not-official line");
+  assert.ok(!html.includes(DEMO_NOTICE_EN), "no English not-official line");
+  assert.ok(!html.includes('<div class="watermark">DEMO</div>'), "no DEMO watermark");
   assert.ok(html.includes("Approved details"));
   assert.ok(html.includes("Verify status"));
   assert.ok(html.includes("The details above come from the approved application."));

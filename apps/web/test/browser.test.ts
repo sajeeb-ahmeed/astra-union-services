@@ -401,13 +401,14 @@ test(
       await anonymous.addInitScript(() => { if (!localStorage.getItem("astra.language")) localStorage.setItem("astra.language", "en"); });
       const verify = await anonymous.newPage();
       await verify.goto(certificate.verificationUrl);
-      // HOME-REDESIGN-01: the public verify page answers with a verdict
-      // sentence, not the old status badge — and this stack issues
-      // DEMO-mode certificates, so the correct verdict is the demo one.
-      await verify.getByText("This is not an official certificate", { exact: true }).waitFor();
-      assert.equal(
-        await verify.getByText("Karim Uddin", { exact: true }).count(),
-        0,
+      // Md's verify spec (5 Dec 2026): the public verify page answers with a
+      // valid/cancelled verdict, then the holder in full — no demo verdict,
+      // no masked name (the old "This is not an official certificate" demo
+      // verdict and QA-06 masking are gone).
+      await verify.getByText("This certificate is valid", { exact: true }).waitFor();
+      assert.ok(
+        (await verify.getByText("Karim Uddin", { exact: true }).count()) >= 1,
+        "the holder's full name is shown (Md 5 Dec verify spec)",
       );
       await verify.screenshot({
         path: "execution/screenshots/public-verification.png",
