@@ -7,6 +7,16 @@ import { chromium, type Browser, type APIRequestContext, type Page } from "playw
 import { goToWorkspacePage } from "./fixtures/workspace-nav.js";
 import catalog from "../src/service-catalog.js";
 
+const pickOffice = async (scope: any, text: string) => {
+  // Part 2 P3 (Md approved 5 Dec): the service page shows one office at a time, chosen from a picker.
+  await scope.locator("#service-office-select, .service-office-entry, .service-office-unpublished").first().waitFor({ timeout: 15000 });
+  const select = scope.locator("#service-office-select");
+  if (await select.count()) {
+    const value = await select.locator("option", { hasText: text }).first().getAttribute("value");
+    await select.selectOption(value);
+  }
+};
+
 const origin = "http://127.0.0.1:5173";
 async function browserInstance(): Promise<Browser> {
   const local = path.join(process.env.LOCALAPPDATA || "", "ms-playwright");
@@ -103,6 +113,7 @@ test(
         "the category leads the detail page eyebrow",
       );
       const info = detail.locator(".service-office-info");
+      await pickOffice(info, nameEn);
       const mine = info.locator(".service-office-entry").filter({ hasText: nameEn });
       await mine.waitFor();
       const mineText = await mine.innerText();
@@ -117,6 +128,7 @@ test(
       );
       // A seeded office that never published collapses to a one-line muted
       // row (REFINEMENT-02 P1-6) instead of showing invented values.
+      await pickOffice(info, "Alpha Union");
       const alpha = info.locator(".service-office-unpublished").filter({ hasText: "Alpha Union" });
       await alpha.waitFor();
       const alphaText = await alpha.innerText();

@@ -110,6 +110,17 @@ test(
         (await citizen.locator(".service-eligibility").textContent())?.includes("Who can apply for this service has not been published yet."),
         "eligibility must render the not-published state, never invented requirements",
       );
+      // The picker shows one office at a time: choose the first office that has
+      // not published its fee/time/documents for this service.
+      await citizen.locator("#service-office-select, .service-office-unpublished").first().waitFor({ timeout: 15000 });
+      const officeSelect = citizen.locator("#service-office-select");
+      if (await officeSelect.count()) {
+        const values = await officeSelect.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).filter(Boolean));
+        for (const value of values) {
+          await officeSelect.selectOption(value);
+          if (await citizen.locator(".service-office-unpublished").count()) break;
+        }
+      }
       await citizen.locator(".service-office-unpublished").first().waitFor({ timeout: 15000 });
       const unpublished = citizen.locator(".service-office-unpublished");
       assert.ok((await unpublished.count()) >= 1, "expected at least one unpublished office row for Trade Licence");
