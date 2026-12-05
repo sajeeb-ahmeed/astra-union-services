@@ -1,4 +1,4 @@
-**PICTURE (batch 2)** |**PICTURE (batch 2)** |**PICTURE (batch 2)** |**PICTURE (batch 2)** |# Part C — whole-site UI/UX refinement: screen list and per-page plan (for Md's approval)
+# Part C — whole-site UI/UX refinement: screen list and per-page plan (for Md's approval)
 
 Status: **PLAN ONLY — nothing in this list is implemented.** Md's rule (3 Dec
 2026): numbered screen list → per-page improvement plan + design picture beside
@@ -133,15 +133,15 @@ current screenshot + design picture ready, waiting for Md · **APPROVED** /
 | # | Screen | Where | Improvement plan (look only) | Status |
 | - | ------ | ----- | ---------------------------- | ------ |
 | P1 | Home | `/` | Waits for Md's concept pick (D classic / E modern / F spacious govt). Not built until he picks. | **WAITING FOR CONCEPT** |
-| P2 | Services | `/services` | Category tabs + search on one row; equal-height cards with fee-from, days, document count; Bangla digits in Bangla mode. | PLAN |
-| P3 | Service detail | `/services/:slug` | Fee table (office fee + platform fee per language, owner's labels), documents only as the office published them, steps 1–4, sticky "আবেদন করুন" on mobile. | PLAN |
-| P4 | Service not found | `/services/<unknown>` | Plain message, search box, link to the 47-service list (no dead end). | PLAN |
-| P5 | Offices | `/offices` | Division → district → upazila filter row; list rows with hours and contact; empty state with next step. | PLAN |
-| P6 | Office detail | `/offices/:id` | Header band with office name and seal area; services offered; hours/contact card. | PLAN |
-| P7 | Tracking | `/tracking` | One large input; timeline of states with dates and "what happens next". | PLAN |
-| P8 | Verify form | `/verify` | One large input (spaces/dashes accepted), QR hint, 14-digit format hint. | PLAN |
-| P9 | Verify result (token) | `/verify/:token` | Seal-style valid/invalid banner, masked applicant, issue date, office. | PLAN |
-| P10 | Verify result (number) | `/verify?number=` | Same card as P9 so both paths look identical. | PLAN |
+| P2 | Services | `/services` | Category tabs + search on one row; equal-height cards with fee-from, days, document count; Bangla digits in Bangla mode. | **BUILT (batch 2)** |
+| P3 | Service detail | `/services/:slug` | Fee table (office fee + platform fee per language, owner's labels), documents only as the office published them, steps 1–4, sticky "আবেদন করুন" on mobile. | **BUILT (batch 2)** |
+| P4 | Service not found | `/services/<unknown>` | Plain message, search box, link to the 47-service list (no dead end). | **BUILT (batch 2)** |
+| P5 | Offices | `/offices` | Division → district → upazila filter row; list rows with hours and contact; empty state with next step. | **BUILT (batch 2)** |
+| P6 | Office detail | `/offices/:id` | Header band with office name and seal area; services offered; hours/contact card. | **PICTURE (batch 3)** |
+| P7 | Tracking | `/tracking` | One large input; timeline of states with dates and "what happens next". | **PICTURE (batch 3)** |
+| P8 | Verify form | `/verify` | One large input (spaces/dashes accepted), QR hint, 14-digit format hint. | **PICTURE (batch 3)** |
+| P9 | Verify result (token) | `/verify/:token` | Seal-style valid/invalid banner, masked applicant, issue date, office. | **PICTURE (batch 3)** |
+| P10 | Verify result (number) | `/verify?number=` | Same card as P9 so both paths look identical. | **PICTURE (batch 3)** |
 | P11 | Notices | `/notices` | Dated list, category pill, attachment icon, newest first. | PLAN |
 | P12 | Help / FAQ | `/help` | Accordion FAQ grouped by task; contact block; AI widget entry. | PLAN |
 | P13 | Guide | `/guide` | Step cards with screenshots; video grid where published. | PLAN |
@@ -221,9 +221,13 @@ current screenshot + design picture ready, waiting for Md · **APPROVED** /
 Count: 19 + 8 + 11 + 16 + 11 = **65**. The সহায়িকা AI widget (E1 above) is
 shared by all of them and is in batch 1.
 
+## Batch 3 (5 Dec 2026)
+
+P6 Office detail · P7 Tracking · P8 Verify form · P9 Verify result (token) · P10 Verify result (number). Current vs proposed at 1440/390 are in `docs/evidence/part2-2026-12-05/batch3/`. **Not built**; waiting for Md (P6 layout, P6 price-table grouping and the P7 status line need explicit confirmation).
+
 ## Batch 2 (5 Dec 2026)
 
-P2 Services · P3 Service detail · P4 Service not found · P5 Offices — current vs proposed at 1440/390 in `docs/evidence/part2-2026-12-05/batch2/`. **Not built**; waiting for Md.
+P2 Services · P3 Service detail · P4 Service not found · P5 Offices — current vs proposed at 1440/390 in `docs/evidence/part2-2026-12-05/batch2/`. Md approved all four (and the P3 order, P3 picker and P5 phone-filter confirmations); **BUILT**, see the batch-2 sheet.
 
 ## Batch 1 (proposed in this doc on 3 Dec, confirmed by Md 5 Dec)
 
