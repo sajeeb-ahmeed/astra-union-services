@@ -159,6 +159,10 @@ function CertificateVerification({
                         ],
                         [{ bn: "জাতীয় পরিচয়পত্র নম্বর", en: "NID number" }, verification.nidMasked ? localDigits(verification.nidMasked, language) : null],
                         [{ bn: "মোবাইল নম্বর", en: "Mobile number" }, verification.mobileMasked ? localDigits(verification.mobileMasked, language) : null],
+                        // QA Fix 3 (C-3): the stored SHA-256 of the issued PDF
+                        // bytes, so a presented copy can be compared.
+                        [{ bn: "সনদের PDF হ্যাশ (SHA-256)", en: "Certificate PDF hash (SHA-256)" }, verification.pdfSha256 ?? null],
+                        [{ bn: "ইংরেজি সনদের PDF হ্যাশ (SHA-256)", en: "English certificate PDF hash (SHA-256)" }, verification.pdfEnSha256 && verification.pdfEnSha256 !== verification.pdfSha256 ? verification.pdfEnSha256 : null],
                       ] as Array<[{ bn: string; en: string }, React.ReactNode]>
                     )
                       .filter(([, content]) => content !== null && content !== undefined && content !== "")
@@ -263,8 +267,12 @@ function takeLoginPrefill(): { type: "email" | "mobile"; identifier: string } | 
 }
 function SignedOutPortal({
   onLogin,
+  signedIn = false,
 }: {
   onLogin: (session: any) => void;
+  /** QA Fix 7 (L-3): public pages also render for signed-in users
+      (QA-04); their CTAs must not send them back to login. */
+  signedIn?: boolean;
 }) {
   useLanguage();
   // REG-UX Phase 1: the signup screen hands over how the new account signs in
@@ -567,7 +575,7 @@ function SignedOutPortal({
     );
   return (
     <AsyncPanel>
-      <PublicPortal onNavigate={clearLoginSecrets} login={loginForm} />
+      <PublicPortal onNavigate={clearLoginSecrets} login={loginForm} signedIn={signedIn} />
     </AsyncPanel>
   );
 }
@@ -758,6 +766,7 @@ function SessionApp() {
   if (!session || PUBLIC_WHILE_SIGNED_IN.test(location.pathname))
     return (
       <SignedOutPortal
+        signedIn={!!session}
         onLogin={(next) => {
           // PORTAL-C: the workspace routes by hash; after signing in on
           // /login (or /register) the address no longer says "login".

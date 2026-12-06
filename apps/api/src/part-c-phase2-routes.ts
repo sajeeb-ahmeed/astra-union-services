@@ -338,7 +338,7 @@ partCPhase2Router.put(
     } else {
       await pool.query(
         `INSERT INTO service_global_controls(service_no, enabled, default_charter_days, updated_by, updated_at)
-         VALUES($1, COALESCE($2, true), COALESCE($3, 7), $4, now())
+         VALUES($1, COALESCE($2, true), $3, $4, now())
          ON CONFLICT (service_no)
          DO UPDATE SET
            enabled = COALESCE($2, service_global_controls.enabled),
@@ -771,7 +771,12 @@ partCPhase2Router.put(
   }),
 );
 
-const csvCell = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+const csvCell = (v: unknown) => {
+  let text = String(v ?? "");
+  // Pentest XSS-3: same formula-injection guard as payments.ts csvCell.
+  if (/^[\s]*[=+\-@\t\r\n]/.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+};
 
 partCPhase2Router.get(
   "/owner/reports/export",

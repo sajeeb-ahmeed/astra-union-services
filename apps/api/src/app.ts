@@ -63,6 +63,8 @@ import {
   decryptNumber,
   duplicateNumberError,
   maskIdentityNumber,
+  protectPayloadIdentity,
+  revealPayloadIdentity,
   type CitizenDetails,
 } from "./citizen-data.js";
 import {
@@ -228,6 +230,10 @@ if (sharedRateLimitsEnabled()) {
   });
   app.use("/api/v1/verify", sharedPublicLimiter.middleware());
   app.use("/api/v1/track", sharedPublicLimiter.middleware());
+  // Pentest M-4: the verify-enhanced alias gets the same public limiter.
+  app.use("/api/v1/public/verify-enhanced", sharedPublicLimiter.middleware());
+  // QA Fix 3 (C-3): the PDF-compare endpoint gets the same public limiter.
+  app.use("/api/v1/public/verify-pdf", sharedPublicLimiter.middleware());
 }
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -718,7 +724,7 @@ app.get(
 app.get(
   "/api/v1/services",
   wrap(async (_req, res) => {
-    let ctrlMap = new Map<number, { enabled: boolean; charterDays: number }>();
+    let ctrlMap = new Map<number, { enabled: boolean; charterDays: number | null }>();
     try {
       const rows = (
         await pool.query(
@@ -728,7 +734,11 @@ app.get(
       ctrlMap = new Map(
         rows.map((r) => [
           Number(r.service_no),
-          { enabled: Boolean(r.enabled), charterDays: Number(r.default_charter_days ?? 7) },
+          {
+            enabled: Boolean(r.enabled),
+            // QA Fix 2 (C-2): no seed default masquerading as published days.
+            charterDays: r.default_charter_days == null ? null : Number(r.default_charter_days),
+          },
         ]),
       );
     } catch {
@@ -845,6 +855,55 @@ app.get(
   }),
 );
 /**
+ * QA Fix 3 (C-3): compare a presented PDF against the hash stored at
+ * issuance. The certificate number identifies the record (same
+ * normalisation and per-number failure budget as the by-number lookup);
+ * the presented bytes are hashed here and never stored.
+ */
+app.post(
+  "/api/v1/public/verify-pdf",
+  wrap(async (req, res) => {
+    const raw = typeof req.body?.number === "string" ? req.body.number : "";
+    const number = raw
+      .trim()
+      .replace(/[০-৯]/g, (d: string) => String("০১২৩৪৫৬৭৮৯".indexOf(d)))
+      .toUpperCase();
+    if (!/^[A-Z0-9][A-Z0-9 -]{3,79}$/.test(number))
+      fail(404, "NOT_FOUND", "Verification record not found.");
+    const pdfBase64 = typeof req.body?.pdfBase64 === "string" ? req.body.pdfBase64 : "";
+    if (!pdfBase64 || pdfBase64.length > 3_500_000 || !/^[A-Za-z0-9+/=\s]+$/.test(pdfBase64))
+      fail(422, "PDF_REQUIRED", "Present the certificate PDF (base64) to compare it.");
+    const bytes = Buffer.from(pdfBase64, "base64");
+    if (!bytes.length || bytes.subarray(0, 4).toString("latin1") !== "%PDF")
+      fail(422, "PDF_INVALID", "The presented file is not a PDF.");
+    const digitsOnly = number.replace(/\D/g, "");
+    const wellFormedDigits = digitsOnly.length === 14 || digitsOnly.length === 16;
+    const budgetKey = wellFormedDigits ? digitsOnly : number;
+    if (await lookupBudget.blocked(budgetKey))
+      fail(429, "VERIFY_RATE_LIMIT", "Too many failed lookups for this number. Try again later.");
+    const candidates = wellFormedDigits ? [number, digitsOnly, `DEMO-${digitsOnly}`] : [number];
+    let holder: any = null;
+    for (const candidate of candidates) {
+      holder = (await pool.query("SELECT * FROM public_verify_holder($1, $2)", [null, candidate])).rows[0];
+      if (holder) break;
+    }
+    if (!holder) {
+      await lookupBudget.recordFailure(budgetKey);
+      fail(404, "NOT_FOUND", "Verification record not found.");
+    }
+    await lookupBudget.clear(budgetKey);
+    const computedSha256 = digest(bytes);
+    const matchedLanguage =
+      computedSha256 === holder.pdf_sha256 ? "bn" : computedSha256 === holder.pdf_en_sha256 ? "en" : null;
+    res.json({
+      match: matchedLanguage !== null,
+      matchedLanguage,
+      computedSha256,
+      storedSha256: { bn: holder.pdf_sha256 ?? null, en: holder.pdf_en_sha256 ?? null },
+    });
+  }),
+);
+/**
  * Md's verify-page spec (5 Dec 2026): the public result shows the holder in
  * full — name, father's name and the certificate number. Only the NID and the
  * mobile number stay masked: the NID comes as the stored, already-masked hint
@@ -861,6 +920,10 @@ async function verifyHolder(tokenDigest: string | null, number: string | null) {
     fatherNameEn: h?.father_name_en ?? null,
     nidMasked: h?.nid_hint ?? null,
     mobileMasked: maskMobile(h?.contact_mobile),
+    // QA Fix 3 (C-3): the stored content hashes, published so a presented
+    // copy can be compared (see POST /public/verify-pdf).
+    pdfSha256: h?.pdf_sha256 ?? null,
+    pdfEnSha256: h?.pdf_en_sha256 ?? null,
   };
 }
 /** "01912342420" -> "019****2420": the first three and last four digits only. */
@@ -969,7 +1032,13 @@ app.post(
         ).rows[0]?.email ?? "";
     }
     // Same limit for every identifier kind, keyed by the identifier itself (not only by address).
-    const identifierKey = `${kind}:${normalized ?? "invalid"}`;
+    // Pentest M-1: the key is persisted in rate_limit_buckets (shared mode),
+    // so it must never be the raw NID/mobile/email. Non-email identifiers
+    // reuse the secret-keyed HMAC digest; email/invalid input use SHA-256.
+    const identifierKey =
+      kind !== "email" && normalized && identifiersAvailable()
+        ? identifierDigest(kind, normalized)
+        : digest(`${kind}:${normalized ?? "invalid"}`);
     // S-014: resolve the account for the audit row when it exists (null
     // for unknown identifiers — the failure is still logged, without the
     // identifier value, which is never logged).
@@ -2280,7 +2349,9 @@ app.post(
         [
           effectiveTenantId,
           r.id,
-          JSON.stringify(data.payload),
+          // QA Fix 6 (C-5): identity numbers are stored as cipher; the
+          // payload hash stays over the logical (plaintext) payload.
+          JSON.stringify(protectPayloadIdentity(data.payload, effectiveTenantId!)),
           digest(stablePayload(data.payload)),
           a.userId,
         ],
@@ -2383,12 +2454,17 @@ app.get(
           : payload;
       const versions = (
         await db.query(
-          "SELECT version,payload,payload_hash,created_at FROM application_payload_versions WHERE application_id=$1 ORDER BY version",
+          "SELECT version,payload,payload_hash,created_at,tenant_id FROM application_payload_versions WHERE application_id=$1 ORDER BY version",
           [r.id],
         )
       ).rows
         .map(camelRow)
-        .map((v: any) => ({ ...v, payload: maskForStaff(v.payload) }));
+        .map((v: any) => ({
+          ...v,
+          // QA Fix 6 (C-5): stored cipher is revealed in memory, then the
+          // staff mask applies exactly as before.
+          payload: maskForStaff(revealPayloadIdentity(v.payload, v.tenantId)),
+        }));
       return {
         application: { ...applicationRow, ...charterDeadline(applicationRow) },
         order: await getApplicationOrder(db, r.id),
@@ -2571,12 +2647,13 @@ app.post(
           ).rowCount
         )
           fail(422, "SERVICE_DISABLED", "Service is disabled.");
-        const original = (
+        const originalRow = (
           await db.query(
-            "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+            "SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2",
             [id, parent.approved_version],
           )
-        ).rows[0].payload;
+        ).rows[0];
+        const original = revealPayloadIdentity(originalRow.payload, originalRow.tenant_id);
         const carried = { ...(d.payload ?? original) };
         // REFMATCH (28 Nov 2026): the reference trade form has no
         // previous-licence fields — the renewal lineage (renewal_links)
@@ -2744,7 +2821,7 @@ app.post(
           [
             a.tenantId,
             child.id,
-            JSON.stringify(payload),
+            JSON.stringify(protectPayloadIdentity(payload, a.tenantId!)),
             digest(stablePayload(payload)),
             a.userId,
           ],
@@ -2850,12 +2927,13 @@ app.post(
             "REAPPLY_SOURCE_INVALID",
             "Only a rejected application can be re-applied for.",
           );
-        const sourcePayload = (
+        const sourceRow = (
           await db.query(
-            "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+            "SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2",
             [id, original.latest_version],
           )
-        ).rows[0].payload;
+        ).rows[0];
+        const sourcePayload = revealPayloadIdentity(sourceRow.payload, sourceRow.tenant_id);
         const carried = { ...(d.payload ?? sourcePayload) };
         // Carry the payload onto the current schema when it validates there;
         // otherwise keep it on the pinned version, as a partial draft when it
@@ -2928,7 +3006,7 @@ app.post(
           [
             a.tenantId,
             child.id,
-            JSON.stringify(payload),
+            JSON.stringify(protectPayloadIdentity(payload, a.tenantId!)),
             digest(stablePayload(payload)),
             a.userId,
           ],
@@ -2995,12 +3073,15 @@ app.patch(
         typeof data.payload.nid_number === "string" &&
         data.payload.nid_number.includes("•")
       ) {
-        const stored = (
+        const storedRow = (
           await db.query(
-            "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+            "SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2",
             [r.id, r.latest_version],
           )
-        ).rows[0]?.payload;
+        ).rows[0];
+        const stored = storedRow
+          ? revealPayloadIdentity(storedRow.payload, storedRow.tenant_id)
+          : undefined;
         if (
           stored &&
           typeof stored.nid_number === "string" &&
@@ -3024,7 +3105,7 @@ app.patch(
           a.tenantId,
           r.id,
           version,
-          JSON.stringify(data.payload),
+          JSON.stringify(protectPayloadIdentity(data.payload, a.tenantId!)),
           digest(stablePayload(data.payload)),
           a.userId,
         ],
@@ -3097,12 +3178,13 @@ async function prepareIssuance(
       fail(409, "APPROVAL_REQUIRED", stateMessage);
     await validateApplicationOrder(db, r, undefined, true);
     await validateRenewalSource(db, r.id);
-    const payload = (
+    const payloadRow = (
       await db.query(
-        "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+        "SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2",
         [id, r.latest_version],
       )
-    ).rows[0].payload;
+    ).rows[0];
+    const payload = revealPayloadIdentity(payloadRow.payload, payloadRow.tenant_id);
     await validateAttachmentReferences(db, payload, r.citizen_id, true);
     const schema = (
       await db.query(
@@ -3279,12 +3361,13 @@ async function finalizeIssuance(
         fail(409, "APPROVAL_REQUIRED", opts.stateMessage);
       await validateApplicationOrder(db, r, undefined, true);
       await validateRenewalSource(db, r.id);
-      const currentPayload = (
+      const currentRow = (
         await db.query(
-          "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+          "SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2",
           [id, r.latest_version],
         )
-      ).rows[0].payload;
+      ).rows[0];
+      const currentPayload = revealPayloadIdentity(currentRow.payload, currentRow.tenant_id);
       await validateAttachmentReferences(db, currentPayload, r.citizen_id, true);
       // Phase 3B: no money moves at issuance — the fee was settled at submit (billing.ts) and
       // no subscription is required here. The only money-adjacent gate left is that the office
@@ -3298,7 +3381,7 @@ async function finalizeIssuance(
       if (!config) fail(422, "SERVICE_DISABLED", "Service is disabled.");
       const c = (
         await db.query(
-          "INSERT INTO certificates(id,tenant_id,application_id,number,service_no,token_hash,pdf,pdf_en,issued_by,template_version,languages,format_id,format_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *",
+          "INSERT INTO certificates(id,tenant_id,application_id,number,service_no,token_hash,pdf,pdf_en,issued_by,template_version,languages,format_id,format_version,pdf_sha256,pdf_en_sha256) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *",
           [
             meta.certId,
             a.tenantId,
@@ -3313,6 +3396,10 @@ async function finalizeIssuance(
             opts.issuance.languages,
             meta.format?.formatId ?? null,
             meta.format?.version ?? null,
+            // QA Fix 3 (C-3): content hash of the final PDF bytes, stored
+            // with the record so a presented copy can be compared.
+            meta.pdf ? digest(meta.pdf) : null,
+            meta.pdfEn ? digest(meta.pdfEn) : null,
           ],
         )
       ).rows[0];
@@ -3657,12 +3744,13 @@ app.post(
       const r = await loadApplication(db, String(req.params.id), a, true);
       let next: string;
       if (["submit", "resubmit"].includes(data.action)) {
-        const payload = (
+        const payloadRow = (
           await db.query(
-            "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+            "SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2",
             [r.id, r.latest_version],
           )
-        ).rows[0].payload;
+        ).rows[0];
+        const payload = revealPayloadIdentity(payloadRow.payload, payloadRow.tenant_id);
         // W-013: final submission enforces FULL validation. A partial draft
         // reaches here without ever having passed it, so this is the gate
         // that makes partial drafts safe — an invalid payload stays a draft.
@@ -3837,12 +3925,13 @@ app.post(
           fail(409, "STATE_CONFLICT", "Unsupported application action.");
       }
       if (["submit", "resubmit"].includes(data.action)) {
-        const payload = (
+        const payloadRow = (
           await db.query(
-            "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+            "SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2",
             [r.id, r.latest_version],
           )
-        ).rows[0].payload;
+        ).rows[0];
+        const payload = revealPayloadIdentity(payloadRow.payload, payloadRow.tenant_id);
         await validateAttachmentReferences(db, payload, r.citizen_id, true);
       }
       // Phase 3B: the application's fee is settled inside this same transaction, at its
@@ -3861,12 +3950,15 @@ app.post(
         ).rows[0];
         // Part B: with no order snapshot the language is the form's own choice
         // (language_bn / language_en), never a silent "bn" for a both-language application.
-        const submittedPayload = (
+        const submittedRow = (
           await db.query(
-            "SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2",
+            "SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2",
             [r.id, r.latest_version],
           )
-        ).rows[0]?.payload;
+        ).rows[0];
+        const submittedPayload = submittedRow
+          ? revealPayloadIdentity(submittedRow.payload, submittedRow.tenant_id)
+          : undefined;
         const langs = (data.certificateLanguages ??
           snapshot?.certificate_language ??
           effectiveDeliveryLanguage(submittedPayload) ??

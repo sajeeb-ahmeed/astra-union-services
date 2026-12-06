@@ -380,7 +380,6 @@ export function computeFeeTotalsFromRow(
     union_fee_en_minor?: number;
     charter_days?: number;
     union_charter_days?: number;
-    default_charter_days?: number | null;
   } | null,
   /** Part B: the platform fee the submit charges (platform-fee.ts), per language choice. */
   platform: { bnMinor: number; enMinor: number; bilingualMinor: number },
@@ -409,17 +408,17 @@ export function computeFeeTotalsFromRow(
     emergencySurchargeBdt: minorToBdt(row?.emergency_surcharge_minor ?? 0),
     digitalCopyFeeBdt: minorToBdt(row?.digital_copy_fee_minor ?? 0),
     officeCollectionFeeBdt: minorToBdt(row?.office_collection_fee_minor ?? 0),
-    // Part A #1 report: this used to fall back to a hardcoded 7 — the "৭ কর্মদিবস"
-    // on every fee card came from code, not system data. Now: union days →
-    // office policy → owner default (service_global_controls) → none.
+    // QA Fix 2 (C-2): days come only from published office content —
+    // per-union config → office charter days → none. The platform
+    // default (service_global_controls.default_charter_days, seeded 7
+    // by migration 098) is NEVER presented as published fact; the
+    // prose layer says "not published" when this is null.
     charterDays:
       row?.union_charter_days && row.union_charter_days > 0
         ? row.union_charter_days
         : row?.charter_days && row.charter_days > 0
           ? row.charter_days
-          : row?.default_charter_days && row.default_charter_days > 0
-            ? row.default_charter_days
-            : null,
+          : null,
   };
 }
 
@@ -615,9 +614,6 @@ export async function buildFeeCardForService(
       ).rows[0] ?? null;
   }
 
-  const globalControl = (
-    await pool.query("SELECT default_charter_days FROM service_global_controls WHERE service_no = $1", [serviceNo])
-  ).rows[0];
   // Part A #2 + Part B: the same resolver the fee step and the submit use.
   const tenantId = auth?.tenantId ?? null;
   const charges = await chargeSettings(pool);
@@ -631,7 +627,6 @@ export async function buildFeeCardForService(
     {
       ...(selected ?? {}),
       ...(unionConfigRow ?? {}),
-      default_charter_days: globalControl?.default_charter_days ?? null,
     },
     { bnMinor: qBn.totalMinor, enMinor: qEn.totalMinor, bilingualMinor: qBoth.totalMinor },
   );

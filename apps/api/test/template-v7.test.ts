@@ -758,6 +758,49 @@ test("v7 deceased-subject, members table and authored attestation spot checks", 
   assert.ok(!AUTHORED_ATTESTATION_SERVICES.includes(37));
 });
 
+test("pentest XSS-1/XSS-2: citizen free-text is escaped in deceased + transfer-reason HTML", () => {
+  const MARK = `<img src=x onerror="MARKER">`;
+  const death = render({
+    number: "DEMO-2026-XSS1",
+    service: { service_no: 7, name_bn: "মৃত্যু প্রত্যয়ন", name_en: "Death attestation" },
+    citizen: { ...(belabo as any).citizen, address_bn: `বেলাব ${MARK}`, address_en: `Belab ${MARK}` },
+    payload: {
+      language_bn: true, language_en: false,
+      dead_info_name_bn: "মৃত ব্যক্তি",
+      dead_info_father_name_bn: "পিতা",
+      dead_info_dod: "2026-01-05",
+      dead_info_place_bn: MARK,
+      dead_info_reason_bn: MARK,
+      dead_info_register_no: MARK,
+    },
+    schema: getServiceSchema(7, 5),
+  });
+  assert.ok(!death.includes(MARK), "raw markup must not reach the certificate HTML");
+  assert.ok(death.includes("&lt;img src=x onerror="), "markup prints escaped");
+  const deathEn = render({
+    number: "DEMO-2026-XSS2",
+    service: { service_no: 7, name_bn: "মৃত্যু প্রত্যয়ন", name_en: "Death attestation" },
+    payload: {
+      language_bn: false, language_en: true,
+      dead_info_name: "Deceased Person",
+      dead_info_dod: "2026-01-05",
+      dead_info_place: MARK,
+      dead_info_reason: MARK,
+      dead_info_register_no: MARK,
+    },
+    schema: getServiceSchema(7, 5),
+  });
+  assert.ok(!deathEn.includes(MARK), "EN death place/reason/register must be escaped");
+  assert.strictEqual(
+    transferReasonPhrase({ application_voter_area_transfer_reason: "other", application_voter_area_transfer_reason_other_bn: MARK }, true),
+    "&lt;img src=x onerror=&quot;MARKER&quot;&gt;",
+  );
+  assert.strictEqual(
+    transferReasonPhrase({ application_voter_area_transfer_reason: MARK }, true),
+    "&lt;img src=x onerror=&quot;MARKER&quot;&gt;",
+  );
+});
+
 test("v7 attestation fixes (owner review 17 Nov): income fallbacks, remarriage wording, electricity land slots", () => {
   // Service 23 (annual income) without an amount: fallback sentence, never empty.
   const annualBn = render({

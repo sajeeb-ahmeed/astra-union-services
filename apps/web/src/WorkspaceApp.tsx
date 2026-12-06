@@ -1439,6 +1439,21 @@ export function WorkspaceApp({
         }
       }
     }
+    // QA Fix 7 (L-3): a #/flow?service=N deep link (the signed-in CTA on
+    // public service pages) opens that service's application flow — the
+    // same state the service cards set before nav("flow"). Roles that
+    // cannot apply land on the view-only catalog, as onStartService does.
+    if (route.page === "flow" && route.service) {
+      if (!canApply) {
+        setDetail(null);
+        setPage("services");
+        return;
+      }
+      const serviceNo = Number(route.service);
+      setSelectedService(serviceNo);
+      setFlowService(serviceNo);
+      setFlowCitizen(role === "citizen" ? ownCitizen() : null);
+    }
     setDetail(null);
     setPage(route.page);
     if (route.page === "applications" && route.detailId) {
@@ -1467,6 +1482,15 @@ export function WorkspaceApp({
     // Mount once: the route is the source of truth from here on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // QA Fix 7 (L-3): on a citizen flow deep link the citizens list may not
+  // be loaded when applyRoute runs; fill the flow citizen as soon as the
+  // own record arrives (ServiceFlow remounts on the flowCitizen key).
+  useEffect(() => {
+    if (page !== "flow" || flowService === null || role !== "citizen" || flowCitizen) return;
+    const own = ownCitizen();
+    if (own) setFlowCitizen(own);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, flowService, flowCitizen, citizens]);
   function openTask(next: string, state = "", serviceNo = "") {
     if (next === "applications") {
       clearApplicationFilters();

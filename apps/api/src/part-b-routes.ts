@@ -25,6 +25,7 @@ import {
   citizenDataAvailable,
   decryptNumber,
   maskIdentityNumber,
+  revealPayloadIdentity,
 } from "./citizen-data.js";
 import {
   citizenAddressParts,
@@ -529,9 +530,9 @@ partBRouter.get(
     const prep = await transaction(a.tenantId, async (db) => {
       const r = await loadScopedApp(db, id, a);
       const payloadRow = (
-        await db.query("SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2", [r.id, r.latest_version])
+        await db.query("SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2", [r.id, r.latest_version])
       ).rows[0];
-      const payload = payloadRow?.payload ?? {};
+      const payload = payloadRow ? revealPayloadIdentity(payloadRow.payload, payloadRow.tenant_id) : {};
       const schema = (
         await db.query("SELECT schema_json FROM service_versions WHERE service_no=$1 AND version=$2", [r.service_no, r.schema_version])
       ).rows[0].schema_json;
@@ -628,9 +629,10 @@ partBRouter.get(
     const id = uuid.parse(req.params.id);
     const info = await transaction(a.tenantId, async (db) => {
       const r = await loadScopedApp(db, id, a);
-      const payload = (
-        await db.query("SELECT payload FROM application_payload_versions WHERE application_id=$1 AND version=$2", [r.id, r.latest_version])
-      ).rows[0]?.payload ?? {};
+      const payloadRow = (
+        await db.query("SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2", [r.id, r.latest_version])
+      ).rows[0];
+      const payload = payloadRow ? revealPayloadIdentity(payloadRow.payload, payloadRow.tenant_id) : {};
       const citizen = (await db.query("SELECT * FROM citizens WHERE id=$1", [r.citizen_id])).rows[0];
       const service = (await db.query("SELECT * FROM service_catalog WHERE service_no=$1", [r.service_no])).rows[0];
       const tenantRow = (await db.query("SELECT * FROM tenants WHERE id=$1", [a.tenantId])).rows[0];

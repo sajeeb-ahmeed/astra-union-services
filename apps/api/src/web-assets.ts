@@ -13,6 +13,16 @@ const PRERENDER_CACHE = "public, max-age=300, stale-while-revalidate=86400";
  *  favicons, fonts). seo-slugs.json is deliberately NOT in this list: it
  *  is a server-internal table read from disk, never served. */
 const ROOT_FILE_EXTENSIONS = new Set([".txt", ".xml", ".png", ".ico", ".webp", ".svg", ".woff2"]);
+/** PERF-R27: exact dist-root paths served despite their extension. The
+ *  PWA service worker (sw.js) and web app manifest (manifest.webmanifest)
+ *  404'd in production because ".js"/".webmanifest" are not in the
+ *  extension set — so the service worker never registered. Exact paths
+ *  only; arbitrary .js files stay 404. */
+const ROOT_FILE_PATHS = new Set(["/sw.js", "/manifest.webmanifest"]);
+/** PERF-R27: stable-filename root assets (fonts, icons) cache for 30
+ *  days. Trade-off: replacing an icon/font at the same URL needs a
+ *  rename (or up to 30 days) to reach returning visitors. */
+const ROOT_LONG_CACHE = "public, max-age=2592000";
 
 /** BUNDLE06-R5 B5: the SPA's real URL routes. Extensionless paths outside
  *  this set are honest 404s (the shell is still served so the friendly
@@ -40,7 +50,12 @@ function gaSnippet(): string | null {
   if (!/^G-[A-Z0-9]{4,}$/i.test(id)) return null;
   return `<script async src="https://www.googletagmanager.com/gtag/js?id=${id}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${id}');</script>`;
 }
-const htmlCache = new Map<string, { mtimeMs: number; body: string }>();
+const htmlCache = new Map<string, { mtimeMs: number; body: string; checkedAt: number }>();
+/** PERF-R27: re-stat a cached HTML file at most every 5s instead of a
+ *  statSync on every request. dist only changes on deploy, which
+ *  restarts the process, so a short TTL cannot serve stale HTML in
+ *  practice. */
+const HTML_STAT_TTL_MS = 5_000;
 function sendHtml(res: express.Response, filePath: string) {
   const snippet = gaSnippet();
   if (!snippet) {
@@ -48,19 +63,48 @@ function sendHtml(res: express.Response, filePath: string) {
     return;
   }
   try {
-    const stat = fs.statSync(filePath);
     const cached = htmlCache.get(filePath);
+    if (cached && Date.now() - cached.checkedAt < HTML_STAT_TTL_MS) {
+      res.type("html").send(cached.body);
+      return;
+    }
+    const stat = fs.statSync(filePath);
     if (cached && cached.mtimeMs === stat.mtimeMs) {
+      cached.checkedAt = Date.now();
       res.type("html").send(cached.body);
       return;
     }
     const raw = fs.readFileSync(filePath, "utf8");
     const body = raw.includes("</head>") ? raw.replace("</head>", `${snippet}</head>`) : raw;
-    htmlCache.set(filePath, { mtimeMs: stat.mtimeMs, body });
+    htmlCache.set(filePath, { mtimeMs: stat.mtimeMs, body, checkedAt: Date.now() });
     res.type("html").send(body);
   } catch {
     res.sendFile(filePath);
   }
+}
+/** PERF-R27: index the prerendered pages once at startup (URL path ->
+ *  index.html file) instead of an existsSync per request. dist is
+ *  immutable for the life of the process. */
+function collectPrerenderedPages(directory: string): Map<string, string> {
+  const pages = new Map<string, string>();
+  const walk = (dir: string, rel: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (rel === "" && entry.name === "assets") continue;
+      const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+      const indexFile = path.join(dir, entry.name, "index.html");
+      if (fs.existsSync(indexFile)) pages.set(`/${childRel}`, indexFile);
+      walk(path.join(dir, entry.name), childRel);
+    }
+  };
+  walk(directory, "");
+  return pages;
 }
 function isKnownSpaRoute(requestPath: string): boolean {
   const normalized =
@@ -107,7 +151,11 @@ export function mountWeb(app: express.Express, directory = path.resolve("apps/we
   // below. Empty when no prerender table exists (dev), which disables
   // the check so local development keeps its client-side not-found view.
   const knownServiceSlugs = new Set(Object.values(slugByNumber));
-  const prerendered = fs.existsSync(path.join(directory, "services", "index.html"));
+  // PERF-R27: startup index of prerendered pages (see
+  // collectPrerenderedPages); `prerendered` keeps its old meaning —
+  // a prerendered build is present (services index exists).
+  const prerenderedPages = collectPrerenderedPages(directory);
+  const prerendered = prerenderedPages.has("/services");
 
   app.use("/assets", (req, res, next) => {
     let name: string;
@@ -133,8 +181,9 @@ export function mountWeb(app: express.Express, directory = path.resolve("apps/we
     }
     const extension = path.extname(req.path);
     if (extension) {
-      // Dist-root static files (robots.txt, sitemap.xml, favicons, fonts).
-      if (!ROOT_FILE_EXTENSIONS.has(extension)) { res.sendStatus(404); return; }
+      // Dist-root static files (robots.txt, sitemap.xml, favicons, fonts)
+      // plus the exact PWA paths (sw.js, manifest.webmanifest).
+      if (!ROOT_FILE_EXTENSIONS.has(extension) && !ROOT_FILE_PATHS.has(req.path)) { res.sendStatus(404); return; }
       const full = path.resolve(directory, `.${req.path}`);
       const root = path.resolve(directory) + path.sep;
       if (!full.startsWith(root) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
@@ -143,7 +192,15 @@ export function mountWeb(app: express.Express, directory = path.resolve("apps/we
       }
       res.setHeader(
         "Cache-Control",
-        extension === ".txt" || extension === ".xml" ? PRERENDER_CACHE : "public, max-age=86400",
+        // PERF-R27: the service worker script must revalidate so PWA
+        // updates propagate; fonts/icons get 30d (stable filenames).
+        req.path === "/sw.js"
+          ? "no-cache"
+          : extension === ".txt" || extension === ".xml"
+            ? PRERENDER_CACHE
+            : extension === ".woff2" || extension === ".png"
+              ? ROOT_LONG_CACHE
+              : "public, max-age=86400",
       );
       res.sendFile(full);
       return;
@@ -152,8 +209,15 @@ export function mountWeb(app: express.Express, directory = path.resolve("apps/we
     // carries the public cache policy; every other route gets the shell
     // uncached, exactly as before.
     if (prerendered && req.path !== "/") {
-      const candidate = path.join(directory, req.path.replace(/^\//, ""), "index.html");
-      if (fs.existsSync(candidate)) {
+      // PERF-R27: startup-index lookup instead of existsSync per request.
+      // Pentest F-2: keep the resolve+prefix containment as defence in
+      // depth (map values are built inside `directory` at startup, so
+      // this can only fail if that invariant ever changes).
+      const lookup =
+        req.path.length > 1 && req.path.endsWith("/") ? req.path.slice(0, -1) : req.path;
+      const candidate = prerenderedPages.get(lookup);
+      const root = path.resolve(directory) + path.sep;
+      if (candidate && path.resolve(candidate).startsWith(root)) {
         res.setHeader("Cache-Control", PRERENDER_CACHE);
         sendHtml(res, candidate);
         return;

@@ -9,6 +9,10 @@ import { otpAvailable } from "./otp.js";
 import { smsAvailable } from "./sms.js";
 import { quotePlatformFee } from "./platform-fee.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
+import {
+  createFailureBudget,
+  sharedRateLimitsEnabled,
+} from "./shared-rate-limit.js";
 
 type Req = express.Request & { auth?: Auth };
 
@@ -70,6 +74,16 @@ publicPartCPhase4Router.get(
   }),
 );
 
+// Pentest M-4: same per-number failure budget as /verify/by-number (S-006),
+// same store + key prefix, so this alias cannot be used to guess around it.
+const verifyLookupBudget = createFailureBudget({
+  pool,
+  limit: 10,
+  windowMs: 15 * 60_000,
+  keyPrefix: "lookup:",
+  shared: sharedRateLimitsEnabled(),
+});
+
 // #1: Enhanced QR Verify metadata endpoint (keeps strict /verify/:token allowlist intact)
 publicPartCPhase4Router.get(
   "/public/verify-enhanced/:number",
@@ -81,6 +95,13 @@ publicPartCPhase4Router.get(
     if (!/^[A-Z0-9][A-Z0-9 -]{3,79}$/.test(raw))
       fail(404, "NOT_FOUND", "Verification record not found.");
     const digitsOnly = raw.replace(/\D/g, "");
+    const budgetKey = digitsOnly.length === 14 || digitsOnly.length === 16 ? digitsOnly : raw;
+    if (await verifyLookupBudget.blocked(budgetKey))
+      fail(
+        429,
+        "VERIFY_RATE_LIMIT",
+        "Too many failed lookups for this number. Try again later.",
+      );
     const candidates = digitsOnly.length === 14 || digitsOnly.length === 16 ? [raw, digitsOnly, `DEMO-${digitsOnly}`] : [raw];
     let record: any;
     let matched = "";
@@ -92,7 +113,11 @@ publicPartCPhase4Router.get(
         break;
       }
     }
-    if (!record) fail(404, "NOT_FOUND", "Verification record not found.");
+    if (!record) {
+      await verifyLookupBudget.recordFailure(budgetKey);
+      fail(404, "NOT_FOUND", "Verification record not found.");
+    }
+    await verifyLookupBudget.clear(budgetKey);
     const data = camelRow(record);
     const isDemo = Boolean(data?.demo) || matched.startsWith("DEMO-");
     const isRevoked = String(data?.status ?? "") === "REVOKED";

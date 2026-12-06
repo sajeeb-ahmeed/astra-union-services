@@ -95,6 +95,46 @@ test('SEO-R1: blog and fees routes are known; unknown blog slug 404s with preren
   }
 });
 
+// PERF-R27: the PWA service worker and manifest are served (they 404'd
+// in production — ".js"/".webmanifest" are not root-file extensions),
+// fonts/icons carry the 30d cache, and arbitrary .js / server-internal
+// JSON stay 404.
+test('PERF-R27: sw.js + manifest served; 30d cache for fonts/icons; other .js stays 404',async()=>{
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'astra-assets-'));
+  fs.mkdirSync(path.join(directory,'assets'));
+  fs.mkdirSync(path.join(directory,'fonts'));
+  fs.writeFileSync(path.join(directory,'index.html'),'<!doctype html><title>Astra</title><div id="root"></div>');
+  fs.writeFileSync(path.join(directory,'sw.js'),'self.addEventListener("install",()=>{});');
+  fs.writeFileSync(path.join(directory,'manifest.webmanifest'),'{"name":"DigitalUnion"}');
+  fs.writeFileSync(path.join(directory,'favicon-512.png'),Buffer.from([0x89,0x50,0x4e,0x47]));
+  fs.writeFileSync(path.join(directory,'fonts','x.woff2'),Buffer.from([0x77,0x4f,0x46,0x32]));
+  fs.writeFileSync(path.join(directory,'robots.txt'),'User-agent: *\n');
+  fs.writeFileSync(path.join(directory,'random.js'),'console.log(1);');
+  fs.writeFileSync(path.join(directory,'seo-slugs.json'),'{"1":"holding-tax"}');
+  const app=express();app.use(httpHardening);mountWeb(app,directory);
+  const server=app.listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));
+  try{
+    const url=`http://127.0.0.1:${(server.address() as any).port}`;
+    const sw=await fetch(url+'/sw.js');
+    assert.equal(sw.status,200);
+    assert.match(sw.headers.get('content-type')!,/javascript/);
+    assert.equal(sw.headers.get('cache-control'),'no-cache');
+    const manifest=await fetch(url+'/manifest.webmanifest');
+    assert.equal(manifest.status,200);
+    assert.match(manifest.headers.get('content-type')!,/manifest\+json/);
+    assert.equal((await fetch(url+'/favicon-512.png')).headers.get('cache-control'),'public, max-age=2592000');
+    assert.equal((await fetch(url+'/fonts/x.woff2')).headers.get('cache-control'),'public, max-age=2592000');
+    assert.equal((await fetch(url+'/robots.txt')).headers.get('cache-control'),'public, max-age=300, stale-while-revalidate=86400');
+    assert.equal((await fetch(url+'/random.js')).status,404);
+    assert.equal((await fetch(url+'/seo-slugs.json')).status,404);
+  }finally{
+    await new Promise<void>(r=>server.close(()=>r()));
+    for(const name of ['sw.js','manifest.webmanifest','favicon-512.png','robots.txt','random.js','seo-slugs.json','index.html'])fs.unlinkSync(path.join(directory,name));
+    fs.unlinkSync(path.join(directory,'fonts','x.woff2'));fs.rmdirSync(path.join(directory,'fonts'));
+    fs.rmdirSync(path.join(directory,'assets'));fs.rmdirSync(directory);
+  }
+});
+
 // SEO-R1 GA4 hook: the gtag snippet is injected only when
 // GA_MEASUREMENT_ID is set to a valid GA4 ID; unset or malformed
 // values serve the build output untouched. No ID is hardcoded.

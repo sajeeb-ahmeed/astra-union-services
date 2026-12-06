@@ -61,7 +61,12 @@ async function loadStatistics(q: { from?: string; to?: string; tenantId?: string
     tenantId: q.tenantId ?? null,
   };
 }
-const csvCell = (v: unknown) => `"${String(v).replaceAll('"', '""')}"`;
+const csvCell = (v: unknown) => {
+  let text = String(v);
+  // Pentest XSS-3: same formula-injection guard as payments.ts csvCell.
+  if (/^[\s]*[=+\-@\t\r\n]/.test(text)) text = `'${text}`;
+  return `"${text.replaceAll('"', '""')}"`;
+};
 
 export const ownerStatisticsRouter = express.Router();
 ownerStatisticsRouter.get(

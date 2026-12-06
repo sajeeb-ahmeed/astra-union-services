@@ -2,6 +2,20 @@
 
 The owner selected a local PC scanner. New attachments remain quarantined until an authorized worker receives a successful scan result from a current ClamAV engine. The PC must be awake, connected to the internet, and running both ClamAV and the DigitalUnion outbound worker. Stopping the PC leaves files waiting; it does not approve them. Payment gateways remain disabled separately.
 
+## Server-side scanner (added 5 Dec 2026 — PC worker now optional)
+
+The API server can also scan in-process (`apps/api/src/server-scanner.ts` + `scanner-engines.ts`), driving the same claim/finish functions, leases, freshness rule and audit events as the PC worker. It is **off by default**; enable it with `ATTACHMENT_SCANNER_MODE`:
+
+| Mode | Engine |
+|---|---|
+| unset / `off` | PC worker only (previous behaviour, unchanged) |
+| `clamav` | ClamAV on the host — clamd Unix socket / loopback TCP auto-detected, else the `clamscan` binary (`CLAMD_SOCKET`, `CLAMD_PORT`, `CLAMSCAN_BIN` override) |
+| `api` | Cloud AV API: raw bytes POSTed to `SCANNER_API_URL` with `Authorization: Bearer SCANNER_API_KEY` |
+| `strict-fallback` | In-app content validation only (type/structure/PDF active-content checks) — **not an antivirus scan**; verdicts carry the `strict-fallback` engine identity |
+| `auto` | clamav → api → strict-fallback (strict only with `ATTACHMENT_SCANNER_ALLOW_STRICT_FALLBACK=true`) |
+
+Every mode fails closed: an unavailable, stale or erroring engine produces no claim or an ERROR verdict and files stay quarantined. The PC worker and the server scanner can run at the same time (claims are serialized by the existing advisory lock and leases). Owner platform health reports the active server mode/engine. On cPanel shared hosting, check for host ClamAV first (see the deployment checklist in `docs/DEPLOY-CPANEL.md` env section / `.env.cpanel.example`).
+
 ## Runtime and trust
 
 The portable runtime uses **ClamAV 1.4.6 LTS, Windows x64**. The installer downloads the ZIP and detached signature from the [official ClamAV downloads](https://www.clamav.net/downloads). It imports the [Cisco Talos public key linked by the installation documentation](https://docs.clamav.net/manual/Installing.html) into an isolated keyring, pins fingerprint `5BADCA2665EF59DCF8A23D8B707F0DB480836771`, and requires a successful matching GPG `VALIDSIG` before extraction. The recorded SHA-256 is additional inventory evidence, not a replacement for that signature verification. GPG's "unknown trust" warning reflects the isolated personal trust database; the accepted key is anchored to the official HTTPS source and pinned fingerprint.

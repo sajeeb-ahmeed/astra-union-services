@@ -49,18 +49,31 @@ async function loginWith(body: Record<string, string>) {
   return { cookie: r.headers.get("set-cookie")!.split(";")[0], csrf: json.csrfToken } as Session;
 }
 const loginMobile = async (mobile: string) => {
-  // S-001: a short signup leaves the mobile pending; prove the number with
-  // a code first, then mobile sign-in works.
-  await verifyMobile(mobile);
+  // OTP-first: the signup code already verified the number, so mobile
+  // sign-in works at once.
   return loginWith({ identifierType: "mobile", identifier: mobile, password: PASSWORD });
 };
 const sent: { mobile: string; code: string }[] = [];
-async function verifyMobile(mobile: string) {
-  const sentCode = await req("POST", "/auth/otp/signup", { mobile });
+// OTP-first (owner decision, 2 Dec 2026): a short signup must carry the
+// verified one-time code for its mobile. The OTP router allows 20
+// requests/minute per client (and a 60s resend wait per number); this file
+// now sends a code per signup, so wait out a 429 window instead of failing.
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function signupToken(mobile: string) {
+  let sentCode = await req("POST", "/auth/otp/signup", { mobile });
+  for (let i = 0; sentCode.status === 429 && i < 15; i++) {
+    await sleep(5000);
+    sentCode = await req("POST", "/auth/otp/signup", { mobile });
+  }
   assert.equal(sentCode.status, 202, JSON.stringify(sentCode.body));
   const code = [...sent].reverse().find((s) => s.mobile === mobile)!.code;
-  const ok = await req("POST", "/auth/otp/verify-mobile", { challengeToken: sentCode.body.challengeToken, code, mobile });
+  let ok = await req("POST", "/auth/otp/verify", { challengeToken: sentCode.body.challengeToken, code });
+  for (let i = 0; ok.status === 429 && i < 15; i++) {
+    await sleep(5000);
+    ok = await req("POST", "/auth/otp/verify", { challengeToken: sentCode.body.challengeToken, code });
+  }
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  return sentCode.body.challengeToken as string;
 }
 async function ownCitizen(session: Session) {
   const list = await req("GET", "/citizens", undefined, session);
@@ -130,13 +143,13 @@ after(async () => {
 
 test("REG-UX 1: a Bangla name, mobile and password create an account; deferred items stay NULL; the mobile signs in", async () => {
   const mobile = nextMobile();
-  const r = await req("POST", "/auth/signup", { tenantId: officeId, name: "রহিমা খাতুন", mobile, password: PASSWORD });
+  const r = await req("POST", "/auth/signup", { tenantId: officeId, name: "রহিমা খাতুন", mobile, password: PASSWORD, otpToken: await signupToken(mobile) });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.equal(r.body.registered, true);
-  // S-001: without a code the mobile is pending — the account exists, but
-  // mobile sign-in stays blocked until the number is verified.
-  assert.equal(r.body.mobileVerification, "pending");
-  assert.equal(r.body.mobileVerified, false);
+  // OTP-first: the code proved the number during registration, so the
+  // mobile is verified at once and mobile sign-in works immediately.
+  assert.equal(r.body.mobileVerification, "verified");
+  assert.equal(r.body.mobileVerified, true);
   const row = await citizenRowFor(mobile);
   assert.ok(row, "the citizen row exists with the contact mobile");
   assert.equal(row.full_name_bn, "রহিমা খাতুন");
@@ -145,8 +158,8 @@ test("REG-UX 1: a Bangla name, mobile and password create an account; deferred i
   assert.equal(row.address_bn, null);
   assert.equal(row.address_en, null);
   assert.equal(row.division_code, null, "an office without geography derives none");
-  assert.equal(row.self_declared, true, "the mobile is the sign-in identifier, marked self-declared");
-  assert.equal(row.verified_at, null, "S-001: unverified until a code proves the number");
+  assert.equal(row.self_declared, false, "the mobile is the sign-in identifier, proven by its code");
+  assert.ok(row.verified_at, "verified at registration by the consumed code");
   assert.ok(isPlaceholderEmail(row.user_email), "an email-less account holds an internal .invalid address");
   assert.equal(await sendEmail({ to: row.user_email, subject: "x", text: "x" } as any), false, "never mailed");
   const session = await loginMobile(mobile);
@@ -164,6 +177,7 @@ test("REG-UX 2: a Latin name lands in the English column; an optional email sign
     mobile,
     password: PASSWORD,
     email: email.toUpperCase(),
+    otpToken: await signupToken(mobile),
   });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const row = await citizenRowFor(mobile);
@@ -176,18 +190,19 @@ test("REG-UX 2: a Latin name lands in the English column; an optional email sign
 
 test("REG-UX 3: an empty email string means 'not given'", async () => {
   const mobile = nextMobile();
-  const r = await req("POST", "/auth/signup", { tenantId: officeId, name: "Empty Email", mobile, password: PASSWORD, email: "" });
+  const r = await req("POST", "/auth/signup", { tenantId: officeId, name: "Empty Email", mobile, password: PASSWORD, email: "", otpToken: await signupToken(mobile) });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.ok(isPlaceholderEmail((await citizenRowFor(mobile)).user_email));
 });
 
 test("REG-UX 4: a taken email is named at the email field with a sign-in remedy; nothing is created", async () => {
   const email = `short-${run}-dup@example.test`;
-  const first = await req("POST", "/auth/signup", { tenantId: officeId, name: "First Owner", mobile: nextMobile(), password: PASSWORD, email });
+  const firstMobile = nextMobile();
+  const first = await req("POST", "/auth/signup", { tenantId: officeId, name: "First Owner", mobile: firstMobile, password: PASSWORD, email, otpToken: await signupToken(firstMobile) });
   assert.equal(first.status, 201, JSON.stringify(first.body));
   const users = (await admin.query("SELECT count(*)::int n FROM platform_users")).rows[0].n;
   const secondMobile = nextMobile();
-  const dup = await req("POST", "/auth/signup", { tenantId: officeId, name: "Second Person", mobile: secondMobile, password: PASSWORD, email });
+  const dup = await req("POST", "/auth/signup", { tenantId: officeId, name: "Second Person", mobile: secondMobile, password: PASSWORD, email, otpToken: await signupToken(secondMobile) });
   assert.equal(dup.status, 409, JSON.stringify(dup.body));
   assert.equal(dup.body.error.code, "EMAIL_TAKEN");
   assert.equal(dup.body.error.field, "email");
@@ -214,8 +229,8 @@ test("REG-UX 4: a taken email is named at the email field with a sign-in remedy;
 
 test("REG-UX 5: a mobile that already has an account is refused at the mobile field", async () => {
   const mobile = nextMobile();
-  assert.equal((await req("POST", "/auth/signup", { tenantId: officeId, name: "Mobile Owner", mobile, password: PASSWORD })).status, 201);
-  const dup = await req("POST", "/auth/signup", { tenantId: officeId, name: "Someone Else", mobile, password: PASSWORD });
+  assert.equal((await req("POST", "/auth/signup", { tenantId: officeId, name: "Mobile Owner", mobile, password: PASSWORD, otpToken: await signupToken(mobile) })).status, 201);
+  const dup = await req("POST", "/auth/signup", { tenantId: officeId, name: "Someone Else", mobile, password: PASSWORD, otpToken: await signupToken(mobile) });
   assert.equal(dup.status, 409, JSON.stringify(dup.body));
   assert.equal(dup.body.error.code, "IDENTIFIER_TAKEN");
   assert.equal(dup.body.error.field, "mobile");
@@ -240,7 +255,7 @@ test("REG-UX 6: field errors point at their field (invalid mobile, short name, w
 
 test("REG-UX 7: the first application asks for the deferred items only; fill-only completion then lets it through", async () => {
   const mobile = nextMobile();
-  assert.equal((await req("POST", "/auth/signup", { tenantId: officeId, name: "আবেদনকারী নাগরিক", mobile, password: PASSWORD })).status, 201);
+  assert.equal((await req("POST", "/auth/signup", { tenantId: officeId, name: "আবেদনকারী নাগরিক", mobile, password: PASSWORD, otpToken: await signupToken(mobile) })).status, 201);
   const session = await loginMobile(mobile);
   const me = await ownCitizen(session);
   const blocked = await req("POST", "/applications", { citizenId: me.id, serviceNo: 45, payload: demoPayloads[45] }, session);
@@ -268,7 +283,7 @@ test("REG-UX 7: the first application asks for the deferred items only; fill-onl
 
 test("REG-UX 8: at a mapped office the area derives from the office; the ward is the one deferred area item", async () => {
   const mobile = nextMobile();
-  const r = await req("POST", "/auth/signup", { tenantId: mappedId, name: "Mapped Citizen", mobile, password: PASSWORD });
+  const r = await req("POST", "/auth/signup", { tenantId: mappedId, name: "Mapped Citizen", mobile, password: PASSWORD, otpToken: await signupToken(mobile) });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const row = await citizenRowFor(mobile);
   assert.deepEqual(
@@ -306,6 +321,7 @@ test("REG-UX 9: an optional photo at signup becomes the profile photo; a bad ima
     mobile,
     password: PASSWORD,
     photo: { mimeType: "image/png", base64: PNG },
+    otpToken: await signupToken(mobile),
   });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const session = await loginMobile(mobile);
@@ -313,12 +329,34 @@ test("REG-UX 9: an optional photo at signup becomes the profile photo; a bad ima
   const image = await fetch(`${base}/api/v1/citizens/${me.id}/photo/image`, { headers: { Cookie: session.cookie } });
   assert.equal(image.status, 200);
   assert.equal(image.headers.get("content-type"), "image/png");
+  const badMobile = nextMobile();
   const bad = await req("POST", "/auth/signup", {
     tenantId: officeId,
     name: "Bad Photo",
-    mobile: nextMobile(),
+    mobile: badMobile,
     password: PASSWORD,
     photo: { mimeType: "image/jpeg", base64: PNG },
+    otpToken: await signupToken(badMobile),
   });
   assert.equal(bad.status, 422, JSON.stringify(bad.body));
+});
+
+test("OTP-first regression: a short signup without an otpToken is refused and creates nothing", async () => {
+  // QA r27 HIGH bug: POST /auth/signup without otpToken returned 201 and
+  // created an account with a PENDING mobile (usable via email sign-in,
+  // squatting the number). Md's OTP-first decision (2 Dec 2026): verify
+  // the code first, only then the account.
+  const mobile = nextMobile();
+  const email = `short-${run}-nootp@example.test`;
+  const users = (await admin.query("SELECT count(*)::int n FROM platform_users")).rows[0].n;
+  const r = await req("POST", "/auth/signup", { tenantId: officeId, name: "No OTP Citizen", mobile, password: PASSWORD, email });
+  assert.equal(r.status, 422, JSON.stringify(r.body));
+  assert.equal(r.body.error.code, "OTP_REQUIRED");
+  assert.equal(r.body.error.field, "mobile");
+  assert.equal((await admin.query("SELECT count(*)::int n FROM platform_users")).rows[0].n, users, "no account created");
+  assert.equal(await citizenRowFor(mobile), undefined, "no citizen row created");
+  // The identical payload with a verified code succeeds.
+  const ok = await req("POST", "/auth/signup", { tenantId: officeId, name: "No OTP Citizen", mobile, password: PASSWORD, email, otpToken: await signupToken(mobile) });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal(ok.body.mobileVerified, true);
 });
