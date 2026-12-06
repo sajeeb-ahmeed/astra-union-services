@@ -18,7 +18,7 @@ const ROOT_FILE_EXTENSIONS = new Set([".txt", ".xml", ".png", ".ico", ".webp", "
  *  404'd in production because ".js"/".webmanifest" are not in the
  *  extension set — so the service worker never registered. Exact paths
  *  only; arbitrary .js files stay 404. */
-const ROOT_FILE_PATHS = new Set(["/sw.js", "/manifest.webmanifest"]);
+const ROOT_FILE_PATHS = new Set(["/sw.js", "/manifest.webmanifest", "/offline.html"]);
 /** PERF-R27: stable-filename root assets (fonts, icons) cache for 30
  *  days. Trade-off: replacing an icon/font at the same URL needs a
  *  rename (or up to 30 days) to reach returning visitors. */

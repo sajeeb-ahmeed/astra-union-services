@@ -25,7 +25,7 @@ const HOURLY_LIMIT = 5;
 type Req = express.Request & { auth?: Auth };
 
 export const emailVerificationLink = (token: string) =>
-  `${process.env.PUBLIC_ORIGIN ?? "http://127.0.0.1:5173"}/verify-email?token=${token}`;
+  `${process.env.PUBLIC_ORIGIN ?? "http://127.0.0.1:5173"}/verify-email#token=${token}`;
 
 /** Inside the caller's transaction: retire earlier links and store only the new token's digest. */
 export async function issueEmailVerificationToken(

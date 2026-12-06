@@ -67,3 +67,32 @@ export function signatureMatches(actual: string | undefined, expected: string) {
     Buffer.from(expected, "hex"),
   );
 }
+function csrfDerivationKey(): string {
+  return (
+    process.env.IDENTIFIER_SECRET?.trim() ||
+    process.env.DEMO_WEBHOOK_SECRET?.trim() ||
+    "dev-csrf-key-local-only"
+  );
+}
+export function deriveCsrfToken(sessionCookieToken: string): string {
+  return createHmac("sha256", csrfDerivationKey())
+    .update(`csrf:${sessionCookieToken}`)
+    .digest("hex");
+}
+export const csrfStorageValue = (rawCsrfToken: string) =>
+  `sha256:${digest(rawCsrfToken)}`;
+export function csrfMatchesStored(
+  candidateRaw: string | undefined,
+  stored: string,
+): boolean {
+  if (!candidateRaw) return false;
+  const isHashed = stored.startsWith("sha256:");
+  const expected = isHashed ? stored.slice("sha256:".length) : stored;
+  const actual = isHashed ? digest(candidateRaw) : candidateRaw;
+  if (!/^[a-f0-9]{64}$/i.test(actual) || !/^[a-f0-9]{64}$/i.test(expected))
+    return false;
+  return timingSafeEqual(
+    Buffer.from(actual, "hex"),
+    Buffer.from(expected, "hex"),
+  );
+}

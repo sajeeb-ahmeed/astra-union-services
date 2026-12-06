@@ -68,12 +68,14 @@ test(
       await cit.getByTestId("helpdesk-submit").click();
       await cit.getByText("Phase 4 E2E Ticket").first().waitFor();
 
-      // Seed offline draft for service #12 (Citizenship Certificate) then open Dashboard -> svc 12
-      await cit.evaluate(() => {
-        localStorage.setItem(
-          "astra.draft.12",
-          JSON.stringify({ delivery_language: "bn", nid: "19922617401000123" }),
-        );
+      // Seed citizen-scoped offline draft for service #12 (Citizenship Certificate) then open Dashboard -> svc 12
+      const draftKey = await cit.evaluate(async () => {
+        const res = await fetch("/api/v1/citizens", { credentials: "include" });
+        const body = await res.json();
+        const cid = body.items[0].id as string;
+        const key = `astra.draft.${cid}.12`;
+        localStorage.setItem(key, JSON.stringify({ delivery_language: "bn", nid: "19922617401000123" }));
+        return key;
       });
       await cit.getByRole("button", { name: "Dashboard", exact: true }).click();
       await cit.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="12"]').waitFor();
@@ -86,7 +88,7 @@ test(
       await cit.getByTestId("nid-scan-toggle-btn").click();
       await cit.getByTestId("nid-scan-input").fill("Name: Rahim Uddin\nFather: Karim Uddin\n19922617401000123");
       await cit.getByTestId("nid-scan-apply-btn").click();
-      await cit.evaluate(() => localStorage.removeItem("astra.draft.12"));
+      await cit.evaluate((k) => localStorage.removeItem(k), draftKey);
 
       await citCtx.close();
 

@@ -1,5 +1,6 @@
-import { pool } from "./db.js";
+import { pool, transaction } from "./db.js";
 import type { Geography } from "./geography.js";
+import { citizenDataAvailable, encryptNumber, tryDecryptNumber } from "./citizen-data.js";
 
 /**
  * Citizen home-office model (owner decision, 30 Nov 2026): a citizen's office
@@ -137,18 +138,38 @@ export type HomeMoveResult =
   | "NO_ACCOUNT"
   | "NOT_FOUND";
 
-/** Attempt the FK-safe home move (migration 090). Never moves history. */
+/** Attempt the FK-safe home move (migration 090/112). Re-encrypts AAD-bound identity ciphers cleanly. */
 export async function attemptCitizenHomeMove(
   db: Pick<typeof pool, "query">,
   citizenId: string,
   fromTenantId: string,
   toTenantId: string,
 ): Promise<HomeMoveResult> {
+  let newNidCipher: string | null = null;
+  let newBirthCipher: string | null = null;
+  if (citizenDataAvailable()) {
+    const existing = await transaction(fromTenantId, async (tx) =>
+      (
+        await tx.query(
+          "SELECT nid_cipher, birth_reg_cipher FROM citizens WHERE id=$1 AND tenant_id=$2",
+          [citizenId, fromTenantId],
+        )
+      ).rows[0],
+    );
+    if (existing) {
+      const nidPlain = tryDecryptNumber(existing.nid_cipher, fromTenantId, "nid");
+      if (nidPlain) newNidCipher = encryptNumber(nidPlain, toTenantId, "nid");
+      const birthPlain = tryDecryptNumber(existing.birth_reg_cipher, fromTenantId, "birth_reg");
+      if (birthPlain) newBirthCipher = encryptNumber(birthPlain, toTenantId, "birth_reg");
+    }
+  }
   const row = (
-    await db.query("SELECT move_citizen_home($1,$2,$3) AS result", [
+    await db.query("SELECT move_citizen_home($1,$2,$3,$4,$5) AS result", [
       citizenId,
       fromTenantId,
       toTenantId,
+      newNidCipher,
+      newBirthCipher,
     ])
   ).rows[0];
   return row.result as HomeMoveResult;

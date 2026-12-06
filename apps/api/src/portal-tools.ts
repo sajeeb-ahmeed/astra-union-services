@@ -174,15 +174,20 @@ protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
   if(touchesCitizenOnly && (!a.tenantId || a.role!=="citizen")) fail(403,"CITIZEN_PROFILE_UNAVAILABLE","Only citizen profiles carry citizen record fields.");
   const touchesCitizenCore = a.role==="citizen" && (touchesCitizenOnly || d.nameBn!==undefined);
   const save=async(db:Pick<typeof pool,'query'>)=>{
+    const needsCitizenRow = Boolean(d.geography || d.presentAddress || touchesCitizenCore);
+    const targetCitizen = needsCitizenRow && a.tenantId
+      ? (await db.query("SELECT id FROM citizens WHERE tenant_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 1",[a.tenantId,a.userId])).rows[0]
+      : null;
+    if(needsCitizenRow && !targetCitizen)fail(404,"PROFILE_NOT_FOUND","Citizen profile not found.");
     if(d.geography) {
       await validateGeography(db,d.geography,"citizen");
       // Home-office model: the permanent address may name any union; the
       // office resolves from it (home move after commit, below).
-      const updated=await db.query("UPDATE citizens SET division_code=$3,district_code=$4,upazila_code=$5,union_code=$6,ward_code=$7 WHERE tenant_id=$1 AND user_id=$2",[a.tenantId,a.userId,...geographyValues(d.geography)]);
+      const updated=await db.query("UPDATE citizens SET division_code=$3,district_code=$4,upazila_code=$5,union_code=$6,ward_code=$7 WHERE tenant_id=$1 AND id=$2",[a.tenantId,targetCitizen.id,...geographyValues(d.geography)]);
       if(!updated.rowCount)fail(404,"PROFILE_NOT_FOUND","Citizen profile not found.");
     }
     if(d.presentAddress) {
-      const updated=await db.query("UPDATE citizens SET present_same_as_permanent=$3,present_address_bn=$4,present_address_en=$5,present_division_code=$6,present_district_code=$7,present_upazila_code=$8,present_union_code=$9,present_ward_code=$10 WHERE tenant_id=$1 AND user_id=$2",[a.tenantId,a.userId,...await presentAddressValues(db,d.presentAddress)]);
+      const updated=await db.query("UPDATE citizens SET present_same_as_permanent=$3,present_address_bn=$4,present_address_en=$5,present_division_code=$6,present_district_code=$7,present_upazila_code=$8,present_union_code=$9,present_ward_code=$10 WHERE tenant_id=$1 AND id=$2",[a.tenantId,targetCitizen.id,...await presentAddressValues(db,d.presentAddress)]);
       if(!updated.rowCount)fail(404,"PROFILE_NOT_FOUND","Citizen profile not found.");
     }
     if(touchesCitizenCore) {
@@ -217,7 +222,7 @@ protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
       put("marital_status",nullable(d.maritalStatus));
       put("occupation",nullable(d.occupation));
       if(sets.length) {
-        const updated=await db.query(`UPDATE citizens SET ${sets.join(",")} WHERE tenant_id=$1 AND user_id=$2`,[a.tenantId,a.userId,...values]);
+        const updated=await db.query(`UPDATE citizens SET ${sets.join(",")} WHERE tenant_id=$1 AND id=$2`,[a.tenantId,targetCitizen.id,...values]);
         if(!updated.rowCount)fail(404,"PROFILE_NOT_FOUND","Citizen profile not found.");
       }
     }
@@ -382,7 +387,7 @@ protectedToolsRouter.get("/owner/feedback",wrap(async(req,res)=>{
   res.json({items:(await pool.query("SELECT id,name,email,subject,message,status,created_at,resolved_at FROM support_requests WHERE ($1::text IS NULL OR status=$1) ORDER BY created_at DESC LIMIT 100",[d.status??null])).rows.map(camelRow)});
 }));
 protectedToolsRouter.get("/invoices/:id/pdf",wrap(async(req,res)=>{
-  const a=scoped(req,["admin","finance"]);
+  const a=scoped(req,["admin","finance","approver"]);
   const r=await transaction(a.tenantId,async(db)=>(await db.query("SELECT i.id,i.order_id,i.amount_minor,i.currency,i.type,i.issued_at,o.kind,o.credits,o.status,t.name_bn,t.name_en FROM invoices i JOIN payment_orders o ON o.id=i.order_id AND o.tenant_id=i.tenant_id JOIN tenants t ON t.id=i.tenant_id WHERE i.id=$1 AND i.tenant_id=$2",[id.parse(req.params.id),a.tenantId])).rows[0]);
   if(!r)fail(404,"NOT_FOUND","Invoice not found.");
   const html=page("SaaS invoice / চালান",rows([["Invoice",r.id],["Order",r.order_id],["Office",`${r.name_bn} / ${r.name_en}`],["Type",r.kind],["Credits",r.credits],["Amount",`${r.currency} ${(r.amount_minor/100).toFixed(2)}`],["Status",r.status],["Issued UTC",new Date(r.issued_at).toISOString()]]));

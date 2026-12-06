@@ -208,9 +208,10 @@ export function httpHardening(req: Request, res: Response, next: NextFunction) {
     );
   if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
     const origin = req.header("Origin");
-    // Phase 5c: SSLCommerz returns the payer with a form POST from its own site, only to this callback path.
+    // Phase 5c + Phase 7 (PT-L10): SSLCommerz returns the payer with a form POST from its own site,
+    // to both citizen application callbacks (/callback/:token) and office order callbacks (/callback/order/:token).
     const gatewayReturn =
-      /^\/api\/v1\/payments\/sslcommerz\/callback\/[a-f0-9]{64}$/.test(req.path) &&
+      /^\/api\/v1\/payments\/sslcommerz\/callback\/(?:order\/)?[a-f0-9]{64}$/.test(req.path) &&
       (origin === "https://sandbox.sslcommerz.com" || origin === "https://securepay.sslcommerz.com" || origin === "null");
     if (
       origin &&
@@ -295,5 +296,9 @@ export function enforceRuntimeConfig(env: NodeJS.ProcessEnv = process.env) {
   if (!/^[a-f0-9]{64}$/i.test(env.MERCHANT_SECRET_KEY ?? ""))
     throw Error(
       "Production requires MERCHANT_SECRET_KEY as 64 hexadecimal characters.",
+    );
+  if (!(env.AI_HISTORY_ENCRYPTION_KEY?.trim() || env.CITIZEN_DATA_KEY?.trim()))
+    throw Error(
+      "Production requires AI_HISTORY_ENCRYPTION_KEY (or CITIZEN_DATA_KEY) for encrypted AI sessions.",
     );
 }

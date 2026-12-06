@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { app } from "../src/app.js";
 import { pool, adminConnectionString } from "../src/db.js";
-import { digest, hashPassword, randomToken } from "../src/security.js";
+import { csrfStorageValue, digest, hashPassword, randomToken } from "../src/security.js";
 import {
   logMailProvider,
   setMailProvider,
@@ -110,7 +110,7 @@ test("SEC-SESSION: own aggregate summary, expiry filtering and authorization exp
   const expired = await login(target.email);
   await db.query(
     "UPDATE sessions SET expires_at=now()-interval '1 minute' WHERE user_id=$1 AND csrf_token=$2",
-    [target.id, expired.csrf],
+    [target.id, csrfStorageValue(expired.csrf)],
   );
   assert.equal((await request("GET", "/auth/sessions")).status, 401);
   const result = await request(
@@ -334,7 +334,7 @@ test("SEC-RACE: a request authenticated before revocation rechecks its session a
     await blockedAccountQuery("WHERE id=$1 FOR UPDATE");
     await held.query(
       "UPDATE sessions SET expires_at=clock_timestamp() WHERE user_id=$1 AND csrf_token=$2",
-      [target.id, target.session.csrf],
+      [target.id, csrfStorageValue(target.session.csrf)],
     );
     await held.query("COMMIT");
     assert.equal((await pending).status, 401);

@@ -35,7 +35,7 @@ const barePaymentReturn =
   location.pathname === "/payments/return" && !paymentReturnApplication;
 if (location.pathname === "/payments/return" && paymentReturnApplication) {
   // A callback only selects an authenticated record. Query parameters never prove payment.
-  history.replaceState({}, "", "/login");
+  history.replaceState({}, "", "/payments/return");
 }
 function CertificateVerification({
   publicToken,
@@ -59,6 +59,16 @@ function CertificateVerification({
   const [publicError, setPublicError] = useState("");
   useEffect(() => {
     let active = true;
+    if (!certificateNumber && !publicToken) {
+      setVerification(null);
+      setPublicError(
+        language === "bn"
+          ? "সনদ যাচাইয়ের লিংকটি অসম্পূর্ণ বা সঠিক নয়। অনুগ্রহ করে সনদ নম্বর দিয়ে যাচাই করুন।"
+          : "Certificate verification link is incomplete or invalid. Please verify using the certificate number.",
+      );
+      return;
+    }
+    setPublicError("");
     // Phase Y: official-format documents print /verify?searchText={certificateNo};
     // that resolves through the by-number lookup, the QR link through the token.
     const request = certificateNumber
@@ -77,7 +87,7 @@ function CertificateVerification({
     return () => {
       active = false;
     };
-  }, [publicToken, certificateNumber]);
+  }, [publicToken, certificateNumber, language]);
   /* FULL-UIUX-01 (A8): the result renders inside the one public shell —
      no second brand header, no duplicate language switcher; the status is
      the shared badge language and the date the shared formatter. */
@@ -242,7 +252,7 @@ function CertificateVerification({
                 bn: "নম্বর মিলছে না? ",
                 en: "Number not matching? ",
               })}
-              <a href="/#offices">
+              <a href="/#for-offices">
                 {choose({ bn: "ইস্যুকারী অফিসে যোগাযোগ করুন", en: "Contact the issuing office" })}
               </a>
             </p>
@@ -763,6 +773,14 @@ function SessionApp() {
   // QA-04: public tools stay public for signed-in users too. Officers verify
   // certificates and track applications while signed in; before this, every
   // path rendered the workspace (e.g. /verify became /verify#/pending).
+  if (!session && location.pathname === "/payments/return")
+    return (
+      <AsyncPanel>
+        <BareShell>
+          <PaymentReturnNotice />
+        </BareShell>
+      </AsyncPanel>
+    );
   if (!session || PUBLIC_WHILE_SIGNED_IN.test(location.pathname))
     return (
       <SignedOutPortal
@@ -770,7 +788,7 @@ function SessionApp() {
         onLogin={(next) => {
           // PORTAL-C: the workspace routes by hash; after signing in on
           // /login (or /register) the address no longer says "login".
-          if (/^\/(login|register)\/?$/.test(location.pathname))
+          if (/^\/(login|register|payments\/return)\/?$/.test(location.pathname))
             history.replaceState(history.state, "", `/${location.hash}`);
           anonymousRef.current = false;
           sessionRef.current = next;
@@ -789,7 +807,11 @@ function SessionApp() {
           setSession(null);
         }}
         paymentReturnApplication={pendingPaymentReturn}
-        onPaymentReturnHandled={() => setPendingPaymentReturn(null)}
+        onPaymentReturnHandled={() => {
+          setPendingPaymentReturn(null);
+          if (location.pathname === "/payments/return")
+            history.replaceState(history.state, "", `/${location.hash}`);
+        }}
       />
     </AsyncPanel>
   );
@@ -915,17 +937,19 @@ function App() {
         </BareShell>
       </AsyncPanel>
     );
-  const publicToken = location.pathname.startsWith("/verify/")
-    ? location.pathname.split("/")[2]
+  const isVerifyTokenPath =
+    location.pathname === "/verify/" || location.pathname.startsWith("/verify/");
+  const publicToken = isVerifyTokenPath
+    ? (location.pathname.split("/")[2] ?? "")
     : null;
   const certificateNumber =
     location.pathname === "/verify"
       ? new URLSearchParams(location.search).get("searchText")
       : null;
-  return publicToken ? (
+  return isVerifyTokenPath ? (
     <AsyncPanel>
       <VerifyShell>
-        <CertificateVerification publicToken={publicToken} />
+        <CertificateVerification publicToken={publicToken ?? ""} />
       </VerifyShell>
     </AsyncPanel>
   ) : certificateNumber ? (

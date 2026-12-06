@@ -1,5 +1,5 @@
 const CACHE_NAME = "digitalunion-pwa-v1";
-const PRECACHE_URLS = ["/", "/manifest.webmanifest", "/offline"];
+const PRECACHE_URLS = ["/", "/manifest.webmanifest", "/offline.html"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -24,7 +24,7 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     fetch(req).catch(() =>
-      caches.match("/offline").then((r) => r || caches.match("/")),
+      caches.match("/offline.html").then((r) => r || caches.match("/")),
     ),
   );
 });

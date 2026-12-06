@@ -303,6 +303,37 @@ attachmentsRouter.post(
         )
       ).rowCount;
       if (!citizen) fail(404, "NOT_FOUND", "Citizen not found.");
+      const maxUploads = Math.max(
+        1,
+        Number(process.env.ATTACHMENT_USER_MAX_COUNT || (a.role === "citizen" ? 50 : 500)),
+      );
+      const maxUploadBytes = Math.max(
+        1,
+        Number(
+          process.env.ATTACHMENT_USER_MAX_BYTES ||
+            (a.role === "citizen" ? 50 * 1024 * 1024 : 500 * 1024 * 1024),
+        ),
+      );
+      const quota = (
+        await db.query(
+          "SELECT count(*)::int AS cnt, COALESCE(sum(byte_length), 0)::bigint AS total_bytes FROM attachments WHERE tenant_id=$1 AND uploaded_by=$2",
+          [a.tenantId, a.userId],
+        )
+      ).rows[0];
+      if (Number(quota?.cnt ?? 0) >= maxUploads) {
+        fail(
+          429,
+          "UPLOAD_QUOTA_EXCEEDED",
+          "অনুমোদিত ফাইল আপলোড সংখ্যার সীমা পূর্ণ হয়েছে। / Per-user attachment upload count limit reached.",
+        );
+      }
+      if (Number(quota?.total_bytes ?? 0) + bytes.length > maxUploadBytes) {
+        fail(
+          413,
+          "UPLOAD_QUOTA_EXCEEDED",
+          "অনুমোদিত মোট ফাইল আপলোড আকারের সীমা অতিক্রম করেছে। / Per-user total attachment storage quota exceeded.",
+        );
+      }
       const row = (
         await db.query(
           "INSERT INTO attachments(tenant_id,citizen_id,uploaded_by,mime_type,byte_length,bytes) VALUES($1,$2,$3,$4,$5,$6) RETURNING *",

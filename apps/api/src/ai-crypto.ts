@@ -68,6 +68,12 @@ export function clearCachedAiEncryptionKeyForTest(): void {
   cachedAiKey = null;
 }
 
+export function assertAiEncryptionReady(): void {
+  if (process.env.NODE_ENV === "production") {
+    resolveAiEncryptionKey();
+  }
+}
+
 export function hashAiDeviceId(deviceId: string): string {
   return createHash("sha256").update(deviceId.trim(), "utf8").digest("hex").slice(0, 24);
 }

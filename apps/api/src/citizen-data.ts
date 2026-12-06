@@ -46,6 +46,14 @@ export function decryptNumber(value: string, tenantId: string, kind: NumberKind)
   decipher.setAuthTag(Buffer.from(tag, "hex"));
   return Buffer.concat([decipher.update(Buffer.from(bytes, "hex")), decipher.final()]).toString("utf8");
 }
+export function tryDecryptNumber(value: string | null | undefined, tenantId: string, kind: NumberKind): string | null {
+  if (!value || !citizenDataAvailable()) return null;
+  try {
+    return decryptNumber(value, tenantId, kind);
+  } catch {
+    return null;
+  }
+}
 export function numberDigest(value: string, kind: NumberKind) {
   requireKey();
   return createHmac("sha256", digestKey!).update(`${kind}:${value}`).digest("hex");
@@ -99,9 +107,11 @@ export function protectPayloadIdentity<T>(payload: T, tenantId: string): T {
 }
 export function revealPayloadIdentity<T>(payload: T, tenantId: string): T {
   if (payload == null || typeof payload !== "object") return payload;
-  return transformPayload(payload, null, (s) =>
-    s.startsWith(ENC_PREFIX) ? decryptNumber(s.slice(ENC_PREFIX.length), tenantId, "nid") : s,
-  ) as T;
+  return transformPayload(payload, null, (s) => {
+    if (!s.startsWith(ENC_PREFIX)) return s;
+    const plain = tryDecryptNumber(s.slice(ENC_PREFIX.length), tenantId, "nid");
+    return plain ?? "";
+  }) as T;
 }
 
 const name = z.string().trim().min(2).max(120);

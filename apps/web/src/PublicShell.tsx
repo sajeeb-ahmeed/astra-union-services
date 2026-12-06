@@ -408,7 +408,7 @@ export function SiteFooter({
             <ul className="du-footer-contact">
               {contact.phone && (
                 <li>
-                  <a href={`tel:${contact.phone.replace(/s+/g, "")}`}>{contact.phone}</a>
+                  <a href={`tel:${contact.phone.replace(/\s+/g, "")}`}>{contact.phone}</a>
                 </li>
               )}
               {contact.email && (

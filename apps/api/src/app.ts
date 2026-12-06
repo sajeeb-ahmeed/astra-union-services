@@ -19,6 +19,8 @@ import {
   checkPassword,
   signature,
   signatureMatches,
+  deriveCsrfToken,
+  csrfMatchesStored,
 } from "./security.js";
 import {
   camelRow,
@@ -26,6 +28,7 @@ import {
   certificateRow,
   ApiError,
   fail,
+  isPointsInsufficientError,
 } from "./models.js";
 import { generatePdf, DEMO_TEMPLATE_VERSION } from "./pdf.js";
 import { publicManagementRouter, managementRouter } from "./management.js";
@@ -200,6 +203,7 @@ export type Auth = {
   role: string;
   tenantId: string | null;
   csrfToken: string;
+  csrfTokenHash?: string;
   // Phase X: when the account's email address was confirmed (null = unverified).
   emailVerifiedAt: string | null;
 };
@@ -1153,19 +1157,24 @@ app.use(
         SESSION_TOUCH_STALE_MS
       )
         await asUser(result.user_id, (db) => touchSession(db, tokenHash));
+      const storedCsrf = String(result.csrf_token);
+      const clientCsrf = storedCsrf.startsWith("sha256:")
+        ? deriveCsrfToken(token)
+        : storedCsrf;
       req.auth = {
         userId: result.user_id,
         email: result.email,
         displayName: result.display_name,
         role: result.role ?? result.platform_role,
         tenantId: result.tenant_id,
-        csrfToken: result.csrf_token,
+        csrfToken: clientCsrf,
+        csrfTokenHash: storedCsrf,
         emailVerifiedAt: result.email_verified_at
           ? new Date(result.email_verified_at).toISOString()
           : null,
       };
       if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) {
-        if (req.header("X-CSRF-Token") !== result.csrf_token)
+        if (!csrfMatchesStored(req.header("X-CSRF-Token"), storedCsrf))
           fail(403, "CSRF_REQUIRED", "A valid session CSRF token is required.");
         if (req.header("Origin") && req.header("Origin") !== publicOrigin)
           fail(403, "ORIGIN_DENIED", "Request origin is not allowed.");
@@ -1254,7 +1263,7 @@ app.post(
     await asUser(a.userId, (db) =>
       db.query(
         "UPDATE sessions SET expires_at=now() WHERE user_id=$1 AND csrf_token=$2",
-        [a.userId, a.csrfToken],
+        [a.userId, a.csrfTokenHash ?? a.csrfToken],
       ),
     );
     res.setHeader("Set-Cookie", clearSessionCookie());
@@ -1799,8 +1808,18 @@ app.get(
             readsInWindow: recentReads,
           });
       }
-      const nid = r.nid_cipher ? decryptNumber(r.nid_cipher, a.tenantId!, "nid") : null;
-      const birthReg = r.birth_reg_cipher ? decryptNumber(r.birth_reg_cipher, a.tenantId!, "birth_reg") : null;
+      let nid: string | null = null;
+      let birthReg: string | null = null;
+      try {
+        nid = r.nid_cipher ? decryptNumber(r.nid_cipher, a.tenantId!, "nid") : null;
+        birthReg = r.birth_reg_cipher ? decryptNumber(r.birth_reg_cipher, a.tenantId!, "birth_reg") : null;
+      } catch {
+        fail(
+          422,
+          "CITIZEN_DATA_UNREADABLE",
+          "সংরক্ষিত পরিচয়পত্র নম্বর ডিক্রিপ্ট করা যায়নি; অনুগ্রহ করে প্রোফাইল থেকে পুনরায় সংরক্ষণ করুন। / Stored identity number could not be decrypted; please re-save it from the profile.",
+        );
+      }
       return {
         nid: masked ? maskIdentityNumber(nid) : nid,
         birthReg: masked ? maskIdentityNumber(birthReg) : birthReg,
@@ -3981,12 +4000,7 @@ app.post(
         const platformMinor = platform?.totalMinor ?? 0;
         const walletChargeMinor = orderMinor + platformMinor;
         if (data.applyGateway === "wallet" && walletChargeMinor > 0) {
-          const wallet = (
-            await db.query(
-              "SELECT balance_minor FROM point_wallets WHERE tenant_id=$1",
-              [r.tenant_id],
-            )
-          ).rows[0];
+          const wallet = (await db.query("SELECT balance_minor FROM lock_point_wallet()")).rows[0];
           const avail = Number(wallet?.balance_minor ?? 0);
           if (avail < walletChargeMinor)
             throw new ApiError(
@@ -3995,16 +4009,26 @@ app.post(
               `প্রশাসনিক ওয়ালেটে পর্যাপ্ত ব্যালেন্স নেই (প্রয়োজন ৳${(walletChargeMinor / 100).toFixed(2)}, আছে ৳${(avail / 100).toFixed(2)})। / Insufficient Proshashonik wallet balance.`,
               { requiredMinor: walletChargeMinor, availableMinor: avail },
             );
-          await db.query(
-            "INSERT INTO point_ledger(tenant_id,delta_minor,kind,idempotency_key,actor_id,reason,balance_after) VALUES($1,$2,'ADJUSTMENT',$3,$4,$5,0) ON CONFLICT (tenant_id,idempotency_key) DO NOTHING",
-            [
-              r.tenant_id,
-              -walletChargeMinor,
-              `app_wallet:${r.id}`,
-              a.userId,
-              `Proshashonik application fee (${r.reference})`,
-            ],
-          );
+          try {
+            await db.query(
+              "INSERT INTO point_ledger(tenant_id,delta_minor,kind,idempotency_key,actor_id,reason,balance_after) VALUES($1,$2,'ADJUSTMENT',$3,$4,$5,0) ON CONFLICT (tenant_id,idempotency_key) DO NOTHING",
+              [
+                r.tenant_id,
+                -walletChargeMinor,
+                `app_wallet:${r.id}`,
+                a.userId,
+                `Proshashonik application fee (${r.reference})`,
+              ],
+            );
+          } catch (error) {
+            if (isPointsInsufficientError(error))
+              throw new ApiError(
+                402,
+                "WALLET_INSUFFICIENT",
+                `প্রশাসনিক ওয়ালেটে পর্যাপ্ত ব্যালেন্স নেই (প্রয়োজন ৳${(walletChargeMinor / 100).toFixed(2)})। / Insufficient Proshashonik wallet balance.`,
+              );
+            throw error;
+          }
         }
         if (data.applyGateway) {
           const mode =
@@ -4314,7 +4338,7 @@ app.get(
 app.get(
   "/api/v1/billing",
   wrap(async (req, res) => {
-    roles(req, ["admin", "finance"]);
+    roles(req, ["admin", "finance", "approver"]);
     const result = await transaction(tenant(req), async (db) => {
       const subscription = (
         await db.query("SELECT * FROM tenant_subscriptions WHERE tenant_id=$1", [
@@ -4363,7 +4387,7 @@ app.get(
 app.post(
   "/api/v1/billing/orders",
   wrap(async (req, res) => {
-    const a = roles(req, ["admin", "finance"]);
+    const a = roles(req, ["admin", "finance", "approver"]);
     const data = z
       .object({
         kind: z.enum(["topup", "subscription"]),
@@ -4454,7 +4478,7 @@ app.post(
   "/api/v1/billing/orders/:id/demo-settle",
   (_req, _res, next) => next(demoSettleEnabled() ? undefined : "route"),
   wrap(async (req, res) => {
-    roles(req, ["admin", "finance"]);
+    roles(req, ["admin", "finance", "approver"]);
     z.object({})
       .strict()
       .parse(req.body ?? {});

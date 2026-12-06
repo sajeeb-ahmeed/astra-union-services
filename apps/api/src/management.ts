@@ -1296,7 +1296,7 @@ managementRouter.post(
       ]);
       const expired = await db.query(
         "UPDATE sessions SET expires_at=clock_timestamp() WHERE user_id=$1 AND csrf_token<>$2 AND expires_at>clock_timestamp()",
-        [a.userId, a.csrfToken],
+        [a.userId, a.csrfTokenHash ?? a.csrfToken],
       );
       await consumeAccountRecoveryLinks(db, a.userId);
       await accountAudit(db, a, "PASSWORD_CHANGED", expired.rowCount ?? 0);
@@ -1326,7 +1326,7 @@ managementRouter.get(
            (s.tenant_id IS NULL AND $3::text='owner') OR EXISTS (
              SELECT 1 FROM staff_memberships m JOIN tenants t ON t.id=m.tenant_id
              WHERE m.user_id=s.user_id AND m.tenant_id=s.tenant_id AND m.active AND t.status='ACTIVE'))`,
-          [a.userId, a.csrfToken, user.platform_role],
+          [a.userId, a.csrfTokenHash ?? a.csrfToken, user.platform_role],
         )
       ).rows;
       const current = rows.find((row) => row.current);
@@ -1359,7 +1359,7 @@ managementRouter.post(
         fail(422, "PASSWORD_MISMATCH", "Current password is incorrect.");
       const result = await db.query(
         "UPDATE sessions SET expires_at=clock_timestamp() WHERE user_id=$1 AND csrf_token<>$2 AND expires_at>clock_timestamp()",
-        [a.userId, a.csrfToken],
+        [a.userId, a.csrfTokenHash ?? a.csrfToken],
       );
       await invalidateMfaChallenges(db, a.userId);
       await accountAudit(db, a, "OTHER_SESSIONS_REVOKED", result.rowCount ?? 0);
@@ -1388,7 +1388,7 @@ managementRouter.get(
   wrap(async (req, res) => {
     const a = req.auth!;
     const sessions = await accountTransaction(a, async (db, user) =>
-      listSessions(db, a.userId, a.csrfToken, user.platform_role),
+      listSessions(db, a.userId, a.csrfTokenHash ?? a.csrfToken, user.platform_role),
     );
     res.json({ sessions });
   }),
@@ -1418,7 +1418,7 @@ managementRouter.post(
         db,
         a.userId,
         d.sessionId,
-        a.csrfToken,
+        a.csrfTokenHash ?? a.csrfToken,
       );
       if (revoked.reason === "NOT_FOUND")
         fail(404, "SESSION_NOT_FOUND", "Session not found.");

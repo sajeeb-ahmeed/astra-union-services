@@ -434,9 +434,9 @@ publicProttoyonAdminRouter.post(
         "nid",
       );
 
-    // Optional uploaded files for Step 2 are validated if provided.
-    if (d.chairman.nidPhoto) decodeUpload(d.chairman.nidPhoto);
-    if (d.chairman.photo) decodeUpload(d.chairman.photo);
+    // Optional uploaded files for Step 2 are validated and decoded so they can be persisted after tenant creation.
+    const chairmanNidPhotoBytes = d.chairman.nidPhoto ? decodeUpload(d.chairman.nidPhoto) : null;
+    const chairmanPhotoBytes = d.chairman.photo ? decodeUpload(d.chairman.photo) : null;
 
     const geo = (
       await pool.query(
@@ -560,6 +560,35 @@ publicProttoyonAdminRouter.post(
 
       if (d.logo) await storeCertificateAsset(db, tenantId, "LOGO", d.logo, chairmanId);
       if (d.watermark) await storeCertificateAsset(db, tenantId, "SEAL", d.watermark, chairmanId);
+
+      for (const item of [
+        chairmanNidPhotoBytes && d.chairman.nidPhoto
+          ? { kind: "nid_photo", mimeType: d.chairman.nidPhoto.mimeType, bytes: chairmanNidPhotoBytes }
+          : null,
+        chairmanPhotoBytes && d.chairman.photo
+          ? { kind: "chairman_photo", mimeType: d.chairman.photo.mimeType, bytes: chairmanPhotoBytes }
+          : null,
+      ]) {
+        if (!item) continue;
+        await db.query(
+          `INSERT INTO union_chairman_uploads (tenant_id, user_id, kind, mime_type, byte_length, content_sha256, bytes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (tenant_id, user_id, kind) DO UPDATE
+             SET mime_type = EXCLUDED.mime_type,
+                 byte_length = EXCLUDED.byte_length,
+                 content_sha256 = EXCLUDED.content_sha256,
+                 bytes = EXCLUDED.bytes`,
+          [
+            tenantId,
+            chairmanId,
+            item.kind,
+            item.mimeType,
+            item.bytes.length,
+            createHash("sha256").update(item.bytes).digest("hex"),
+            item.bytes,
+          ],
+        );
+      }
 
       if (d.bankInfo) {
         const b = d.bankInfo;

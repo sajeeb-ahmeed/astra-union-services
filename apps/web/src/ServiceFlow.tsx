@@ -333,17 +333,24 @@ export function ServiceFlow({
   const [searchFailed, setSearchFailed] = useState(false);
   const [citizen, setCitizen] = useState<any>(initialCitizen);
   const [payload, setPayload] = useState<Record<string, any>>({});
-  const offlineDraftKey = `astra.draft.${serviceNo}`;
-  const [restorableDraft, setRestorableDraft] = useState<Record<string, any> | null>(() => {
+  const offlineDraftKey = citizen?.id ? `astra.draft.${citizen.id}.${serviceNo}` : null;
+  const readStoredDraft = (key: string | null): Record<string, any> | null => {
+    if (!key) return null;
     try {
-      const raw = localStorage.getItem(`astra.draft.${serviceNo}`);
+      const raw = localStorage.getItem(key);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       return parsed && typeof parsed === "object" && Object.keys(parsed).length > 0 ? parsed : null;
     } catch {
       return null;
     }
-  });
+  };
+  const [restorableDraft, setRestorableDraft] = useState<Record<string, any> | null>(() =>
+    readStoredDraft(initialCitizen?.id ? `astra.draft.${initialCitizen.id}.${serviceNo}` : null),
+  );
+  useEffect(() => {
+    setRestorableDraft(readStoredDraft(offlineDraftKey));
+  }, [offlineDraftKey]);
   const [issues, setIssues] = useState<readonly ValidationIssue[]>([]);
   const [order, setOrder] = useState<IntakeOrderState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -423,14 +430,14 @@ export function ServiceFlow({
   }, [feeStepEmpty, step]);
 
   useEffect(() => {
-    if (step === 1 && Object.keys(payload).length > 0) {
+    if (step === 1 && offlineDraftKey && restorableDraft === null && Object.keys(payload).length > 0) {
       try {
         localStorage.setItem(offlineDraftKey, JSON.stringify(payload));
       } catch {
         // ignore quota errors in private mode
       }
     }
-  }, [step, payload, offlineDraftKey]);
+  }, [step, payload, offlineDraftKey, restorableDraft]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -673,8 +680,18 @@ export function ServiceFlow({
       // Phase 5 (5C): the citizen tracks by the public reference, not the internal UUID;
       // applications created before Phase 5 have no reference and fall back to the id.
       const reference = (createdApplication.reference as string) || undefined;
+      const clearOfflineDraft = () => {
+        setRestorableDraft(null);
+        if (!offlineDraftKey) return;
+        try {
+          localStorage.removeItem(offlineDraftKey);
+        } catch {
+          // ignore
+        }
+      };
       onChanged();
       if (!submit) {
+        clearOfflineDraft();
         setResult({ id, reference, state: "DRAFT" });
         go(4);
         return;
@@ -687,13 +704,8 @@ export function ServiceFlow({
           ...(langChoice ? { certificateLanguages: langChoice } : {}),
           ...(appliedFeeCode && platformFee && !platformFee.codeError ? { feeCode: appliedFeeCode } : {}),
         });
+        clearOfflineDraft();
         setResult({ id, reference, state: "SUBMITTED" });
-        setRestorableDraft(null);
-        try {
-          localStorage.removeItem(offlineDraftKey);
-        } catch {
-          // ignore
-        }
         // FULL-UIUX-01 (B20): mark the just-submitted reference so the
         // applications list can surface it at the top with a "new" badge.
         try {
@@ -715,6 +727,35 @@ export function ServiceFlow({
       // REG-UX Phase 1: the server's application gate found deferred profile items
       // missing — return to the form step, where the inline completion card shows.
       if (errorCode(createError) === "PROFILE_INCOMPLETE") setStep(1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retrySubmit() {
+    if (!result?.id) return;
+    setBusy(true);
+    setError("");
+    try {
+      const langChoice = effectiveDeliveryLanguage(payload) || undefined;
+      await api(`/applications/${result.id}/transition`, "POST", {
+        action: "submit",
+        ...(paymentGateway ? { applyGateway: paymentGateway } : {}),
+        ...(langChoice ? { certificateLanguages: langChoice } : {}),
+        ...(appliedFeeCode && platformFee && !platformFee.codeError ? { feeCode: appliedFeeCode } : {}),
+      });
+      setRestorableDraft(null);
+      if (offlineDraftKey) {
+        try {
+          localStorage.removeItem(offlineDraftKey);
+        } catch {
+          // ignore
+        }
+      }
+      setResult({ id: result.id, reference: result.reference, state: "SUBMITTED" });
+      onChanged();
+    } catch (retryError) {
+      setResult((cur) => (cur ? { ...cur, note: (retryError as Error).message } : cur));
     } finally {
       setBusy(false);
     }
@@ -760,6 +801,14 @@ export function ServiceFlow({
       });
       const createdApplication = created.application || created;
       onChanged();
+      setRestorableDraft(null);
+      if (offlineDraftKey) {
+        try {
+          localStorage.removeItem(offlineDraftKey);
+        } catch {
+          // ignore
+        }
+      }
       setResult({
         id: createdApplication.id as string,
         reference: (createdApplication.reference as string) || undefined,
@@ -921,7 +970,7 @@ export function ServiceFlow({
                   onClick={() => {
                     setRestorableDraft(null);
                     try {
-                      localStorage.removeItem(offlineDraftKey);
+                      if (offlineDraftKey) localStorage.removeItem(offlineDraftKey);
                     } catch {
                       // ignore
                     }
@@ -1238,15 +1287,33 @@ export function ServiceFlow({
 
         {step === 4 && result && (
           <div className="ax-flow-done" role="status">
-            {/* FULL-UIUX-01 (D53/programme 25): the completion moment gets
-                the brand treatment — a check medallion, and for a submitted
-                application the sample-certificate visual showing what the
-                finished document looks like (clearly marked as a sample). */}
-            <span className="ax-done-medallion" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4.5 12.5 10 18 19.5 6.5" />
-              </svg>
-            </span>
+            {result.state === "DRAFT" && result.note ? (
+              <span
+                className="ax-submit-retry-badge"
+                data-testid="ax-submit-retry-badge"
+                aria-hidden="true"
+                style={{
+                  display: "inline-grid",
+                  placeItems: "center",
+                  width: 56,
+                  height: 56,
+                  borderRadius: "999px",
+                  background: "#fef3c7",
+                  color: "#92400e",
+                  marginBottom: "0.75rem",
+                  fontSize: "1.5rem",
+                  fontWeight: 700,
+                }}
+              >
+                !
+              </span>
+            ) : (
+              <span className="ax-done-medallion" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4.5 12.5 10 18 19.5 6.5" />
+                </svg>
+              </span>
+            )}
             <ApplicationStatus state={result.state} />
             <p>
               {result.state === "SUBMITTED"
@@ -1261,6 +1328,18 @@ export function ServiceFlow({
               <RefChip value={result.reference || result.id} />
             </p>
             <div className="ax-flow-actions">
+              {result.state === "DRAFT" && result.note && (
+                <button
+                  type="button"
+                  data-testid="ax-retry-submit-btn"
+                  disabled={busy}
+                  onClick={() => void retrySubmit()}
+                >
+                  {busy
+                    ? choose({ bn: "জমা হচ্ছে…", en: "Retrying…" })
+                    : choose({ bn: "আবার জমা দিন", en: "Retry submit" })}
+                </button>
+              )}
               <button type="button" onClick={() => onOpenApplication(result.id)}>
                 {choose({ bn: "আবেদন খুলুন", en: "Open application" })}
               </button>

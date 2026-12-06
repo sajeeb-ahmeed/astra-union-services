@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 /**
  * S-005: session hygiene — idle timeout, absolute lifetime cap, per-session
  * revoke, and the `__Host-` cookie prefix.
@@ -179,7 +180,9 @@ export async function revokeSession(
     )
   ).rows[0];
   if (!row) return { revoked: 0, reason: "NOT_FOUND" };
-  if (row.csrf_token === currentCsrfToken)
+  const a = Buffer.from(String(row.csrf_token ?? ""));
+  const b = Buffer.from(currentCsrfToken);
+  if (a.length === b.length && timingSafeEqual(a, b))
     return { revoked: 0, reason: "CURRENT" };
   await pool.query(
     "UPDATE sessions SET expires_at=clock_timestamp() WHERE id=$1 AND user_id=$2",

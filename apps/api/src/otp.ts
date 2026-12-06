@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import express from "express";
 import { z } from "zod";
-import { randomInt } from "node:crypto";
+import { randomInt, timingSafeEqual } from "node:crypto";
 import { pool, type DB } from "./db.js";
 import { fail } from "./models.js";
 import { digest, randomToken } from "./security.js";
@@ -52,14 +52,39 @@ export const logOtpProvider: OtpProvider = {
     }
   },
 };
+async function sendOtpThroughGateway(
+  channel: "http" | "simlink",
+  mobile: string,
+  purpose: "signup_mobile",
+  sender: () => Promise<void>,
+): Promise<void> {
+  try {
+    await sender();
+  } catch (error) {
+    const failureCode =
+      error instanceof Error && "code" in error
+        ? String((error as { code?: unknown }).code ?? "UNKNOWN")
+        : "UNKNOWN";
+    console.error(
+      `[otp:${channel}] ${purpose} delivery failed for ${identifierHint("mobile", mobile)}: ${failureCode}`,
+    );
+    fail(
+      503,
+      "OTP_DELIVERY_FAILED",
+      "যাচাই কোড পাঠানো যায়নি; কিছুক্ষণ পর আবার চেষ্টা করুন। / We could not send the verification code to your mobile number. Please try again in a few minutes.",
+    );
+  }
+}
+
+const otpMessage = (code: string) =>
+  `DigitalUnion: আপনার যাচাই কোড ${code} / Your verification code is ${code}. It expires in ${CODE_TTL_MINUTES} minutes.`;
+
 /** Phase 7: the real SMS gateway (OTP_PROVIDER=http, SMS_HTTP_* env) — see sms-http.ts. */
 export const httpOtpProvider: OtpProvider = {
   async send({ mobile, code, purpose }) {
-    await sendSmsViaHttp(
-      mobile,
-      `DigitalUnion: আপনার যাচাই কোড ${code} / Your verification code is ${code}. It expires in ${CODE_TTL_MINUTES} minutes.`,
+    await sendOtpThroughGateway("http", mobile, purpose, () =>
+      sendSmsViaHttp(mobile, otpMessage(code)),
     );
-    void purpose;
   },
 };
 /**
@@ -71,25 +96,9 @@ export const httpOtpProvider: OtpProvider = {
  */
 export const simlinkOtpProvider: OtpProvider = {
   async send({ mobile, code, purpose }) {
-    try {
-      await sendSmsViaSimlink(
-        mobile,
-        `DigitalUnion: আপনার যাচাই কোড ${code} / Your verification code is ${code}. It expires in ${CODE_TTL_MINUTES} minutes.`,
-      );
-    } catch (error) {
-      const failureCode =
-        error instanceof Error && "code" in error
-          ? String((error as { code?: unknown }).code ?? "UNKNOWN")
-          : "UNKNOWN";
-      console.error(
-        `[otp:simlink] ${purpose} delivery failed for ${identifierHint("mobile", mobile)}: ${failureCode}`,
-      );
-      fail(
-        503,
-        "OTP_DELIVERY_FAILED",
-        "We could not send the verification code to your mobile number. Please try again in a few minutes.",
-      );
-    }
+    await sendOtpThroughGateway("simlink", mobile, purpose, () =>
+      sendSmsViaSimlink(mobile, otpMessage(code)),
+    );
   },
 };
 function configuredProvider(): OtpProvider | null {
@@ -375,12 +384,20 @@ async function checkOtpCode(
       (mobile && challenge.identifier_digest !== identifierDigest("mobile", mobile))
     ) {
       outcome = { ok: false, remaining: 0, expired: true, exhausted: false };
-    } else if (challenge.code_hash === codeHash(challengeToken, code)) {
-      await db.query("UPDATE otp_challenges SET verified_at=coalesce(verified_at,clock_timestamp()) WHERE token_hash=$1", [challenge.token_hash]);
-      outcome = { ok: true };
     } else {
-      await db.query("UPDATE otp_challenges SET attempts=attempts+1 WHERE token_hash=$1", [challenge.token_hash]);
-      outcome = { ok: false, remaining: 4 - challenge.attempts, expired: false, exhausted: false };
+      const actualHash = Buffer.from(codeHash(challengeToken, code), "hex");
+      const expectedHash = Buffer.from(String(challenge.code_hash ?? ""), "hex");
+      const matches =
+        actualHash.length > 0 &&
+        actualHash.length === expectedHash.length &&
+        timingSafeEqual(actualHash, expectedHash);
+      if (matches) {
+        await db.query("UPDATE otp_challenges SET verified_at=coalesce(verified_at,clock_timestamp()) WHERE token_hash=$1", [challenge.token_hash]);
+        outcome = { ok: true };
+      } else {
+        await db.query("UPDATE otp_challenges SET attempts=attempts+1 WHERE token_hash=$1", [challenge.token_hash]);
+        outcome = { ok: false, remaining: 4 - challenge.attempts, expired: false, exhausted: false };
+      }
     }
     await db.query("COMMIT");
     return outcome;
