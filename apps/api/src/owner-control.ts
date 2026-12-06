@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { pool, transaction, audit, declareNewUser } from "./db.js";
 import { camelRow, fail } from "./models.js";
 import { digest, hashPassword, isCommonPassword } from "./security.js";
+import { protectPayloadIdentity } from "./citizen-data.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
 import { mintReference } from "./references.js";
 import type { Auth } from "./app.js";
@@ -438,7 +439,7 @@ ownerControlRouter.post(
         );
         await db.query(
           "INSERT INTO application_payload_versions(tenant_id,application_id,version,payload,payload_hash,actor_id) VALUES($1,$2,1,$3,$4,$5)",
-          [tenantId, applicationId, JSON.stringify(app.payload ?? {}), digest(JSON.stringify(app.payload ?? {})), a.userId],
+          [tenantId, applicationId, JSON.stringify(protectPayloadIdentity(app.payload ?? {}, tenantId)), digest(JSON.stringify(app.payload ?? {})), a.userId],
         );
         await db.query(
           "INSERT INTO application_events(tenant_id,application_id,actor_id,action,to_state,reason) VALUES($1,$2,$3,'create','DRAFT','Imported from owner backup')",

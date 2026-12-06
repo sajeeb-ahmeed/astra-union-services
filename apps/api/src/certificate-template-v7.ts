@@ -1782,7 +1782,7 @@ export function transferReasonPhrase(p: Record<string, unknown>, bn: boolean): s
       : (p.application_voter_area_transfer_reason_other_en ??
         p.application_voter_area_transfer_reason_other_bn),
   );
-  if (other) return other;
+  if (other) return escape(other);
   const reason = text(p.application_voter_area_transfer_reason);
   // REFMATCH (28 Nov 2026): the reference's transfer reasons.
   const reference: Record<string, { bn: string; en: string }> = {
@@ -1803,7 +1803,7 @@ export function transferReasonPhrase(p: Record<string, unknown>, bn: boolean): s
     if (reason === "employment") return "For employment,";
     if (reason === "relocation") return "Following a change of residence,";
   }
-  return reason === "other" ? "" : reason;
+  return reason === "other" ? "" : escape(reason);
 }
 
 /* ---------- WS-WORDING HTML bodies (Chromium engine; BN only) ----------
@@ -1825,7 +1825,7 @@ function wordingIdentityHtml(
   for (const seg of spec) {
     if (seg === "birthReg") {
       if (present(input.identity?.birthReg))
-        parts.push(`জন্ম নিবন্ধন নম্বরঃ <strong>${bnDigits(input.identity!.birthReg)}</strong>`);
+        parts.push(`জন্ম নিবন্ধন নম্বরঃ <strong>${escape(bnDigits(input.identity!.birthReg))}</strong>`);
     } else if (seg === "spouse") {
       const spouseName = opts?.spouseName ?? text(c.spouse_name_bn);
       if (present(spouseName))
@@ -1919,7 +1919,7 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
     if (present(father)) identity.push(`পিতাঃ <strong>${escape(father)}</strong>`);
     if (present(mother)) identity.push(`মাতাঃ <strong>${escape(mother)}</strong>`);
     if ((serviceNo === 3 || serviceNo === 4) && present(get("nid")))
-      identity.push(`জাতীয় পরিচয়পত্র নম্বরঃ <strong>${bnDigits(get("nid"))}</strong>`);
+      identity.push(`জাতীয় পরিচয়পত্র নম্বরঃ <strong>${escape(bnDigits(get("nid")))}</strong>`);
   } else {
     if (present(father)) identity.push(`Father: <strong>${escape(father)}</strong>`);
     if (present(mother)) identity.push(`Mother: <strong>${escape(mother)}</strong>`);
@@ -1934,20 +1934,20 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
     const reason = bn ? get("reason_bn") : get("reason");
     if (bn) {
       sentences.push(
-        `তিনি ${present(dod) ? `${bnDateIso(dod)} তারিখে ` : ""}${present(place) ? `${text(place)} এ ` : ""}মৃত্যুবরণ করেছেন।`,
+        `তিনি ${present(dod) ? `${bnDateIso(dod)} তারিখে ` : ""}${present(place) ? `${escape(text(place))} এ ` : ""}মৃত্যুবরণ করেছেন।`,
       );
-      if (present(reason)) sentences.push(`মৃত্যুর কারণঃ ${text(reason)}।`);
+      if (present(reason)) sentences.push(`মৃত্যুর কারণঃ ${escape(text(reason))}।`);
       if (serviceNo === 31) sentences.push("তিনি অবিবাহিত অবস্থায় মৃত্যুবরণ করেছেন।");
-      if (present(registerNo)) sentences.push(`মৃত্যু নিবন্ধন নংঃ ${bnDigits(registerNo)}।`);
+      if (present(registerNo)) sentences.push(`মৃত্যু নিবন্ধন নংঃ ${escape(bnDigits(registerNo))}।`);
     } else {
       // CERT-REFINE-02 (R2-15): "The death occurred on … at the
       // deceased's own residence, …" + the mapped cause wording.
       sentences.push(
-        `The death occurred${present(dod) ? ` on ${enDateIso(dod)}` : ""}${present(place) ? ` at ${deathPlaceEn(place)}` : ""}.`,
+        `The death occurred${present(dod) ? ` on ${enDateIso(dod)}` : ""}${present(place) ? ` at ${escape(deathPlaceEn(place))}` : ""}.`,
       );
-      if (present(reason)) sentences.push(`Cause of death: ${deathCauseEn(reason)}.`);
+      if (present(reason)) sentences.push(`Cause of death: ${escape(deathCauseEn(reason))}.`);
       if (serviceNo === 31) sentences.push("The person died unmarried.");
-      if (present(registerNo)) sentences.push(`Death registration no: ${text(registerNo)}.`);
+      if (present(registerNo)) sentences.push(`Death registration no: ${escape(text(registerNo))}.`);
     }
   } else if (!(bn && serviceNo === 3)) {
     // WS-WORDING: BN service 3 prints the reference intro instead of the
@@ -1956,12 +1956,12 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
       sentences.push(
         `তিনি মৃত্যুবরণ করেছেন${present(dod) ? ` (মৃত্যুর তারিখঃ ${bnDateIso(dod)})` : ""}। তাঁহার ওয়ারিশগণ নিম্নরূপ:`,
       );
-      if (present(registerNo)) sentences.push(`নিবন্ধন নংঃ ${bnDigits(registerNo)}।`);
+      if (present(registerNo)) sentences.push(`নিবন্ধন নংঃ ${escape(bnDigits(registerNo))}।`);
     } else {
       sentences.push(
         `The person has died${present(dod) ? ` (date of death: ${enDateIso(dod)})` : ""}. The legal heirs are as follows:`,
       );
-      if (present(registerNo)) sentences.push(`Registration no: ${text(registerNo)}.`);
+      if (present(registerNo)) sentences.push(`Registration no: ${escape(text(registerNo))}.`);
     }
   }
   // WS-WORDING service 3 (BN): the verbatim reference intro — "মৃত {name},
@@ -1980,9 +1980,9 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
     bn && serviceNo === 3
       ? `${WORDING_INTRO_BN} ${wIntroParts.join(", ")} অত্র এলাকার একজন স্থায়ী বাসিন্দা। ${wordingAddressClause(ctx)} উল্লিখিত ব্যক্তির ওয়ারিশগণের তালিকা নিম্নরূপঃ`
       : bn
-        ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identity.join(", ")}, ঠিকানাঃ ${address}।`
+        ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identity.join(", ")}, ঠিকানাঃ ${escape(address)}।`
         : // CERT-REFINE-02 (R2-15): "of address: Village/House:" → "of Village/House:".
-          `This is to certify that ${identity.join(", ")}, of ${address}.`;
+          `This is to certify that ${identity.join(", ")}, of ${escape(address)}.`;
   if (serviceNo === 31) {
     // CERTNO-01 catalog §31: the applicant (the citizen) is identified with
     // their relation to the deceased.
@@ -1996,8 +1996,8 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
     );
     sentences.push(
       bn
-        ? `আবেদনকারী ${text(applicant)}${present(relation) ? ` মৃতের ${relation}` : ""}।`
-        : `The applicant, ${text(applicant)}, is the ${relation || "relative"} of the deceased.`,
+        ? `আবেদনকারী ${escape(text(applicant))}${present(relation) ? ` মৃতের ${escape(relation)}` : ""}।`
+        : `The applicant, ${escape(text(applicant))}, is the ${escape(relation || "relative")} of the deceased.`,
     );
   }
   let table = "";

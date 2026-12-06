@@ -26394,6 +26394,71 @@
           }
         }
       }
+    },
+    "/api/v1/public/verify-pdf": {
+      "post": {
+        "summary": "Compare a presented certificate PDF against the stored SHA-256",
+        "description": "QA Fix 3 (C-3): recomputes SHA-256 over the presented PDF bytes and compares with the hash stored at issuance; returns match, the matched language, and both hashes. Public; rate-limited like the other verify routes.",
+        "tags": [
+          "Public"
+        ],
+        "x-visibility": "public",
+        "x-source": "apps/api/src/app.ts",
+        "security": [],
+        "x-rate-limit": "sharedPublicLimiter",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "number": {
+                    "type": "string",
+                    "description": "string"
+                  },
+                  "pdfBase64": {
+                    "type": "string",
+                    "description": "string"
+                  }
+                },
+                "required": [
+                  "number",
+                  "pdfBase64"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/app.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Bounded retry or rate limit."
+          }
+        },
+        "x-error-codes": [
+          "404:NOT_FOUND"
+        ]
+      }
     }
   },
   "tags": [
@@ -26484,8 +26549,8 @@
     "All other authenticated mutations": "session + CSRF required; no additional global limiter (per-route limiters are listed on the operation)"
   },
   "x-coverage": {
-    "documentedOperations": 369,
-    "documentedPaths": 321,
+    "documentedOperations": 370,
+    "documentedPaths": 322,
     "generatedBy": "scripts/update-batch-c-openapi.mjs (Batch C / A-001)",
     "note": "Counts are spec-side only; live coverage is enforced by scripts/check-openapi-coverage.mjs against the running Express route table."
   }

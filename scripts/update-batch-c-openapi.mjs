@@ -7860,6 +7860,45 @@ const ROUTES = [
     "hasBodyParse": false
   },
   {
+    "method": "post",
+    "path": "/api/v1/public/verify-pdf",
+    "summary": "Compare a presented certificate PDF against the stored SHA-256",
+    "description": "QA Fix 3 (C-3): recomputes SHA-256 over the presented PDF bytes and compares with the hash stored at issuance; returns match, the matched language, and both hashes. Public; rate-limited like the other verify routes.",
+    "tag": "Public",
+    "visibility": "public",
+    "source": "app.ts",
+    "roles": [],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": false,
+    "usesAuth": false,
+    "limiters": [
+      "sharedPublicLimiter"
+    ],
+    "inlineLimit": null,
+    "statuses": [200],
+    "errorCodes": ["404:NOT_FOUND"],
+    "queryParams": [],
+    "bodyKeys": [
+      {
+        "name": "number",
+        "optional": false,
+        "nullable": false,
+        "type": "string",
+        "raw": "string"
+      },
+      {
+        "name": "pdfBase64",
+        "optional": false,
+        "nullable": false,
+        "type": "string",
+        "raw": "string"
+      }
+    ],
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
     "method": "get",
     "path": "/api/v1/tickets",
     "summary": "List helpdesk support tickets for the signed-in caller",

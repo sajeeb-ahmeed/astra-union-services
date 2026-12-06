@@ -93,7 +93,9 @@ test("Phase 2c: five wrong codes use up a challenge; the right code verifies onc
   assert.match(first.body.error.message, /4 tries left/);
   for (let i = 0; i < 4; i++) await request("POST", "/auth/otp/verify", { challengeToken: challenge, code: wrong });
   const exhausted = await request("POST", "/auth/otp/verify", { challengeToken: challenge, code: right });
-  assert.equal(exhausted.status, 410, "even the right code fails after five wrong tries");
+  // QA Fix 5 (C-4): exhausted attempts are reported as exhausted, not expired.
+  assert.equal(exhausted.status, 422, "even the right code fails after five wrong tries");
+  assert.equal(exhausted.body.error.code, "OTP_ATTEMPTS_EXHAUSTED");
   assert.equal((await request("POST", "/auth/otp/verify", { challengeToken: "f".repeat(64), code: right })).status, 410);
 });
 

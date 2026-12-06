@@ -2,11 +2,16 @@
  * S-001 (Phase 4 Stage 1, P1) — a mobile number must be OTP-verified before
  * it becomes a trusted sign-in identifier.
  *
- * Covers: short signup without a code (pending state), verification of a
+ * OTP-first (owner decision, 2 Dec 2026) supersedes S-001's pending-mobile
+ * signup: a short signup without a verified code is refused and creates
+ * nothing. Pending identifiers can therefore only pre-date that gate; the
+ * tests seed them directly (as the historical-account test always did).
+ *
+ * Covers: short signup without a code (refused), verification of a seeded
  * pending mobile, signup with a pre-verified code, OTP expiry, wrong-code
  * exhaustion, resend + hourly limits, duplicates, changing a verified
- * mobile, historical unverified accounts, provider outage (safe-config
- * state), and that a pending mobile gives no account-recovery oracle.
+ * mobile, historical unverified accounts, provider outage (no account),
+ * and that a pending mobile gives no account-recovery oracle.
  */
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -80,6 +85,24 @@ async function verifiedToken(mobile: string) {
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   return token;
 }
+// A pending (self-declared, unverified) mobile identifier as it exists for
+// accounts created before the OTP-first gate — seeded directly, the same
+// shape the historical-account test below builds.
+async function seedPendingCitizen(mobile: string, email: string) {
+  const userId = (
+    await db.query("INSERT INTO platform_users(email,display_name,password_hash) VALUES($1,'Pending Citizen',$2) RETURNING id", [
+      email,
+      hashPassword(password),
+    ])
+  ).rows[0].id;
+  await db.query("INSERT INTO staff_memberships(user_id,tenant_id,role) VALUES($1,$2,'citizen')", [userId, tenantId]);
+  await db.query("INSERT INTO account_identifiers(user_id,kind,digest,hint,self_declared,verified_at) VALUES($1,'mobile',$2,$3,true,NULL)", [
+    userId,
+    identifierDigest("mobile", mobile),
+    identifierHint("mobile", mobile),
+  ]);
+  return userId;
+}
 
 before(async () => {
   setOtpProvider({ async send({ mobile, code }) { sent.push({ mobile, code }); } });
@@ -100,38 +123,39 @@ after(async () => {
   await db.end();
 });
 
-test("S-001: short signup without a code creates a pending mobile; mobile sign-in is blocked, email sign-in works", async () => {
+test("OTP-first: short signup without a code is refused and creates nothing", async () => {
+  // QA r27 HIGH bug regression: this used to return 201 with a PENDING
+  // mobile (account usable via email sign-in, number squatted).
   const mobile = freshMobile();
   const email = `mv-${run}-pending@mv.synthetic.test`;
   const r = await request("POST", "/auth/signup", { tenantId, name: "Pending Citizen", mobile, password, email });
-  assert.equal(r.status, 201, JSON.stringify(r.body));
-  assert.equal(r.body.mobileVerification, "pending");
-  assert.equal(r.body.mobileVerified, false);
+  assert.equal(r.status, 422, JSON.stringify(r.body));
+  assert.equal(r.body.error.code, "OTP_REQUIRED");
+  assert.equal(r.body.error.field, "mobile");
   const row = (
     await db.query(
       "SELECT i.self_declared, i.verified_at FROM account_identifiers i JOIN platform_users u ON u.id=i.user_id WHERE u.email=$1 AND i.kind='mobile'",
       [email],
     )
   ).rows[0];
-  assert.equal(row.self_declared, true);
-  assert.equal(row.verified_at, null);
+  assert.equal(row, undefined, "no identifier was created");
+  assert.equal(
+    (await db.query("SELECT count(*)::int n FROM platform_users WHERE email=$1", [email])).rows[0].n,
+    0,
+    "no account was created",
+  );
+});
+
+test("S-001: a pending mobile verifies with one code, then signs in; the code is spent", async () => {
+  const mobile = freshMobile();
+  const email = `mv-${run}-verify@mv.synthetic.test`;
+  await seedPendingCitizen(mobile, email);
   // The pending mobile answers exactly like an unknown number: no oracle
   // for whether the number is registered, pending, or wrong.
   const blocked = await login({ identifierType: "mobile", identifier: mobile, password });
   const unknown = await login({ identifierType: "mobile", identifier: freshMobile(), password });
   assert.equal(blocked.status, 401);
   assert.deepEqual(blocked.body, unknown.body);
-  const byEmail = await login({ email, password });
-  assert.equal(byEmail.status, 200, JSON.stringify(byEmail.body));
-});
-
-test("S-001: a pending mobile verifies with one code, then signs in; the code is spent", async () => {
-  const mobile = freshMobile();
-  const email = `mv-${run}-verify@mv.synthetic.test`;
-  assert.equal(
-    (await request("POST", "/auth/signup", { tenantId, name: "Verify Citizen", mobile, password, email })).status,
-    201,
-  );
   const token = await sendOtp(mobile);
   const wrong = lastCode(mobile) === "000000" ? "111111" : "000000";
   const bad = await request("POST", "/auth/otp/verify-mobile", { challengeToken: token, code: wrong, mobile });
@@ -173,10 +197,7 @@ test("S-001: short signup with a pre-verified code is verified at once", async (
 
 test("S-001: an expired code cannot verify a pending mobile", async () => {
   const mobile = freshMobile();
-  assert.equal(
-    (await request("POST", "/auth/signup", { tenantId, name: "Expiry Citizen", mobile, password })).status,
-    201,
-  );
+  await seedPendingCitizen(mobile, `mv-${run}-expiry@mv.synthetic.test`);
   const token = await sendOtp(mobile);
   // Age the challenge past expiry (both columns move, so the table's
   // expires_at > created_at check still holds).
@@ -192,11 +213,8 @@ test("S-001: an expired code cannot verify a pending mobile", async () => {
 
 test("S-001: a duplicate mobile is refused even while the first account is still pending", async () => {
   const mobile = freshMobile();
-  assert.equal(
-    (await request("POST", "/auth/signup", { tenantId, name: "First Holder", mobile, password })).status,
-    201,
-  );
-  const dup = await request("POST", "/auth/signup", { tenantId, name: "Second Holder", mobile, password });
+  await seedPendingCitizen(mobile, `mv-${run}-first@mv.synthetic.test`);
+  const dup = await request("POST", "/auth/signup", { tenantId, name: "Second Holder", mobile, password, otpToken: await verifiedToken(mobile) });
   assert.equal(dup.status, 409, JSON.stringify(dup.body));
   assert.equal(dup.body.error.code, "IDENTIFIER_TAKEN");
   assert.equal(dup.body.error.field, "mobile");
@@ -247,15 +265,20 @@ test("S-001: a historical unverified identifier stays blocked until its holder r
   assert.equal((await login({ identifierType: "mobile", identifier: mobile, password })).status, 200);
 });
 
-test("S-001: with no SMS provider, registration still works and the mobile stays pending — an outage never verifies", async () => {
+test("OTP-first: with no SMS provider, signup without a code is refused — an outage never creates an account", async () => {
   setOtpProvider(null);
   try {
     assert.equal((await request("GET", "/auth/otp/status")).body.available, false);
     assert.equal((await request("POST", "/auth/otp/signup", { mobile: freshMobile() })).status, 503);
     const mobile = freshMobile();
     const r = await request("POST", "/auth/signup", { tenantId, name: "Outage Citizen", mobile, password });
-    assert.equal(r.status, 201, JSON.stringify(r.body));
-    assert.equal(r.body.mobileVerification, "pending");
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.equal(r.body.error.code, "OTP_REQUIRED");
+    assert.equal(
+      (await db.query("SELECT count(*)::int n FROM account_identifiers WHERE kind='mobile' AND digest=$1", [identifierDigest("mobile", mobile)])).rows[0].n,
+      0,
+      "no identifier was created during the outage",
+    );
     assert.equal((await login({ identifierType: "mobile", identifier: mobile, password })).status, 401);
   } finally {
     setOtpProvider({ async send({ mobile, code }) { sent.push({ mobile, code }); } });

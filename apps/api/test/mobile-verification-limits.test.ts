@@ -12,8 +12,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { app } from "../src/app.js";
 import { pool, adminConnectionString } from "../src/db.js";
-import { digest } from "../src/security.js";
-import { identifierDigest } from "../src/identifiers.js";
+import { digest, hashPassword } from "../src/security.js";
+import { identifierDigest, identifierHint } from "../src/identifiers.js";
 import { logOtpProvider, setOtpProvider } from "../src/otp.js";
 
 process.env.NODE_ENV = "test";
@@ -62,10 +62,20 @@ after(async () => {
 
 test("S-001: five wrong codes exhaust a challenge; the right code then fails too", async () => {
   const mobile = freshMobile();
-  assert.equal(
-    (await request("POST", "/auth/signup", { tenantId, name: "Exhaust Citizen", mobile, password })).status,
-    201,
-  );
+  // OTP-first: a pending mobile can only pre-date the signup gate, so the
+  // pending account is seeded directly (user + membership + identifier).
+  const userId = (
+    await db.query("INSERT INTO platform_users(email,display_name,password_hash) VALUES($1,'Exhaust Citizen',$2) RETURNING id", [
+      `mvl-${run}-exhaust@mv.synthetic.test`,
+      hashPassword(password),
+    ])
+  ).rows[0].id;
+  await db.query("INSERT INTO staff_memberships(user_id,tenant_id,role) VALUES($1,$2,'citizen')", [userId, tenantId]);
+  await db.query("INSERT INTO account_identifiers(user_id,kind,digest,hint,self_declared,verified_at) VALUES($1,'mobile',$2,$3,true,NULL)", [
+    userId,
+    identifierDigest("mobile", mobile),
+    identifierHint("mobile", mobile),
+  ]);
   const token = await sendOtp(mobile);
   const right = lastCode(mobile);
   const wrong = right === "000000" ? "111111" : "000000";
@@ -74,7 +84,10 @@ test("S-001: five wrong codes exhaust a challenge; the right code then fails too
   const fifth = await request("POST", "/auth/otp/verify-mobile", { challengeToken: token, code: wrong, mobile });
   assert.equal(fifth.status, 422);
   assert.match(fifth.body.error.message, /Ask for a new code/);
-  assert.equal((await request("POST", "/auth/otp/verify-mobile", { challengeToken: token, code: right, mobile })).status, 410);
+  // QA Fix 5 (C-4): exhausted attempts are reported as exhausted, not expired.
+  const exhausted = await request("POST", "/auth/otp/verify-mobile", { challengeToken: token, code: right, mobile });
+  assert.equal(exhausted.status, 422);
+  assert.equal(exhausted.body.error.code, "OTP_ATTEMPTS_EXHAUSTED");
 });
 
 test("S-001: resend waits a minute; five codes in an hour hit the hourly limit", async () => {

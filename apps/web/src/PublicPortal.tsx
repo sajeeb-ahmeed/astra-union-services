@@ -490,9 +490,14 @@ function EmailVerificationForm() {
 export function PublicPortal({
   login,
   onNavigate,
+  signedIn = false,
 }: {
   login: React.ReactNode;
   onNavigate?: () => void;
+  /** QA Fix 7 (L-3): a signed-in visitor on a public page gets apply /
+      dashboard CTAs, never "sign in to apply". Prerendered HTML always
+      renders the signed-out form (crawlable, no SEO change). */
+  signedIn?: boolean;
 }) {
   const [language] = useLanguage();
   const officeDetailRef = useRef<HTMLElement>(null);
@@ -1702,20 +1707,42 @@ export function PublicPortal({
             bottom while the citizen reads, and settles into its reserved
             place at the end instead of painting over the fee table. */}
         <div className="service-apply-bar">
-          <span>
-            {choose({
-              bn: "এই সেবার জন্য আবেদন করতে লগইন করুন — নতুন হলে নিবন্ধন ফ্রি।",
-              en: "Sign in to apply for this service — registration is free.",
-            })}
-          </span>
-          <span className="service-apply-actions">
-            <button onClick={() => nav("login")}>
-              {choose({ bn: "লগইন করে আবেদন করুন", en: "Sign in to apply" })}
-            </button>
-            <button className="secondary" onClick={() => nav("register")}>
-              {choose({ bn: "নিবন্ধন", en: "Register" })}
-            </button>
-          </span>
+          {signedIn ? (
+            <>
+              <span>
+                {choose({
+                  bn: "আপনি লগইন করা আছেন — এই সেবার জন্য সরাসরি আবেদন করুন।",
+                  en: "You are signed in — apply for this service directly.",
+                })}
+              </span>
+              <span className="service-apply-actions">
+                <button
+                  onClick={() => {
+                    location.href = `/#/flow?service=${selected.service_no}`;
+                  }}
+                >
+                  {choose({ bn: "আবেদন করুন", en: "Apply now" })}
+                </button>
+              </span>
+            </>
+          ) : (
+            <>
+              <span>
+                {choose({
+                  bn: "এই সেবার জন্য আবেদন করতে লগইন করুন — নতুন হলে নিবন্ধন ফ্রি।",
+                  en: "Sign in to apply for this service — registration is free.",
+                })}
+              </span>
+              <span className="service-apply-actions">
+                <button onClick={() => nav("login")}>
+                  {choose({ bn: "লগইন করে আবেদন করুন", en: "Sign in to apply" })}
+                </button>
+                <button className="secondary" onClick={() => nav("register")}>
+                  {choose({ bn: "নিবন্ধন", en: "Register" })}
+                </button>
+              </span>
+            </>
+          )}
         </div>
       </article>
     );
@@ -1734,6 +1761,13 @@ export function PublicPortal({
       <SiteHeader
         current={page === "home" ? "/" : `/${page}`}
         onNavigate={(href) => nav(href === "/" ? "home" : href.slice(1))}
+        account={
+          signedIn ? (
+            <a href="/" className="du-btn du-btn-text">
+              {choose({ bn: "ড্যাশবোর্ড", en: "Dashboard" })}
+            </a>
+          ) : undefined
+        }
       />
       <main id="public-content">
         <GlobalNoticeBanner />

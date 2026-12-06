@@ -123,6 +123,20 @@ test("S-006: repeated failed lookups of one track reference exhaust its budget",
   assert.equal(locked.body.error.code, "TRACK_RATE_LIMIT");
 });
 
+test("pentest M-4: verify-enhanced shares the per-number budget with verify/by-number", async () => {
+  const fakeEnhanced = `20990101${run.slice(0, 4).replace(/[^0-9]/g, "0")}8888`.slice(0, 16);
+  for (let n = 0; n < 10; n++) {
+    const miss = await req("GET", `/public/verify-enhanced/${fakeEnhanced}`);
+    assert.equal(miss.status, 404, `attempt ${n + 1} must miss, got ${miss.status}`);
+  }
+  const locked = await req("GET", `/public/verify-enhanced/${fakeEnhanced}`);
+  assert.equal(locked.status, 429);
+  assert.equal(locked.body.error.code, "VERIFY_RATE_LIMIT");
+  // The same number is also locked on the main by-number route (shared store).
+  const crossLocked = await req("GET", `/verify/by-number/${fakeEnhanced}`);
+  assert.equal(crossLocked.status, 429);
+});
+
 test("S-006: legitimate lookups still succeed while other numbers are locked out", async () => {
   const found = await req("GET", `/track/${realReference}`);
   assert.equal(found.status, 200, JSON.stringify(found.body));

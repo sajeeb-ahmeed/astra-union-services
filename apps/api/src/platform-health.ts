@@ -7,6 +7,7 @@ import { emailAvailable, emailProviderIsLog, emailProviderName } from "./mailer.
 import { otpAvailable, otpProviderIsLog, otpProviderName } from "./otp.js";
 import { smsAvailable, smsProviderIsLog, smsProviderName } from "./sms.js";
 import { getMaintenanceState } from "./part-c-phase2-routes.js";
+import { serverScannerStatus } from "./server-scanner.js";
 import type { Auth } from "./app.js";
 
 /**
@@ -108,6 +109,14 @@ platformHealthRouter.get(
         oldestWaitingAt: scanner.oldestWaitingAt,
         lastHeartbeatAt: scanner.lastHeartbeatAt,
         heartbeatMinutesAgo: heartbeatMinutes,
+        // Server-side scanner (in-process; the PC worker remains an
+        // optional extra). Mode/engine labels only — never key material.
+        serverMode: serverScannerStatus().mode,
+        serverEngine: serverScannerStatus().engine,
+        serverActive: serverScannerStatus().active,
+        serverLastError: serverScannerStatus().lastError,
+        serverLastScanAt: serverScannerStatus().lastScanAt,
+        serverScansCompleted: serverScannerStatus().scansCompleted,
         status:
           Number(scanner.waiting) + Number(scanner.scanning) > 0 &&
           (heartbeatMinutes === null || heartbeatMinutes > 10)

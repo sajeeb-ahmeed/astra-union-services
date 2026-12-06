@@ -202,6 +202,7 @@ otpRouter.post(
         await pool.query(
           `UPDATE otp_challenges
               SET attempts = 5,
+                  expires_at = clock_timestamp(),
                   consumed_at = CASE WHEN verified_at IS NOT NULL THEN coalesce(consumed_at, clock_timestamp()) ELSE NULL END
             WHERE token_hash=$1 AND purpose='signup_mobile' AND consumed_at IS NULL`,
           [digest(input.previousChallengeToken)],
@@ -214,7 +215,15 @@ otpRouter.post(
           [digest(token), identifier, codeHash(token, code), CODE_TTL_MINUTES],
         )
       ).rows[0];
-      await provider!.send({ mobile, code, purpose: "signup_mobile" });
+      try {
+        await provider!.send({ mobile, code, purpose: "signup_mobile" });
+      } catch (error) {
+        // QA Fix 5 (C-4): a failed delivery refunds the send budget —
+        // the challenge row must not count toward the hourly/resend
+        // limits when no code ever reached the handset.
+        await pool.query("DELETE FROM otp_challenges WHERE token_hash=$1", [digest(token)]);
+        throw error;
+      }
       if (input.sessionKey) {
         const used = recentSessionTimestamps(input.sessionKey, now);
         used.push(now);
@@ -240,6 +249,8 @@ otpRouter.post(
         res.json({ verified: true });
         return;
       }
+      if (outcome.exhausted)
+        fail(422, "OTP_ATTEMPTS_EXHAUSTED", "Too many incorrect tries for this code. Ask for a new code.");
       if (outcome.expired)
         fail(410, "OTP_EXPIRED", "This code has expired or was used. Ask for a new code.");
       fail(
@@ -285,6 +296,8 @@ otpRouter.post(
         fail(422, "IDENTIFIER_INVALID", "Enter an 11-digit Bangladeshi mobile number starting with 01.");
       const outcome = await checkOtpCode(input.challengeToken, input.code, mobile);
       if (!outcome.ok) {
+        if (outcome.exhausted)
+          fail(422, "OTP_ATTEMPTS_EXHAUSTED", "Too many incorrect tries for this code. Ask for a new code.");
         if (outcome.expired)
           fail(410, "OTP_EXPIRED", "This code has expired or was used. Ask for a new code.");
         fail(
@@ -340,7 +353,7 @@ async function checkOtpCode(
   challengeToken: string,
   code: string,
   mobile?: string,
-): Promise<{ ok: true } | { ok: false; remaining: number; expired: boolean }> {
+): Promise<{ ok: true } | { ok: false; remaining: number; expired: boolean; exhausted: boolean }> {
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
@@ -350,21 +363,24 @@ async function checkOtpCode(
         [digest(challengeToken)],
       )
     ).rows[0];
-    let outcome: { ok: true } | { ok: false; remaining: number; expired: boolean };
-    if (
+    let outcome: { ok: true } | { ok: false; remaining: number; expired: boolean; exhausted: boolean };
+    if (challenge && !challenge.expired && !challenge.consumed_at && challenge.attempts >= 5) {
+      // QA Fix 5 (C-4): the five-try budget is spent — say so, instead of
+      // the misleading "expired" this used to share with true expiry.
+      outcome = { ok: false, remaining: 0, expired: false, exhausted: true };
+    } else if (
       !challenge ||
       challenge.expired ||
       challenge.consumed_at ||
-      challenge.attempts >= 5 ||
       (mobile && challenge.identifier_digest !== identifierDigest("mobile", mobile))
     ) {
-      outcome = { ok: false, remaining: 0, expired: true };
+      outcome = { ok: false, remaining: 0, expired: true, exhausted: false };
     } else if (challenge.code_hash === codeHash(challengeToken, code)) {
       await db.query("UPDATE otp_challenges SET verified_at=coalesce(verified_at,clock_timestamp()) WHERE token_hash=$1", [challenge.token_hash]);
       outcome = { ok: true };
     } else {
       await db.query("UPDATE otp_challenges SET attempts=attempts+1 WHERE token_hash=$1", [challenge.token_hash]);
-      outcome = { ok: false, remaining: 4 - challenge.attempts, expired: false };
+      outcome = { ok: false, remaining: 4 - challenge.attempts, expired: false, exhausted: false };
     }
     await db.query("COMMIT");
     return outcome;

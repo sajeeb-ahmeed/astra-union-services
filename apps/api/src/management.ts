@@ -106,6 +106,10 @@ async function logOwnerPlatformEvent(
     );
   }
 }
+// Pentest SQL-1: escape LIKE metacharacters so a typed % or _ matches
+// literally (same pattern as part-b-routes escapeLike / app.ts F8).
+const escapeLike = (raw: string) => raw.replace(/[\\%_]/g, (c) => `\\${c}`);
+
 const pageInput = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(12),
@@ -190,10 +194,10 @@ const shortSignupInput = z
       })
       .strict()
       .optional(),
-    // S-001: an OTP-verified code for this mobile, when the citizen verified
-    // the number before submitting. Without it the account is still created
-    // — registration never depends on the SMS provider — but the mobile is
-    // stored PENDING (verified_at NULL) and cannot sign in until verified.
+    // OTP-first (owner decision, 2 Dec 2026): the verified one-time code for
+    // this mobile. Optional in this schema only because /auth/signup/precheck
+    // shares it and runs before any code exists; POST /auth/signup refuses a
+    // short payload without it (422 OTP_REQUIRED) — no code, no account.
     otpToken: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
@@ -626,7 +630,7 @@ publicManagementRouter.get(
         );
       return result.data;
     });
-    const values = [`%${q}%`, ...filters, ...codes];
+    const values = [`%${escapeLike(q)}%`, ...filters, ...codes];
     // R13-GAPS: in OFFICIAL mode a demo-flagged office is a test office —
     // citizens must not see it in the public list or sign up at it. In
     // demo mode (local dev/tests, where every seed office is demo) the
@@ -767,10 +771,12 @@ publicManagementRouter.get(
         .string()
         .max(50)
         .parse(req.query.office ?? "");
-    const search = `%${z
-      .string()
-      .max(100)
-      .parse(req.query.q ?? "")}%`;
+    const search = `%${escapeLike(
+      z
+        .string()
+        .max(100)
+        .parse(req.query.q ?? ""),
+    )}%`;
     // R13-GAPS (integration fix): in OFFICIAL mode a demo-flagged office's
     // notices are not public either (its page and list entry are already
     // hidden). Notices with no office stay visible.
@@ -1001,6 +1007,19 @@ publicManagementRouter.post(
         "০১ দিয়ে শুরু ১১ সংখ্যার মোবাইল নম্বর দিন। / Enter an 11-digit Bangladeshi mobile number starting with 01.",
         "mobile",
       );
+    // OTP-first (owner decision, 2 Dec 2026): the short signup must carry a
+    // verified one-time code for its mobile — no code, no account; a delivery
+    // failure therefore never creates an account either. This supersedes
+    // S-001's pending-mobile signup. Pending identifiers created before this
+    // gate still verify via POST /auth/otp/verify-mobile. The full payload
+    // already enforces the same rule (mobile ⟺ otpToken, above).
+    if (short && !short.otpToken)
+      fieldFail(
+        422,
+        "OTP_REQUIRED",
+        "অ্যাকাউন্ট তৈরির আগে একটি কোড দিয়ে এই মোবাইল নম্বরটি যাচাই করুন। / Verify this mobile number with a code before creating the account.",
+        "mobile",
+      );
     // K2 (owner decision open; lean built: email optional). An account without an
     // email signs in with its mobile number, so that path needs the identifier secret.
     if (short && !short.email && !identifiersAvailable())
@@ -1018,7 +1037,9 @@ publicManagementRouter.post(
     // Phase X: when email delivery is configured, a verification token is created inside the
     // registration transaction and the message is sent only after it commits.
     const verification: { current: { token: string; email: string } | null } = { current: null };
-    // S-001: whether the mobile bound by this registration was OTP-verified.
+    // Whether the mobile bound by this registration was OTP-verified
+    // (always true when a mobile is present — both payload shapes require
+    // the code; kept explicit for the response below).
     const mobileVerification: { current: boolean } = { current: false };
     // Home-office model (owner decision, 30 Nov 2026): registration never
     // asks for an office. The account's host office resolves server-side:
@@ -1138,14 +1159,12 @@ publicManagementRouter.post(
         ],
       );
       if (short) {
-        // S-001: the short form's mobile is the citizen's contact number and
-        // the sign-in identifier — but it becomes TRUSTED only when a
-        // one-time code proved it. With an otpToken the code is consumed
-        // here and the identifier is verified at once; without one the
-        // account is still created (registration never waits on SMS) and
-        // the mobile stays PENDING (verified_at NULL, self_declared true)
-        // until the holder proves it via POST /auth/otp/verify-mobile.
-        // A provider outage can therefore never mark a mobile verified.
+        // OTP-first: the short form's mobile is the citizen's contact number
+        // and the sign-in identifier, and it is TRUSTED only because a
+        // one-time code proved it — the gate above refuses a short signup
+        // without an otpToken, so here the code is always consumed and the
+        // identifier verified at once. A provider outage can therefore
+        // never mark a mobile verified, and never creates an account.
         const identityCols =
           signupIdentity.nid || signupIdentity.birthReg
             ? citizenDetailColumns(
@@ -1176,19 +1195,12 @@ publicManagementRouter.post(
           [tenantId, citizenId, mobile, photoBytes, photoBytes ? d.photo!.mimeType : null],
         );
         if (shortMobileDigest) {
-          if (d.otpToken) {
-            await consumeSignupOtp(db, d.otpToken, mobile!);
-            await db.query(
-              "INSERT INTO account_identifiers(user_id,kind,digest,hint,self_declared,verified_at) VALUES($1,'mobile',$2,$3,false,clock_timestamp())",
-              [user.id, shortMobileDigest, identifierHint("mobile", mobile!)],
-            );
-            mobileVerification.current = true;
-          } else {
-            await db.query(
-              "INSERT INTO account_identifiers(user_id,kind,digest,hint,self_declared) VALUES($1,'mobile',$2,$3,true)",
-              [user.id, shortMobileDigest, identifierHint("mobile", mobile!)],
-            );
-          }
+          await consumeSignupOtp(db, d.otpToken!, mobile!);
+          await db.query(
+            "INSERT INTO account_identifiers(user_id,kind,digest,hint,self_declared,verified_at) VALUES($1,'mobile',$2,$3,false,clock_timestamp())",
+            [user.id, shortMobileDigest, identifierHint("mobile", mobile!)],
+          );
+          mobileVerification.current = true;
         }
       } else if (mobile) {
         const digestValue = identifierDigest("mobile", mobile);
@@ -1234,9 +1246,8 @@ publicManagementRouter.post(
         : "failed";
     res.status(201).json({
       registered: true,
-      // S-001: the caller must know whether mobile sign-in works yet. A
-      // pending mobile cannot sign in until the holder proves it with a
-      // code (POST /auth/otp/verify-mobile); email sign-in is unaffected.
+      // OTP-first: a mobile that reaches this response was verified by its
+      // code during registration, so mobile sign-in works at once.
       mobileVerified: mobile ? mobileVerification.current : null,
       mobileVerification: mobile
         ? mobileVerification.current

@@ -57,6 +57,53 @@ export function maskIdentityNumber(value: string | null): string | null {
   return value === null ? null : hint(value);
 }
 
+/**
+ * QA Fix 6 (C-5, 6 Dec 2026): application payloads (JSONB) held the raw
+ * NID at rest. Payload identity-number fields are now stored as cipher
+ * ("enc:" + the same AES-256-GCM form as the citizen record) and revealed
+ * only in memory on read. Protection applies wherever citizen-data
+ * encryption is available (same precondition as citizen NID storage);
+ * without a key the payload is stored unchanged, exactly as before.
+ * Values that are not identity numbers (e.g. a "nid" select choice or
+ * sample text) are never touched.
+ */
+const PAYLOAD_NID_KEYS = new Set([
+  "nid_number",
+  "nid_no",
+  "nid",
+  "warish_heir_nid",
+  "warish_info_nid",
+  "witness_nid",
+  "marriage_info_spouse_nid",
+]);
+const ENC_PREFIX = "enc:";
+const looksLikeIdentityNumber = (v: string) => /^\d{10,17}$/.test(v.replace(/[\s-]/g, ""));
+function transformPayload(value: unknown, key: string | null, fn: (s: string) => string): unknown {
+  if (Array.isArray(value)) return value.map((v) => transformPayload(v, key, fn));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>))
+      out[k] = transformPayload(v, k, fn);
+    return out;
+  }
+  if (typeof value === "string" && key !== null && PAYLOAD_NID_KEYS.has(key)) return fn(value);
+  return value;
+}
+export function protectPayloadIdentity<T>(payload: T, tenantId: string): T {
+  if (!citizenDataAvailable() || payload == null || typeof payload !== "object") return payload;
+  return transformPayload(payload, null, (s) =>
+    s.startsWith(ENC_PREFIX) || !looksLikeIdentityNumber(s)
+      ? s
+      : ENC_PREFIX + encryptNumber(s, tenantId, "nid"),
+  ) as T;
+}
+export function revealPayloadIdentity<T>(payload: T, tenantId: string): T {
+  if (payload == null || typeof payload !== "object") return payload;
+  return transformPayload(payload, null, (s) =>
+    s.startsWith(ENC_PREFIX) ? decryptNumber(s.slice(ENC_PREFIX.length), tenantId, "nid") : s,
+  ) as T;
+}
+
 const name = z.string().trim().min(2).max(120);
 /** Optional personal and identity details; null clears a value. */
 export const citizenDetailsInput = z

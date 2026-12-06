@@ -61,6 +61,9 @@ const scoped = (req: Req, roles?: string[]) => {
   return a as Auth & { tenantId: string };
 };
 const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
+// Pentest SQL-1: escape LIKE metacharacters so a typed % or _ matches
+// literally (same pattern as part-b-routes escapeLike / app.ts F8).
+const escapeLike = (raw: string) => raw.replace(/[\\%_]/g, (c) => `\\${c}`);
 const id = z.string().uuid();
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const page = (title: string, body: string) => `<!doctype html><html lang="bn"><meta charset="utf-8"><style>@page{size:A4;margin:18mm}body{font:13px 'Nirmala UI','Noto Sans Bengali',Arial,sans-serif;color:#142b24;line-height:1.7}h1{font-size:23px;color:#075941}h2{font-size:17px}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{border:1px solid #cbd9d2;padding:8px;overflow-wrap:anywhere;text-align:left}tr{break-inside:avoid}.foot{margin-top:24px;color:#48564f}thead{display:table-header-group}</style><body><h1>${esc(title)}</h1>${body}<p class="foot">DigitalUnion · স্মার্ট ইউনিয়ন, স্মার্ট বাংলাদেশ</p></body></html>`;
@@ -265,7 +268,7 @@ protectedToolsRouter.get("/print-requests",wrap(async(req,res)=>{
   const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v);
   const d=z.object({kind:z.enum(["biodata","holding","witness"]).optional(),page:z.coerce.number().int().min(1).max(10000).default(1),q:z.string().trim().max(100).optional(),from:day.optional(),to:day.optional()}).strict().refine(v=>!v.from||!v.to||v.from<=v.to,{message:"The start date must not be after the end date."}).parse(req.query);
   const data=await transaction(a.tenantId,async(db)=>{
-    const values=[a.tenantId,a.role==="citizen"?a.userId:null,d.kind??null,d.q?`%${d.q}%`:null,d.from??null,d.to??null];
+    const values=[a.tenantId,a.role==="citizen"?a.userId:null,d.kind??null,d.q?`%${escapeLike(d.q)}%`:null,d.from??null,d.to??null];
     const filter="p.tenant_id=$1 AND ($2::uuid IS NULL OR c.user_id=$2) AND ($3::text IS NULL OR p.kind=$3) AND ($4::text IS NULL OR c.full_name_bn ILIKE $4 OR c.full_name_en ILIKE $4 OR c.synthetic_reference ILIKE $4 OR c.contact_mobile ILIKE $4) AND ($5::date IS NULL OR (p.created_at AT TIME ZONE 'Asia/Dhaka')::date>=$5::date) AND ($6::date IS NULL OR (p.created_at AT TIME ZONE 'Asia/Dhaka')::date<=$6::date)";
     const r=await db.query(`SELECT p.id,p.kind,p.language,p.citizen_id,p.created_at,c.full_name_bn AS citizen_name_bn,c.full_name_en AS citizen_name_en FROM print_requests p JOIN citizens c ON c.tenant_id=p.tenant_id AND c.id=p.citizen_id WHERE ${filter} ORDER BY p.created_at DESC,p.id LIMIT 20 OFFSET $7`,[...values,(d.page-1)*20]);
     const total=(await db.query(`SELECT count(*)::int n FROM print_requests p JOIN citizens c ON c.tenant_id=p.tenant_id AND c.id=p.citizen_id WHERE ${filter}`,values)).rows[0].n;

@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { app } from "../src/app.js";
 import { pool, adminConnectionString } from "../src/db.js";
+import { logOtpProvider, setOtpProvider } from "../src/otp.js";
 
 const db = new pg.Pool({ connectionString: adminConnectionString });
 const run = randomUUID().slice(0, 8);
@@ -40,7 +41,20 @@ const request = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+// OTP-first: the demo-office signup probe below must carry a verified
+// code so the office-visibility refusal (404) is what answers.
+const sentCodes: { mobile: string; code: string }[] = [];
+async function signupToken(mobile: string) {
+  const sent = await req("POST", "/auth/otp/signup", { mobile });
+  assert.equal(sent.status, 202, JSON.stringify(sent.body));
+  const code = [...sentCodes].reverse().find((s) => s.mobile === mobile)!.code;
+  const ok = await req("POST", "/auth/otp/verify", { challengeToken: sent.body.challengeToken, code });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  return sent.body.challengeToken as string;
+}
+
 before(async () => {
+  setOtpProvider({ async send({ mobile, code }) { sentCodes.push({ mobile, code }); } });
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -48,6 +62,7 @@ before(async () => {
   await login("admin", "admin@alpha.local.test");
 });
 after(async () => {
+  setOtpProvider(logOtpProvider);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await pool.end();
   await db.end();
@@ -141,11 +156,13 @@ test("R13-GAPS: in OFFICIAL mode demo-flagged offices leave every public surface
       false,
       "official mode hides demo-office notices",
     );
+    const signupMobile = `01712${String(Date.now()).slice(-6)}`;
     const signup = await req("POST", "/auth/signup", {
       tenantId: alphaId,
       name: "Demo Office Signup",
-      mobile: `01712${String(Date.now()).slice(-6)}`,
+      mobile: signupMobile,
       password: "Synthetic-91x",
+      otpToken: await signupToken(signupMobile),
     });
     assert.equal(signup.status, 404, JSON.stringify(signup.body));
   } finally {

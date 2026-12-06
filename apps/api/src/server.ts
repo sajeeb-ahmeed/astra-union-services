@@ -7,6 +7,7 @@ import { mountWeb } from "./web-assets.js";
 import { emailProviderIsLog } from "./mailer.js";
 import { otpProviderIsLog } from "./otp.js";
 import { smsProviderIsLog } from "./sms.js";
+import { startServerScanner, stopServerScanner } from "./server-scanner.js";
 enforceRuntimeConfig();
 // Security Audit 01, F1: a log provider in production delivers nothing — codes and
 // messages are recorded (hint-only) in the server log instead of reaching a handset
@@ -37,12 +38,24 @@ const server = app.listen(port, host, () =>
   ),
 );
 server.requestTimeout = 30_000;
-server.headersTimeout = 15_000;
-server.keepAliveTimeout = 5_000;
+// PERF-R27: keep idle LiteSpeed->Node connections alive for 65s (was
+// 5s) so bursts of page+asset requests reuse one connection instead
+// of paying a reconnect per asset. Node requires headersTimeout to
+// stay above keepAliveTimeout.
+server.headersTimeout = 66_000;
+server.keepAliveTimeout = 65_000;
+// Server-side attachment scanning (opt-in via ATTACHMENT_SCANNER_MODE;
+// off by default, in which case only the operator-PC worker scans).
+// Started after listen so a scanner misconfiguration can never block
+// the HTTP server from coming up; failures stay fail-closed inside.
+void startServerScanner().catch((error) =>
+  console.warn(`[scanner] Server-side scanner failed to start: ${(error as Error).message}. Uploads stay quarantined.`),
+);
 for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => {
     const timeout = setTimeout(() => process.exit(1), 15_000);
     timeout.unref();
+    stopServerScanner();
     server.close(async () => {
       await closePdfBrowser();
       await pool.end();
