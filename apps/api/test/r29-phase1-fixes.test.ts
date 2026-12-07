@@ -93,6 +93,11 @@ function extractPdfText(pdfBytes: Buffer): string {
   const tmpFile = path.join(os.tmpdir(), `r29-pdf-${randomUUID()}.pdf`);
   fs.writeFileSync(tmpFile, pdfBytes);
   try {
+    const poppler = spawnSync("pdftotext", [tmpFile, "-"], {
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    if (poppler.status === 0 && poppler.stdout) return poppler.stdout;
     const out = spawnSync(
       process.env.ASTRA_QA_PYTHON || "python",
       [
@@ -102,7 +107,7 @@ function extractPdfText(pdfBytes: Buffer): string {
       ],
       { encoding: "utf8", windowsHide: true },
     );
-    assert.equal(out.status, 0, out.stderr || "pypdf failed");
+    assert.equal(out.status, 0, poppler.stderr || out.stderr || "PDF text extraction failed");
     return out.stdout;
   } finally {
     fs.rmSync(tmpFile, { force: true });
