@@ -1,6 +1,7 @@
 import { ShortSignupForm, type ShortSignupResult } from "./ShortSignup.js";
 import { t, tx, choose, useLanguage } from "./i18n.js";
 import { SiteFooter, SiteHeader } from "./PublicShell.js";
+import { HelpWidget } from "./PublicHelp.js";
 import { GlobalNoticeBanner } from "./GlobalNotices.js";
 import { ApplicationStatus, EmptyState, ServiceCard, SkeletonRows, serviceCardMetaRich } from "./ui/kit.js";
 import {
@@ -2902,17 +2903,49 @@ export function PublicPortal({
               )}
               {tx(
                 !Object.keys(publicPages).includes(page) && (
-                  <section className="panel">
+                  <section className="panel" data-testid="public-not-found">
                     <h1>{choose({ bn: "পৃষ্ঠাটি পাওয়া যায়নি", en: "Page not found" })}</h1>
                     <p>
                       {choose({
-                        bn: "ঠিকানাটি যাচাই করে আবার চেষ্টা করুন, অথবা হোম পৃষ্ঠা থেকে শুরু করুন।",
-                        en: "Check the address and try again, or start from the home page.",
+                        bn: "ঠিকানাটি যাচাই করে আবার চেষ্টা করুন, সেবা বা তথ্য খুঁজুন, অথবা হোম পৃষ্ঠা থেকে শুরু করুন।",
+                        en: "Check the address, search for a service or office, or return to the home page.",
                       })}
                     </p>
-                    <button onClick={() => nav("home")}>
-                      {choose({ bn: "হোমে ফিরুন", en: "Return home" })}
-                    </button>
+                    <form
+                      style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", maxWidth: "460px", marginBottom: "1rem" }}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const fd = new FormData(e.currentTarget);
+                        const q = String(fd.get("q") ?? "").trim();
+                        setSearch(q);
+                        nav("services");
+                      }}
+                    >
+                      <label htmlFor="not-found-search" className="visually-hidden">
+                        {choose({ bn: "সেবা খুঁজুন", en: "Search services" })}
+                      </label>
+                      <input
+                        id="not-found-search"
+                        name="q"
+                        type="search"
+                        placeholder={choose({ bn: "যেকোনো সনদ বা সেবা খুঁজুন…", en: "Search certificates or services…" })}
+                        style={{ flex: "1 1 220px" }}
+                      />
+                      <button type="submit">
+                        {choose({ bn: "খুঁজুন", en: "Search" })}
+                      </button>
+                    </form>
+                    <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+                      <button type="button" onClick={() => nav("home")}>
+                        {choose({ bn: "হোমে ফিরুন", en: "Return home" })}
+                      </button>
+                      <button type="button" className="secondary" onClick={() => nav("services")}>
+                        {choose({ bn: "সব সেবা দেখুন", en: "Browse services" })}
+                      </button>
+                      <button type="button" className="secondary" onClick={() => nav("verify")}>
+                        {choose({ bn: "সনদ যাচাই করুন", en: "Verify certificate" })}
+                      </button>
+                    </div>
                   </section>
                 ),
               )}
@@ -2925,6 +2958,7 @@ export function PublicPortal({
       <SiteFooter
         onNavigate={(href) => nav(href === "/" ? "home" : href.slice(1))}
       />
+      <HelpWidget />
     </div>
   );
 }

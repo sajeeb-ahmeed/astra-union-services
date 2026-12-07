@@ -403,7 +403,8 @@ certificateFeesRouter.get(
             bilingual: feeAmount(settings, "bilingual"),
           },
           defaultLanguages: await orderedLanguages(db, id, app.latest_version),
-          walletBalanceMinor: Number(wallet?.balance_minor ?? 0),
+          walletBalanceMinor:
+            a.role === "citizen" ? null : Number(wallet?.balance_minor ?? 0),
           online,
           fee: feeView(await liveFee(db, a.tenantId, id, false)),
         };

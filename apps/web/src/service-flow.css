@@ -121,9 +121,9 @@
 }
 .ax-flow-details-list {
   display: grid;
-  /* P2-5: the label column gets real room (200–280px) so long labels
-     stop crushing their values. */
-  grid-template-columns: minmax(200px, 280px) 1fr;
+  /* FULL-UIUX-01 (P2-18) + P2-5: top-aligned summary/details lists with a clean label column. */
+  grid-template-columns: minmax(140px, 240px) 1fr;
+  align-items: start;
   gap: var(--ax-space-2) var(--ax-space-4);
   margin: 0;
 }
@@ -135,9 +135,12 @@
 .ax-flow-details-list dt {
   color: var(--ax-muted);
   font-weight: 600;
+  line-height: 1.5;
 }
 .ax-flow-details-list dd {
   margin: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
 }
 /* QAFIX-01: repeatable rows render one per line, never a cut-off run-on. */
 .ax-flow-details-list dd.repeatable {
@@ -151,38 +154,6 @@
 }
 .ax-flow-reference {
   overflow-wrap: anywhere;
-}
-@media (max-width: 767px) {
-  .ax-flow-panel {
-    padding: var(--ax-space-4);
-  }
-  .ax-flow-summary,
-  .ax-flow-details-list {
-    grid-template-columns: 1fr;
-  }
-  .ax-flow-summary dd,
-  .ax-flow-details-list dd {
-    margin-bottom: var(--ax-space-2);
-  }
-  .ax-flow-actions button {
-    flex: 1 1 100%;
-  }
-}
-/* Phase UX: on phones the step's primary actions stay reachable with one
-   thumb — the action bar sticks to the bottom of the viewport while the
-   form scrolls. */
-@media (max-width: 767px) {
-  .ax-flow-actions {
-    position: sticky;
-    /* PORTAL-B: stick ABOVE the workspace's fixed bottom tab bar (56px
-       buttons + 1px border + the home-indicator inset). At bottom: 0 the
-       tab bar covered the last button — "Submit application" — on phones. */
-    bottom: calc(57px + env(safe-area-inset-bottom, 0px));
-    z-index: 5;
-    background: var(--ax-surface);
-    padding-bottom: var(--ax-space-3);
-    box-shadow: 0 -6px 16px rgb(20 53 40 / 8%);
-  }
 }
 .ax-flow-summary + .ax-flow-muted {
   margin-top: var(--ax-space-4);
@@ -205,22 +176,43 @@
   align-self: stretch;
   justify-content: flex-start;
 }
-
-/* FULL-UIUX-01 (P2-18): the review definition lists hold when a label
-   wraps — top-aligned rows, a narrower label column, ruled rows. */
-.ax-flow-summary,
-.ax-flow-details-list {
+.ax-flow-summary {
   grid-template-columns: minmax(120px, 200px) 1fr;
   align-items: start;
 }
-.ax-flow-summary dt,
-.ax-flow-details-list dt {
+.ax-flow-summary dt {
   line-height: 1.5;
 }
-.ax-flow-summary dd,
-.ax-flow-details-list dd {
+.ax-flow-summary dd {
   overflow-wrap: anywhere;
   line-height: 1.6;
+}
+@media (max-width: 767px) {
+  .ax-flow-panel {
+    padding: var(--ax-space-4);
+  }
+  .ax-flow-summary,
+  .ax-flow-details-list {
+    grid-template-columns: 1fr;
+  }
+  .ax-flow-summary dd,
+  .ax-flow-details-list dd {
+    margin-bottom: var(--ax-space-2);
+  }
+  .ax-flow-actions button {
+    flex: 1 1 120px;
+  }
+  .ax-flow-actions {
+    position: sticky;
+    /* PORTAL-B: stick ABOVE the workspace's fixed bottom tab bar (56px
+       buttons + 1px border + the home-indicator inset). At bottom: 0 the
+       tab bar covered the last button — "Submit application" — on phones. */
+    bottom: calc(57px + env(safe-area-inset-bottom, 0px));
+    z-index: 5;
+    background: var(--ax-surface);
+    padding-bottom: var(--ax-space-3);
+    box-shadow: 0 -6px 16px rgb(20 53 40 / 8%);
+  }
 }
 
 /* FULL-UIUX-01 (D53): completion medallion + sample visual. */

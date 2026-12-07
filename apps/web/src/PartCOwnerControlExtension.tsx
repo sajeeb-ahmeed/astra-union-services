@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { ownerAuditActionLabel, ownerRoleLabel, ownerStateLabel } from "./OwnerUi.js";
 import { localDigits, formatDateTime } from "./ui/fmt.js";
 
 const label = (bn: string, en: string) => choose({ bn, en });
@@ -288,7 +289,7 @@ export function OwnerCommandHub() {
                 <tr key={row.id}>
                   <td>{row.number ?? row.reference ?? row.syntheticReference}</td>
                   <td>{row.tenantNameEn ?? row.tenantSlug}</td>
-                  <td>{row.citizenNameBn ?? row.fullNameBn ?? row.state ?? row.status}</td>
+                  <td>{row.citizenNameBn ?? row.fullNameBn ?? ownerStateLabel(row.state ?? row.status)}</td>
                   <td>
                     {viewKind === "certificates" && row.status === "ISSUED" && (
                       <button type="button" className="secondary" disabled={busy} onClick={() => void revokeCertificate(row.id)}>
@@ -312,7 +313,7 @@ export function OwnerCommandHub() {
 // ---------------------------------------------------------------------------
 
 export function OwnerServiceControlPanel({ tenants }: { tenants: any[] }) {
-  useLanguage();
+  const [language] = useLanguage();
   const [tenantId, setTenantId] = useState("");
   const [items, setItems] = useState<any[]>([]);
   const [charterDraft, setCharterDraft] = useState<Record<number, string>>({});
@@ -393,7 +394,7 @@ export function OwnerServiceControlPanel({ tenants }: { tenants: any[] }) {
                 const enabled = tenantId ? (s.unionEnabled ?? s.globalEnabled) : s.globalEnabled;
                 return (
                   <tr key={s.serviceNo}>
-                    <td>{s.serviceNo}</td>
+                    <td>{localDigits(String(s.serviceNo), language)}</td>
                     <td>{label(s.nameBn, s.nameEn)}</td>
                     <td>{enabled ? label("চালু", "ON") : label("বন্ধ", "OFF")}</td>
                     <td>
@@ -420,7 +421,7 @@ export function OwnerServiceControlPanel({ tenants }: { tenants: any[] }) {
                         disabled={busy}
                         onClick={() => void updateService(s.serviceNo, enabled, Number(charterDraft[s.serviceNo] ?? 7))}
                       >
-                        {label("দিন সেভ", "Save days")}
+                        {label("দিন সংরক্ষণ", "Save days")}
                       </button>
                     </td>
                   </tr>
@@ -440,7 +441,7 @@ export function OwnerServiceControlPanel({ tenants }: { tenants: any[] }) {
 // ---------------------------------------------------------------------------
 
 export function OwnerUserControlPanel({ tenants }: { tenants: any[] }) {
-  useLanguage();
+  const [language] = useLanguage();
   const [users, setUsers] = useState<any[]>([]);
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
@@ -563,12 +564,12 @@ export function OwnerUserControlPanel({ tenants }: { tenants: any[] }) {
           </label>
           <label>{label("ভূমিকা", "Role")}
             <select value={newUser.officeRole} onChange={(e) => setNewUser({ ...newUser, officeRole: e.target.value as any })}>
-              <option value="staff">staff (UDC / Proshashonik)</option>
-              <option value="admin">admin</option>
-              <option value="reviewer">reviewer</option>
-              <option value="approver">approver (Chairman)</option>
-              <option value="finance">finance</option>
-              <option value="citizen">citizen</option>
+              <option value="staff">{ownerRoleLabel("staff")}</option>
+              <option value="admin">{ownerRoleLabel("admin")}</option>
+              <option value="reviewer">{ownerRoleLabel("reviewer")}</option>
+              <option value="approver">{ownerRoleLabel("approver")}</option>
+              <option value="finance">{ownerRoleLabel("finance")}</option>
+              <option value="citizen">{ownerRoleLabel("citizen")}</option>
             </select>
           </label>
           <button type="submit" disabled={busy}>{label("অ্যাকাউন্ট তৈরি", "Create user")}</button>
@@ -579,10 +580,12 @@ export function OwnerUserControlPanel({ tenants }: { tenants: any[] }) {
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={label("নাম বা ইমেইল…", "Name or email…")} />
         <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
           <option value="">{label("সব ভূমিকা", "All roles")}</option>
-          <option value="staff">staff / UDC</option>
-          <option value="approver">approver</option>
-          <option value="admin">admin</option>
-          <option value="citizen">citizen</option>
+          <option value="staff">{ownerRoleLabel("staff")}</option>
+          <option value="approver">{ownerRoleLabel("approver")}</option>
+          <option value="reviewer">{ownerRoleLabel("reviewer")}</option>
+          <option value="admin">{ownerRoleLabel("admin")}</option>
+          <option value="finance">{ownerRoleLabel("finance")}</option>
+          <option value="citizen">{ownerRoleLabel("citizen")}</option>
         </select>
         <button type="button" className="secondary" onClick={() => void load()}>{label("খুঁজুন", "Filter")}</button>
         <a className="button secondary" href="/api/v1/owner/reports/export?type=users&format=csv" download>
@@ -591,7 +594,7 @@ export function OwnerUserControlPanel({ tenants }: { tenants: any[] }) {
       </div>
 
       <details style={{ marginTop: "0.5rem" }}>
-        <summary><strong>{label("সকল ইউজার তালিকা ও হোল্ড/রিসেট নিয়ন্ত্রণ", "Users directory & hold/reset controls")} ({users.length})</strong></summary>
+        <summary><strong>{label("সকল ইউজার তালিকা ও হোল্ড/রিসেট নিয়ন্ত্রণ", "Users directory & hold/reset controls")} ({localDigits(String(users.length), language)})</strong></summary>
         <div className="table-wrap" style={{ marginTop: "0.5rem" }}>
           <table>
             <thead>
@@ -606,7 +609,7 @@ export function OwnerUserControlPanel({ tenants }: { tenants: any[] }) {
               {users.map((u) => (
                 <tr key={u.id}>
                   <td>{u.displayName}<br /><small>{u.email}</small></td>
-                  <td>{u.tenantNameEn ?? u.platformRole} · <strong>{u.officeRole ?? u.platformRole}</strong></td>
+                  <td>{u.tenantNameEn ?? ownerRoleLabel(u.platformRole)} · <strong>{ownerRoleLabel(u.officeRole ?? u.platformRole)}</strong></td>
                   <td>{u.active ? label("সক্রিয়", "Active") : label("হোল্ড/স্থগিত", "Held/Blocked")}</td>
                   <td style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
                     {u.active ? (
@@ -695,12 +698,12 @@ export function OwnerAuditExplorer() {
             </tr>
           </thead>
           <tbody>
-            {logs.map((row) => (
+              {logs.map((row) => (
               <tr key={row.id}>
                 <td>{formatDateTime(row.createdAt, language)}</td>
-                <td><code>{row.action}</code></td>
-                <td>{row.actorRole ?? "—"}</td>
-                <td><small>{JSON.stringify(row.metadata ?? {})}</small></td>
+                <td>{ownerAuditActionLabel(row.action)}</td>
+                <td>{ownerRoleLabel(row.actorRole)}</td>
+                <td><small>{row.metadata && Object.keys(row.metadata).length ? JSON.stringify(row.metadata) : "—"}</small></td>
               </tr>
             ))}
           </tbody>

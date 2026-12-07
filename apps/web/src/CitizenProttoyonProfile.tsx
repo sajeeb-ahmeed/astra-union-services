@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fieldErrors, items } from "./api.js";
 import { choose, t, tx, useLanguage } from "./i18n.js";
 import { CitizenPhoto } from "./CitizenDetailsFields.js";
@@ -11,6 +11,7 @@ import {
   type GeographyValue,
 } from "./GeographyFields.js";
 import { formatDate, localDigits } from "./ui/fmt.js";
+import { useModalFocusTrap } from "./ui/useModalFocusTrap.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import "./citizen-prottoyon-profile.css";
 
@@ -61,6 +62,8 @@ export function CitizenProttoyonProfile({
   const [language] = useLanguage();
   const [tab, setTab] = useState<ProfileTab>("general");
   const [modal, setModal] = useState<"general" | "present" | "education" | "work" | null>(null);
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(modal !== null, modalRef, () => setModal(null));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -265,9 +268,21 @@ export function CitizenProttoyonProfile({
 
   useEffect(() => {
     if (!citizenId) return;
-    if (tab === "education") void loadEducations(eduPage).catch(() => {});
-    if (tab === "work") void loadWorks(workPage).catch(() => {});
-    if (tab === "permanent") void loadPermRequests(permPage).catch(() => {});
+    if (tab === "education") {
+      void loadEducations(eduPage).catch((e) =>
+        setError((e as Error)?.message || choose({ bn: "শিক্ষাগত যোগ্যতার তথ্য লোড করা যায়নি।", en: "Failed to load education history." })),
+      );
+    }
+    if (tab === "work") {
+      void loadWorks(workPage).catch((e) =>
+        setError((e as Error)?.message || choose({ bn: "কর্মক্ষেত্রের তথ্য লোড করা যায়নি।", en: "Failed to load work history." })),
+      );
+    }
+    if (tab === "permanent") {
+      void loadPermRequests(permPage).catch((e) =>
+        setError((e as Error)?.message || choose({ bn: "স্থায়ী ঠিকানা পরিবর্তনের তথ্য লোড করা যায়নি।", en: "Failed to load permanent address requests." })),
+      );
+    }
   }, [citizenId, tab, eduPage, workPage, permPage, loadEducations, loadWorks, loadPermRequests]);
 
   async function saveGeneralModal(e: React.FormEvent) {
@@ -306,7 +321,12 @@ export function CitizenProttoyonProfile({
       if (genDraft.nid.trim()) detailsBody.nid = genDraft.nid.trim();
       if (genDraft.birthReg.trim()) detailsBody.birthReg = genDraft.birthReg.trim();
       const updated = await api(`/citizens/${citizenId}/details`, "PATCH", detailsBody);
-      onCitizenSaved(updated);
+      onCitizenSaved({
+        ...updated,
+        nameBn: saved.citizenNameBn ?? updated.nameBn,
+        nameEn: saved.citizenNameEn ?? updated.nameEn,
+        dateOfBirth: saved.dateOfBirth ?? updated.dateOfBirth,
+      });
       setModal(null);
       setMessage(
         choose({
@@ -360,6 +380,12 @@ export function CitizenProttoyonProfile({
       const saved = await api("/profile", "PATCH", body);
       if (saved.citizenNameBn) saved.nameBn = saved.citizenNameBn;
       onProfileSaved(saved);
+      if (ownCitizen) {
+        onCitizenSaved({
+          ...ownCitizen,
+          presentAddress: saved.presentAddress ?? ownCitizen.presentAddress,
+        });
+      }
       setModal(null);
       setMessage(
         choose({
@@ -1211,6 +1237,7 @@ export function CitizenProttoyonProfile({
       {modal === "general" && (
         <div className="cp-modal-backdrop" role="presentation" onClick={() => setModal(null)}>
           <div
+            ref={modalRef}
             className="cp-modal"
             role="dialog"
             aria-modal="true"
@@ -1219,7 +1246,7 @@ export function CitizenProttoyonProfile({
           >
             <div className="cp-modal-head">
               <h3>{choose({ bn: "সাধারণ তথ্য সম্পাদনা করুন", en: "Edit general information" })}</h3>
-              <button type="button" className="text-button" onClick={() => setModal(null)}>
+              <button type="button" className="text-button" aria-label={choose({ bn: "বন্ধ করুন", en: "Close" })} onClick={() => setModal(null)}>
                 ✕
               </button>
             </div>
@@ -1497,6 +1524,7 @@ export function CitizenProttoyonProfile({
       {modal === "present" && (
         <div className="cp-modal-backdrop" role="presentation" onClick={() => setModal(null)}>
           <div
+            ref={modalRef}
             className="cp-modal"
             role="dialog"
             aria-modal="true"
@@ -1505,7 +1533,7 @@ export function CitizenProttoyonProfile({
           >
             <div className="cp-modal-head">
               <h3>{choose({ bn: "বর্তমান ঠিকানা সম্পাদনা করুন", en: "Edit present address" })}</h3>
-              <button type="button" className="text-button" onClick={() => setModal(null)}>
+              <button type="button" className="text-button" aria-label={choose({ bn: "বন্ধ করুন", en: "Close" })} onClick={() => setModal(null)}>
                 ✕
               </button>
             </div>
@@ -1698,6 +1726,7 @@ export function CitizenProttoyonProfile({
       {modal === "education" && (
         <div className="cp-modal-backdrop" role="presentation" onClick={() => setModal(null)}>
           <div
+            ref={modalRef}
             className="cp-modal narrow"
             role="dialog"
             aria-modal="true"
@@ -1710,7 +1739,7 @@ export function CitizenProttoyonProfile({
                   ? choose({ bn: "শিক্ষাগত যোগ্যতা সম্পাদনা", en: "Edit education" })
                   : choose({ bn: "শিক্ষাগত যোগ্যতা যোগ করুন", en: "Add education" })}
               </h3>
-              <button type="button" className="text-button" onClick={() => setModal(null)}>
+              <button type="button" className="text-button" aria-label={choose({ bn: "বন্ধ করুন", en: "Close" })} onClick={() => setModal(null)}>
                 ✕
               </button>
             </div>
@@ -1796,6 +1825,7 @@ export function CitizenProttoyonProfile({
       {modal === "work" && (
         <div className="cp-modal-backdrop" role="presentation" onClick={() => setModal(null)}>
           <div
+            ref={modalRef}
             className="cp-modal narrow"
             role="dialog"
             aria-modal="true"
@@ -1808,7 +1838,7 @@ export function CitizenProttoyonProfile({
                   ? choose({ bn: "কর্মক্ষেত্রের ইতিহাস সম্পাদনা", en: "Edit work history" })
                   : choose({ bn: "কর্মক্ষেত্রের ইতিহাস যোগ করুন", en: "Add work history" })}
               </h3>
-              <button type="button" className="text-button" onClick={() => setModal(null)}>
+              <button type="button" className="text-button" aria-label={choose({ bn: "বন্ধ করুন", en: "Close" })} onClick={() => setModal(null)}>
                 ✕
               </button>
             </div>

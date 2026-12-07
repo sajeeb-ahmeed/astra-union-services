@@ -4,6 +4,7 @@ import { choose, useLanguage } from "./i18n.js";
 import { navigate } from "./navigate.js";
 import { measureImageClarity } from "./image-clarity.js";
 import { localDigits } from "./ui/fmt.js";
+import { useModalFocusTrap } from "./ui/useModalFocusTrap.js";
 
 /** E13: internal markers and reasoning blocks never reach the screen. */
 export function cleanAssistantText(raw: unknown): string {
@@ -192,6 +193,8 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
   const lbl = (bnText: string, enText: string) => choose({ bn: bnText, en: enText });
 
   const [open, setOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(open, drawerRef, () => setOpen(false));
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     readCookie("astra_ai_theme") === "dark" ? "dark" : "light",
   );
@@ -655,7 +658,9 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
 
       {open && (
         <div
+          ref={drawerRef}
           role="dialog"
+          aria-modal="true"
           className="ai-chat-drawer"
           data-testid="ai-chat-drawer"
           data-theme={theme}

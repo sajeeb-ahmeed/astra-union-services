@@ -12,6 +12,25 @@ import { alertText } from "./OwnerOperations.js";
  * maintenance are reported as absent because no mechanism exists in
  * the product (see the API response notes), never shown as healthy.
  */
+const PROVIDER_NAMES: Record<string, { bn: string; en: string }> = {
+  log: { bn: "লগ (পরীক্ষামূলক)", en: "Log (test)" },
+  smtp: { bn: "ইমেইল সার্ভার (SMTP)", en: "Mail server (SMTP)" },
+  http: { bn: "ওয়েব গেটওয়ে (HTTP)", en: "Web gateway (HTTP)" },
+  none: { bn: "নেই", en: "None" },
+  disabled: { bn: "নিষ্ক্রিয়", en: "Disabled" },
+  console: { bn: "কনসোল লগ", en: "Console log" },
+};
+const ENV_NAMES: Record<string, { bn: string; en: string }> = {
+  production: { bn: "প্রোডাকশন", en: "Production" },
+  development: { bn: "ডেভেলপমেন্ট", en: "Development" },
+  test: { bn: "টেস্ট", en: "Test" },
+};
+function friendlyProvider(raw: unknown): string {
+  const key = String(raw ?? "").trim().toLowerCase();
+  if (!key) return "—";
+  if (PROVIDER_NAMES[key]) return choose(PROVIDER_NAMES[key]);
+  return choose({ bn: "কনফিগার করা প্রোভাইডার", en: "Configured provider" });
+}
 function providerLine(p: any, label: { bn: string; en: string }) {
   if (!p) return null;
   const state = !p.available
@@ -21,7 +40,7 @@ function providerLine(p: any, label: { bn: string; en: string }) {
       : choose({ bn: "চালু", en: "Live" });
   return (
     <li>
-      <strong>{choose(label)}</strong>: {p.provider ?? "—"} · {state}
+      <strong>{choose(label)}</strong>: {friendlyProvider(p.provider)} · {state}
     </li>
   );
 }
@@ -108,24 +127,48 @@ export function OwnerPlatformHealth() {
         </div>
         <div className="kpi-card">
           <div className="kpi-label">{choose({ bn: "অ্যাপ সংস্করণ", en: "App version" })}</div>
-          <div className="kpi-value">{d.app.version}</div>
+          <div className="kpi-value">
+            {d.app?.version && d.app.version !== "unknown"
+              ? localDigits(String(d.app.version), language)
+              : "—"}
+          </div>
           <div className="kpi-caption">
-            {choose({ bn: `Node ${d.app.node} · ${d.app.environment}`, en: `Node ${d.app.node} · ${d.app.environment}` })}
+            {choose({
+              bn: `নোড ${localDigits(String(d.app.node ?? "—"), language)} · ${ENV_NAMES[String(d.app.environment ?? "").toLowerCase()] ? choose(ENV_NAMES[String(d.app.environment).toLowerCase()]) : d.app.environment ?? "—"}`,
+              en: `Node ${d.app.node ?? "—"} · ${ENV_NAMES[String(d.app.environment ?? "").toLowerCase()]?.en ?? d.app.environment ?? "—"}`,
+            })}
           </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">{choose({ bn: "ব্যাকআপ", en: "Backup" })}</div>
           <div className="kpi-value">
-            {choose({ bn: "পণ্যে নেই", en: "Not in the product" })}
+            {d.backup?.inProductAvailable
+              ? choose({ bn: "সেটিংসে উপলব্ধ", en: "Available in Settings" })
+              : choose({ bn: "সার্ভার-স্তরীয়", en: "Server-level" })}
           </div>
-          <div className="kpi-caption">{choose({ bn: "অপারেটরের ডাম্প; এখানে কোনো অবস্থা দেখানো হয় না।", en: "Operator-run dumps; no status is shown here." })}</div>
+          <div className="kpi-caption">
+            {choose({
+              bn: "সেটিংস ট্যাবে JSON ব্যাকআপ ও পুনরুদ্ধার চালু আছে; পূর্ণ ডাটাবেস ডাম্প অপারেটর কর্তৃক পরিচালিত।",
+              en: "Office JSON backup/restore is available in Settings; full DB dumps are operator-run.",
+            })}
+          </div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">{choose({ bn: "রক্ষণাবেক্ষণ মোড", en: "Maintenance mode" })}</div>
           <div className="kpi-value">
-            {choose({ bn: "পণ্যে নেই", en: "Not in the product" })}
+            {d.maintenance?.enabled
+              ? choose({ bn: "চালু", en: "Enabled" })
+              : choose({ bn: "বন্ধ", en: "Off" })}
           </div>
-          <div className="kpi-caption">{choose({ bn: "চালু/বন্ধ করার মতো কোনো মোড নেই।", en: "There is no mode to toggle." })}</div>
+          <div className="kpi-caption">
+            {d.maintenance?.enabled
+              ? d.maintenance?.note ||
+                choose({ bn: "সেটিংস থেকে বন্ধ করা যায়।", en: "Controlled in Settings." })
+              : choose({
+                  bn: "স্বাভাবিক সেবা চালু · সেটিংস থেকে চালু/বন্ধ করা যায়।",
+                  en: "Normal service active · Toggle in Settings.",
+                })}
+          </div>
         </div>
       </div>
       <h4>{choose({ bn: "প্রোভাইডার", en: "Providers" })}</h4>

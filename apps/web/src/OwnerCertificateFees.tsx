@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { formatDate, localDigits } from "./ui/fmt.js";
 
 /**
  * CERT-FEE (owner): the fixed per-certificate platform prices (one for the
@@ -9,11 +10,17 @@ import { choose, useLanguage } from "./i18n.js";
  * mode (per certificate, or the established submit billing).
  */
 const label = (bn: string, en: string) => choose({ bn, en });
-const taka = (minor: number) => `৳${(minor / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+const taka = (minor: number, lang: "bn" | "en") => {
+  const num = (minor / 100).toLocaleString(lang === "bn" ? "en-IN" : "en-GB", {
+    maximumFractionDigits: 2,
+  });
+  return `৳${localDigits(num, lang)}`;
+};
 const toMinor = (text: string) => Math.round(Number(text) * 100);
 const validTaka = (text: string) => text.trim() !== "" && Number.isFinite(Number(text)) && Number(text) >= 0 && Number(text) <= 100000;
 
 function FeeSettings() {
+  const [language] = useLanguage();
   const [fees, setFees] = useState<{ feeBnMinor: number; feeEnMinor: number; configured: boolean; updatedAt: string | null } | null>(null);
   const [bn, setBn] = useState("");
   const [en, setEn] = useState("");
@@ -75,7 +82,7 @@ function FeeSettings() {
         </div>
         <p className="owner-fee-both" aria-live="polite">
           {label("দুটোই (বাংলা ও ইংরেজি)", "Both (Bangla and English)")}:{" "}
-          <strong>{validTaka(bn) && validTaka(en) ? taka(toMinor(bn) + toMinor(en)) : "—"}</strong>
+          <strong>{validTaka(bn) && validTaka(en) ? taka(toMinor(bn) + toMinor(en), language) : "—"}</strong>
         </p>
         <label htmlFor="owner-fee-reason">{label("পরিবর্তনের কারণ (কমপক্ষে ৮ অক্ষর)", "Reason for the change (at least 8 characters)")}</label>
         <input id="owner-fee-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} required minLength={8} />
@@ -88,15 +95,20 @@ function FeeSettings() {
 }
 
 function OfficeVerifications() {
+  const [language] = useLanguage();
   const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const load = () =>
-    api("/owner/office-verifications?status=PENDING")
-      .then((r) => setItems(r.items))
-      .catch((e) => setError((e as Error).message));
+  const load = () => {
+    setLoading(true);
+    return api("/owner/office-verifications?status=PENDING")
+      .then((r) => setItems(r.items ?? []))
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setLoading(false));
+  };
   useEffect(() => {
     void load();
   }, []);
@@ -121,7 +133,9 @@ function OfficeVerifications() {
           "A self-registered office is not listed publicly and cannot issue certificates until you verify it.",
         )}
       </p>
-      {items.length === 0 ? (
+      {loading && items.length === 0 ? (
+        <p className="hint" role="status">{label("অফিস তালিকা লোড হচ্ছে…", "Loading offices…")}</p>
+      ) : items.length === 0 ? (
         <p>{label("এখন কোনো অফিস অপেক্ষায় নেই।", "No office is waiting.")}</p>
       ) : (
         <ul className="owner-verify-list">
@@ -130,7 +144,7 @@ function OfficeVerifications() {
               <strong>{choose({ bn: o.nameBn, en: o.nameEn })}</strong>
               <small>
                 {[o.upazila, o.district, o.division].filter(Boolean).join(", ")} · {o.adminName} ({o.adminEmail}) ·{" "}
-                {new Date(o.createdAt).toLocaleDateString()}
+                {formatDate(o.createdAt, language)}
               </small>
               <div className="owner-verify-actions">
                 <input

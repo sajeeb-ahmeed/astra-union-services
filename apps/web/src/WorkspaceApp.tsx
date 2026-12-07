@@ -62,6 +62,7 @@ import {
   Stepper,
 } from "./ui/kit.js";
 import { formatDate, formatDateTime, localDigits } from "./ui/fmt.js";
+import { useModalFocusTrap } from "./ui/useModalFocusTrap.js";
 import { BrandLockup } from "./BrandLockup.js";
 import { NavIcon } from "./ui/nav-icons.js";
 import {
@@ -548,7 +549,7 @@ function parseWorkspaceHash(): WorkspaceRoute {
   // on the null meta, tripping the error boundary until a full reload) and
   // never 422 the list request. Unknown states become "" (all states);
   // a non-numeric or out-of-range service (API serviceNo is 1..47) is dropped.
-  const rawService = params.get("service") ?? undefined;
+  const rawService = params.get("service") ?? (segments[0] === "flow" ? segments[1] : undefined) ?? undefined;
   const serviceNo = Number(rawService);
   const seg0 = segments[0] || "home";
   const aliasMap: Record<string, string> = {
@@ -909,7 +910,7 @@ export function WorkspaceApp({
         setSelectedService(firstService.service_no);
         setFlowService(firstService.service_no);
         setFlowCitizen(role === "citizen" ? ownCitizen() : null);
-        nav("flow");
+        nav("flow", firstService.service_no);
       } else {
         nav("services");
       }
@@ -1188,6 +1189,21 @@ export function WorkspaceApp({
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [avatarPhotoFailed, setAvatarPhotoFailed] = useState(false);
   const avatarWrapRef = useRef<HTMLDivElement | null>(null);
+  const confirmDialogRef = useRef<HTMLDivElement | null>(null);
+  const tabSheetRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    setAvatarPhotoFailed(false);
+  }, [citizens]);
+  useModalFocusTrap(
+    Boolean(confirmAction && detail?.application),
+    confirmDialogRef,
+    () => {
+      setConfirmAction(null);
+      setRevokeTarget(null);
+      resetDialog();
+    },
+  );
+  useModalFocusTrap(tabSheet, tabSheetRef, () => setTabSheet(false));
   useEffect(() => {
     let active = true;
     api("/notifications")
@@ -1403,8 +1419,20 @@ export function WorkspaceApp({
   function writeRoute(hash: string) {
     if (window.location.hash !== hash) history.pushState({}, "", hash);
   }
-  function routeHashFor(next: string): string {
-    return next === "owner" ? `#/owner/${ownerSection}` : `#/${next}`;
+  function routeHashFor(next: string, serviceOverride?: number | null): string {
+    if (next === "owner") return `#/owner/${ownerSection}`;
+    if (next === "flow") {
+      const targetSvc = serviceOverride ?? flowService;
+      if (targetSvc) {
+        try {
+          sessionStorage.setItem("astra.activeFlowService", String(targetSvc));
+        } catch {
+          /* ignore */
+        }
+        return `#/flow?service=${targetSvc}`;
+      }
+    }
+    return `#/${next}`;
   }
   function applicationsHash(): string {
     const params = new URLSearchParams({
@@ -1443,16 +1471,26 @@ export function WorkspaceApp({
     // public service pages) opens that service's application flow — the
     // same state the service cards set before nav("flow"). Roles that
     // cannot apply land on the view-only catalog, as onStartService does.
-    if (route.page === "flow" && route.service) {
+    if (route.page === "flow") {
       if (!canApply) {
         setDetail(null);
         setPage("services");
         return;
       }
-      const serviceNo = Number(route.service);
-      setSelectedService(serviceNo);
-      setFlowService(serviceNo);
-      setFlowCitizen(role === "citizen" ? ownCitizen() : null);
+      let recoveredService = route.service ? Number(route.service) : NaN;
+      if (!Number.isInteger(recoveredService) || recoveredService < 1 || recoveredService > 47) {
+        try {
+          const saved = Number(sessionStorage.getItem("astra.activeFlowService") ?? "");
+          if (Number.isInteger(saved) && saved >= 1 && saved <= 47) recoveredService = saved;
+        } catch {
+          /* ignore */
+        }
+      }
+      if (Number.isInteger(recoveredService) && recoveredService >= 1 && recoveredService <= 47) {
+        setSelectedService(recoveredService);
+        setFlowService(recoveredService);
+        setFlowCitizen(role === "citizen" ? ownCitizen() : null);
+      }
     }
     setDetail(null);
     setPage(route.page);
@@ -2206,7 +2244,7 @@ export function WorkspaceApp({
       </section>
     );
   }
-  function nav(next: string) {
+  function nav(next: string, serviceOverride?: number | null) {
     setReturnToIntake(false);
     setReturnToFlow(false);
     setPage(next);
@@ -2214,7 +2252,14 @@ export function WorkspaceApp({
     setMessage("");
     setErrorMessage("");
     setSearch("");
-    writeRoute(routeHashFor(next));
+    if (next !== "flow") {
+      try {
+        sessionStorage.removeItem("astra.activeFlowService");
+      } catch {
+        /* ignore */
+      }
+    }
+    writeRoute(routeHashFor(next, serviceOverride));
     // PORTAL-B: opening the list (or the dashboard counts) re-reads it, so a
     // decision made since the last load shows at once — before, a citizen
     // could see "Submitted" on an application the Chairman had issued.
@@ -2570,7 +2615,7 @@ export function WorkspaceApp({
                               setFlowCitizen(
                                 role === "citizen" ? ownCitizen() : null,
                               );
-                              nav("flow");
+                              nav("flow", s.service_no);
                             } else nav("services");
                           }}
                         >
@@ -2683,7 +2728,7 @@ export function WorkspaceApp({
                     return (
                       <img
                         className="ws-avatar"
-                        src={`/api/v1/citizens/${me.id}/photo/image`}
+                        src={`/api/v1/citizens/${me.id}/photo/image?v=${encodeURIComponent(String(me.photoUpdatedAt ?? me.updatedAt ?? ""))}`}
                         alt=""
                         onError={() => setAvatarPhotoFailed(true)}
                       />
@@ -2850,7 +2895,7 @@ export function WorkspaceApp({
               setSelectedService(serviceNo);
               setFlowService(serviceNo);
               setFlowCitizen(role === "citizen" ? ownCitizen() : null);
-              nav("flow");
+              nav("flow", serviceNo);
             }}
             onOpenCitizens={() => nav("citizens")}
             onOpenApplications={() => openTask("applications")}
@@ -2886,7 +2931,7 @@ export function WorkspaceApp({
                   setSelectedService(serviceNo);
                   setFlowService(serviceNo);
                   setFlowCitizen(ownCitizen());
-                  nav("flow");
+                  nav("flow", serviceNo);
                 }}
               />
             ) : (
@@ -3040,7 +3085,7 @@ export function WorkspaceApp({
                                 setFlowCitizen(
                                   role === "citizen" ? ownCitizen() : flowCitizen,
                                 );
-                                nav("flow");
+                                nav("flow", s.service_no);
                               }
                             : undefined
                         }
@@ -4113,7 +4158,7 @@ export function WorkspaceApp({
                             <dd>
                               <img
                                 className="detail-identity-photo"
-                                src={`/api/v1/citizens/${detail.citizen.id}/photo/image`}
+                                src={`/api/v1/citizens/${detail.citizen.id}/photo/image?v=${encodeURIComponent(String(detail.citizen.photoUpdatedAt ?? detail.citizen.updatedAt ?? ""))}`}
                                 alt={choose({
                                   bn: "আবেদনকারীর ছবি",
                                   en: "Applicant photo",
@@ -4399,7 +4444,6 @@ export function WorkspaceApp({
                               <option value="sonali">{choose({ bn: "সোনালী ব্যাংক", en: "Sonali Bank" })}</option>
                               <option value="sslcommerz">SSLCommerz</option>
                               <option value="bkash">{choose({ bn: "বিকাশ (bKash)", en: "bKash" })}</option>
-                              <option value="nagad">{choose({ bn: "নগদ (Nagad)", en: "Nagad" })}</option>
                               <option value="card">{choose({ bn: "কার্ড (Card)", en: "Card" })}</option>
                               {(staff || approver) && (
                                 <option value="wallet">{choose({ bn: "প্রশাসনিক ওয়ালেট", en: "Proshashonik wallet" })}</option>
@@ -4510,6 +4554,7 @@ export function WorkspaceApp({
                               detail.payload?.address_source,
                             ),
                           )}
+                          hideWallet={role === "citizen"}
                           onLanguageChange={(language) =>
                             setRenewalLanguageChoice({
                               id: application.id,
@@ -5501,6 +5546,7 @@ export function WorkspaceApp({
                 session={session}
                 onOpenApplication={(id) => void run(() => openApplication(id))}
                 onNavigate={nav}
+                onChanged={() => void run(refresh)}
               />
             ),
           )}
@@ -6205,6 +6251,7 @@ export function WorkspaceApp({
             }}
           >
             <div
+              ref={confirmDialogRef}
               className="ws-confirm"
               role="dialog"
               aria-modal="true"
@@ -6645,8 +6692,10 @@ export function WorkspaceApp({
         <>
           {tabSheet && (
             <div
+              ref={tabSheetRef}
               className="ws-tab-sheet"
               role="dialog"
+              aria-modal="true"
               aria-label={choose({ bn: "সব পৃষ্ঠা", en: "All pages" })}
             >
               {visiblePages.map((p) => (

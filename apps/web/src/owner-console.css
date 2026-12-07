@@ -73,21 +73,26 @@
 }
 @media (max-width: 1023px) {
   .owner-console .owner-nav {
-    position: sticky;
-    top: 0;
-    z-index: 6;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    padding: 8px 2px;
-    background: var(--du-bg, #f4f7f4);
-    scrollbar-width: thin;
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 6px;
+    flex-wrap: wrap;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+    padding: 4px 0 12px;
+    background: transparent;
   }
   .owner-console .owner-nav a {
-    flex: 0 0 auto;
-    white-space: nowrap;
+    flex: 1 1 auto;
+    white-space: normal;
+    padding: 8px 10px;
+    font-size: 13.5px;
+    background: var(--du-surface, #fff);
+    border: 1px solid var(--du-line, #d8e2da);
   }
-  /* P1-11: on the mobile tab strip the groups dissolve into one row. */
+  /* P1-11: on mobile the grouped grid shows every section cleanly without horizontal clipping. */
   .owner-console .owner-nav .ws-nav-group {
     display: contents;
   }

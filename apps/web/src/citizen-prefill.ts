@@ -156,13 +156,46 @@ export const CITIZEN_COMPUTED_SOURCES: Record<
  */
 const FIRST_ROW_PREFILL_SERVICES = new Set([3, 4, 5, 7, 31]);
 
+/** Normalize /citizens, /profile, and snake_case records into canonical keys before prefill. */
+export function normalizeCitizenPrefillRecord(raw: any): Record<string, any> | null {
+  if (!raw || typeof raw !== "object") return null;
+  const pickStr = (...vals: unknown[]) => {
+    for (const v of vals) {
+      if (typeof v === "string" && v.trim()) return v.trim();
+    }
+    return undefined;
+  };
+  const dobRaw = pickStr(raw.dateOfBirth, raw.date_of_birth);
+  const dateOfBirth = dobRaw ? dobRaw.slice(0, 10) : undefined;
+  return {
+    ...raw,
+    nameBn: pickStr(raw.nameBn, raw.citizenNameBn, raw.name_bn, raw.full_name_bn),
+    nameEn: pickStr(raw.nameEn, raw.citizenNameEn, raw.name_en, raw.full_name_en),
+    dateOfBirth,
+    addressBn: pickStr(raw.addressBn, raw.permanentAddressBn, raw.address_bn, raw.permanent_address_bn),
+    addressEn: pickStr(raw.addressEn, raw.permanentAddressEn, raw.address_en, raw.permanent_address_en),
+    fatherNameBn: pickStr(raw.fatherNameBn, raw.father_name_bn),
+    fatherNameEn: pickStr(raw.fatherNameEn, raw.father_name_en),
+    motherNameBn: pickStr(raw.motherNameBn, raw.mother_name_bn),
+    motherNameEn: pickStr(raw.motherNameEn, raw.mother_name_en),
+    spouseNameBn: pickStr(raw.spouseNameBn, raw.spouse_name_bn),
+    spouseNameEn: pickStr(raw.spouseNameEn, raw.spouse_name_en),
+    contactMobile: pickStr(raw.contactMobile, raw.contact_mobile, raw.phone, raw.mobile),
+    villageBn: pickStr(raw.villageBn, raw.village_bn),
+    villageEn: pickStr(raw.villageEn, raw.village_en),
+    postOffice: pickStr(raw.postOffice, raw.post_office),
+    postCode: pickStr(raw.postCode, raw.post_code),
+  };
+}
+
 /** Starting values for a new application. */
 export function citizenFormDefaults(
   schema: FormSchema,
-  citizen: any,
+  rawCitizen: any,
   accountEmail?: string | null,
 ): Record<string, unknown> {
   const defaults: Record<string, unknown> = {};
+  const citizen = normalizeCitizenPrefillRecord(rawCitizen);
   if (!citizen) return defaults;
   const sources = {
     ...CITIZEN_FIELD_SOURCES,

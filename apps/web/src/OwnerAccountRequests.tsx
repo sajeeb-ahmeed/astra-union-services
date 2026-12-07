@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, items } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
-import { EmptyState, StatusBadge, statusTone } from "./OwnerUi.js";
+import { EmptyState, StatusBadge, ownerRoleLabel, statusTone } from "./OwnerUi.js";
 import "./office-registration.css";
 
 /** Phase 2d: the platform owner verifies office staff who registered for a post. */
@@ -94,7 +94,7 @@ export function OwnerAccountRequests() {
                   <td>{choose({ bn: r.officeBn, en: r.officeEn })}</td>
                   <td>
                     {choose({ bn: r.accountTypeBn, en: r.accountTypeEn })}
-                    <small>{r.role}</small>
+                    <small>{ownerRoleLabel(r.role)}</small>
                   </td>
                   <td>
                     {r.status === "PENDING" ? (

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { serviceCatalog } from "@astra/shared-schemas";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { applyPageHead } from "./seo/head.js";
 import { IMAGE_ACCEPT, readImageUpload } from "./photo-upload.js";
+import { useModalFocusTrap } from "./ui/useModalFocusTrap.js";
 import "./prottoyon-admin.css";
 
 type Place = { code: string; nameBn: string; nameEn: string; parentCode?: string };
@@ -157,6 +158,8 @@ export function ProttoyonUnionWizard() {
 
   // OTP + password verification dialog upon clicking সম্পূর্ণ করুন
   const [otpModalOpen, setOtpModalOpen] = useState(false);
+  const otpModalRef = useRef<HTMLFormElement>(null);
+  useModalFocusTrap(otpModalOpen, otpModalRef, () => setOtpModalOpen(false));
   const [challengeToken, setChallengeToken] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [password, setPassword] = useState("");
@@ -691,8 +694,14 @@ export function ProttoyonUnionWizard() {
       </section>
 
       {otpModalOpen && (
-        <div className="pa-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="union-otp-title">
-          <form className="pa-modal" onSubmit={submitUnionWizard}>
+        <div
+          className="pa-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="union-otp-title"
+          aria-label={pick("চেয়ারম্যান মোবাইল যাচাই ও পাসওয়ার্ড সেট", "Verify Chairman Mobile & Set Password")}
+        >
+          <form className="pa-modal" ref={otpModalRef} onSubmit={submitUnionWizard}>
             <div className="pa-card-head">
               <h2 id="union-otp-title">{pick("চেয়ারম্যান মোবাইল যাচাই ও পাসওয়ার্ড সেট", "Verify Chairman Mobile & Set Password")}</h2>
             </div>

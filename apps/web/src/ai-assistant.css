@@ -581,6 +581,17 @@ body:has([role="dialog"]:not(.ai-chat-drawer), [role="alertdialog"], .cd-modal-b
   font-size: 12.5px;
   color: var(--ai-muted);
 }
+/* R29 B1 (F12+F11): when mounted inside .help-fab-wrap on public pages, stack above Help button without colliding. */
+.help-fab-wrap .ai-chat-launcher {
+  position: static;
+  right: auto;
+  bottom: auto;
+  z-index: auto;
+}
+.help-panel {
+  z-index: 70;
+}
+
 @media (max-width: 767px) {
   /* A round launcher above the bottom tab bar (its name stays as aria-label). */
   .ai-chat-launcher {
@@ -593,6 +604,22 @@ body:has([role="dialog"]:not(.ai-chat-drawer), [role="alertdialog"], .cd-modal-b
     border-radius: 50%;
     font-size: 20px;
   }
+  .help-fab-wrap .ai-chat-launcher {
+    width: auto;
+    height: auto;
+    min-height: 44px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 14px;
+  }
+  .help-fab-wrap .ai-chat-launcher > span:not(:first-child) {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip: auto;
+    white-space: nowrap;
+  }
   .ai-chat-launcher > span:not(:first-child) {
     position: absolute;
     width: 1px;
@@ -601,10 +628,13 @@ body:has([role="dialog"]:not(.ai-chat-drawer), [role="alertdialog"], .cd-modal-b
     clip: rect(0 0 0 0);
     white-space: nowrap;
   }
-  /* Z3 bug fix: on the application form the launcher sits above the
-     sticky action bar, never on the "পরবর্তী" button. */
+  /* R29 B2 (F16): keep the launcher compact and just above the sticky action bar on form steps (never floating mid-screen). */
   body:has(.ax-flow-actions) .ai-chat-launcher {
-    bottom: calc(244px + env(safe-area-inset-bottom, 0px));
+    right: 10px;
+    bottom: calc(130px + env(safe-area-inset-bottom, 0px));
+    width: 44px;
+    height: 44px;
+    opacity: 0.94;
   }
   /* Full-screen sheet on phones. */
   .ai-chat-drawer {

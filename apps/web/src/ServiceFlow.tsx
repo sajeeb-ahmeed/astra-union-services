@@ -325,14 +325,42 @@ export function ServiceFlow({
 }) {
   useLanguage();
   const schema = getServiceSchema(serviceNo);
-  const [step, setStep] = useState(initialCitizen ? 1 : 0);
+  const flowPersistKey = `astra.flow.state.${serviceNo}`;
+  const initialSavedState = (() => {
+    try {
+      const raw = sessionStorage.getItem(flowPersistKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object") return null;
+      if (initialCitizen?.id && parsed.citizenId && parsed.citizenId !== initialCitizen.id) return null;
+      return parsed as {
+        step?: number;
+        payload?: Record<string, any>;
+        order?: IntakeOrderState | null;
+        citizen?: any;
+      };
+    } catch {
+      return null;
+    }
+  })();
+  const [step, setStep] = useState(() => {
+    const s = initialSavedState?.step;
+    if (typeof s === "number" && s >= 0 && s <= 3) {
+      return initialCitizen || initialSavedState?.citizen ? Math.max(s, initialCitizen ? 1 : 0) : 0;
+    }
+    return initialCitizen ? 1 : 0;
+  });
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<any[] | null>(null);
   // Phase 5 (5B): a failed search request is not the same as "no citizen found" — during the
   // live campaign a broken session made every search look like an empty result.
   const [searchFailed, setSearchFailed] = useState(false);
-  const [citizen, setCitizen] = useState<any>(initialCitizen);
-  const [payload, setPayload] = useState<Record<string, any>>({});
+  const [citizen, setCitizen] = useState<any>(() => initialCitizen ?? initialSavedState?.citizen ?? null);
+  const [payload, setPayload] = useState<Record<string, any>>(() =>
+    initialSavedState?.payload && typeof initialSavedState.payload === "object"
+      ? initialSavedState.payload
+      : {},
+  );
   const offlineDraftKey = citizen?.id ? `astra.draft.${citizen.id}.${serviceNo}` : null;
   const readStoredDraft = (key: string | null): Record<string, any> | null => {
     if (!key) return null;
@@ -352,7 +380,7 @@ export function ServiceFlow({
     setRestorableDraft(readStoredDraft(offlineDraftKey));
   }, [offlineDraftKey]);
   const [issues, setIssues] = useState<readonly ValidationIssue[]>([]);
-  const [order, setOrder] = useState<IntakeOrderState | null>(null);
+  const [order, setOrder] = useState<IntakeOrderState | null>(() => initialSavedState?.order ?? null);
   const [busy, setBusy] = useState(false);
   // W-004: one idempotency key per flow mount. Every create from this
   // attempt (draft or submit, including a retry after a network failure)
@@ -438,6 +466,31 @@ export function ServiceFlow({
       }
     }
   }, [step, payload, offlineDraftKey, restorableDraft]);
+
+  useEffect(() => {
+    if (step >= 4) {
+      try {
+        sessionStorage.removeItem(flowPersistKey);
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    try {
+      sessionStorage.setItem(
+        flowPersistKey,
+        JSON.stringify({
+          step,
+          payload,
+          order,
+          citizenId: citizen?.id ?? null,
+          citizen: selfCitizen ? null : citizen,
+        }),
+      );
+    } catch {
+      /* ignore quota */
+    }
+  }, [flowPersistKey, step, payload, order, citizen, selfCitizen]);
 
   useEffect(() => {
     heading.current?.focus();
@@ -840,7 +893,18 @@ export function ServiceFlow({
           )}
         </div>
         {step < 4 && (
-          <button type="button" className="text-button" onClick={onExit}>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              try {
+                sessionStorage.removeItem(flowPersistKey);
+              } catch {
+                /* ignore */
+              }
+              onExit();
+            }}
+          >
             {choose({ bn: "বাতিল করে ড্যাশবোর্ডে ফিরুন", en: "Cancel and return to dashboard" })}
           </button>
         )}
@@ -1084,6 +1148,7 @@ export function ServiceFlow({
               certificateLanguage={effectiveDeliveryLanguage(payload)}
               officeName={recordName(tenant)}
               address={choose(chosenCitizenAddress(citizen, payload.address_source))}
+              hideWallet={selfCitizen}
               onLanguageChange={(language) =>
                 setPayload((current) => {
                   const { delivery_language: _legacy, ...rest } = current;

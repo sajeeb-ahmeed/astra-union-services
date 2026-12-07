@@ -255,3 +255,53 @@ test("citizenFormDefaults: G-P2 village, post office and post code prefill servi
   assert.ok(!("business_village_en" in empty));
   assert.ok(!("post_office_id" in empty));
 });
+
+test("r29 B7: complete /profile and snake_case records prefill Bangla name, DOB, and permanent address across all 47 forms", () => {
+  const canonical = {
+    nameBn: "আশরাফুল আলম",
+    nameEn: "Ashraful Alam",
+    fatherNameBn: "মোঃ রফিকুল আলম",
+    fatherNameEn: "Md. Rafiqul Alam",
+    motherNameBn: "রোকসানা বেগম",
+    motherNameEn: "Roksana Begum",
+    spouseNameBn: "সাবিনা ইয়াসমিন",
+    spouseNameEn: "Sabina Yasmin",
+    dateOfBirth: "1992-08-19",
+    addressBn: "বেলাব সদর, নরসিংদী",
+    addressEn: "Belabo Sadar, Narsingdi",
+    contactMobile: "01711223344",
+    villageBn: "পূর্বপাড়া",
+    villageEn: "Purbapara",
+    postOffice: "বেলাব",
+    postCode: "1640",
+  };
+  const profileShaped = {
+    citizenNameBn: canonical.nameBn,
+    citizenNameEn: canonical.nameEn,
+    father_name_bn: canonical.fatherNameBn,
+    father_name_en: canonical.fatherNameEn,
+    mother_name_bn: canonical.motherNameBn,
+    mother_name_en: canonical.motherNameEn,
+    spouse_name_bn: canonical.spouseNameBn,
+    spouse_name_en: canonical.spouseNameEn,
+    date_of_birth: canonical.dateOfBirth,
+    permanentAddressBn: canonical.addressBn,
+    permanentAddressEn: canonical.addressEn,
+    contact_mobile: canonical.contactMobile,
+    village_bn: canonical.villageBn,
+    village_en: canonical.villageEn,
+    post_office: canonical.postOffice,
+    post_code: canonical.postCode,
+  };
+
+  for (let serviceNo = 1; serviceNo <= 47; serviceNo++) {
+    const schema = getServiceSchema(serviceNo);
+    const fromCanonical = citizenFormDefaults(schema, canonical, "ashraful@example.com");
+    const fromProfile = citizenFormDefaults(schema, profileShaped, "ashraful@example.com");
+    assert.deepEqual(
+      fromProfile,
+      fromCanonical,
+      `Service #${serviceNo}: /profile-shaped record must produce identical prefill to /citizens record`,
+    );
+  }
+});

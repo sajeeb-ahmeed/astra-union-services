@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { t, useLanguage } from "./i18n.js";
+import { choose, t, useLanguage } from "./i18n.js";
 import { api } from "./api.js";
 import { citizenProfileCompleteness } from "@astra/shared-schemas/web";
 import { ProfileCompleteness } from "./ProfileCompleteness.js";
@@ -362,10 +362,10 @@ export function CitizenDetailsEditor({
         </button>
       )}
       {hasNumbers && !canRevealFullNumbers && (
-        <p className="hint">{t("Full identity numbers are available to the Chairman and reviewers only.")}</p>
+        <p className="hint">{choose({ bn: "পূর্ণ পরিচয় নম্বর শুধু চেয়ারম্যান ও রিভিউয়ারের জন্য দৃশ্যমান।", en: "Full identity numbers are available to the Chairman and reviewers only." })}</p>
       )}
       {hasNumbers && !revealed && (
-        <p className="hint">{t("Viewing full numbers is recorded in the audit log.")}</p>
+        <p className="hint">{choose({ bn: "পূর্ণ নম্বর দেখার তথ্য অডিট লগে সংরক্ষিত হয়।", en: "Viewing full numbers is recorded in the audit log." })}</p>
       )}
       <IdentityDocument citizen={citizen} canEdit={canEdit} onChanged={onSaved} />
       <CitizenPhoto citizen={citizen} canEdit={canEdit} onChanged={onSaved} />
