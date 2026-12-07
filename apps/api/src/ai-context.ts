@@ -69,6 +69,8 @@ export type AiReplyCard =
       stepsBn: string[];
       stepsEn: string[];
       requiredDocs: Array<{ bn: string; en: string; uploaded?: boolean; scanState?: string }>;
+      requiredDocsCount?: number;
+      eligible?: boolean;
       action?: {
         labelBn: string;
         labelEn: string;
@@ -136,15 +138,26 @@ const BANGLISH_MAP: Record<string, string[]> = {
   holding: ["হোল্ডিং", "বাড়ি", "কর", "holding"],
   obibahito: ["অবিবাহিত", "unmarried"],
   bibaho: ["বিবাহ", "marriage"],
+  bibahito: ["বিবাহিত", "married"],
   bekar: ["বেকার", "unemployed", "কর্মহীন"],
   protibondhi: ["প্রতিবন্ধী", "disability"],
   ekoi: ["একই", "নাম", "same"],
   bidesh: ["বিদেশ", "পাসপোর্ট", "ভিসা"],
   nid: ["জাতীয় পরিচয়পত্র", "এনআইডি", "national id"],
+  // H21 spelling variants & singular/plural forms
+  certificates: ["certificate", "সনদ"],
+  licenses: ["licence", "license", "লাইসেন্স"],
+  licences: ["licence", "license", "লাইসেন্স"],
 };
 
 const OFFICE_HOURS_BN = "রবি–বৃহঃ সকাল ৯:০০ – বিকাল ৫:০০ (সরকারি ছুটির দিন ব্যতীত)";
 const OFFICE_HOURS_EN = "Sun–Thu, 9:00 AM – 5:00 PM (excluding govt. holidays)";
+
+function singularToken(w: string): string {
+  if (w.endsWith("ies") && w.length >= 6) return `${w.slice(0, -3)}y`;
+  if (/^[a-z]{5,}s$/i.test(w) && !w.endsWith("ss")) return w.slice(0, -1);
+  return w;
+}
 
 export function expandBanglishTokens(text: string): string[] {
   const normalized = normalizeBanglaDigits(text.normalize("NFC")).toLowerCase();
@@ -154,7 +167,9 @@ export function expandBanglishTokens(text: string): string[] {
     .filter((w) => w.length >= 2);
   const tokens = new Set(baseWords);
   for (const w of baseWords) {
-    const mapped = BANGLISH_MAP[w];
+    const sing = singularToken(w);
+    tokens.add(sing);
+    const mapped = BANGLISH_MAP[w] ?? BANGLISH_MAP[sing];
     if (mapped) {
       for (const m of mapped) tokens.add(m.normalize("NFC").toLowerCase());
     }
@@ -649,6 +664,48 @@ export async function buildFeeCardForService(
   };
 }
 
+export async function checkServiceEligibility(
+  serviceNo: number,
+  auth?: Auth,
+): Promise<{
+  eligible: boolean;
+  reasonBn?: string;
+  reasonEn?: string;
+}> {
+  try {
+    const g = (
+      await pool.query("SELECT enabled FROM service_global_controls WHERE service_no = $1", [serviceNo])
+    ).rows[0];
+    if (g && g.enabled === false) {
+      return {
+        eligible: false,
+        reasonBn: "এই সেবাটি বর্তমানে প্ল্যাটফর্মে সাময়িকভাবে বন্ধ রয়েছে, তাই এখন আবেদন করা যাচ্ছে না।",
+        reasonEn: "This service is currently disabled platform-wide and cannot be applied for right now.",
+      };
+    }
+    if (auth?.tenantId) {
+      const cfg = await transaction(auth.tenantId, async (db) =>
+        (
+          await db.query(
+            "SELECT enabled FROM tenant_service_configuration WHERE tenant_id = $1 AND service_no = $2",
+            [auth.tenantId, serviceNo],
+          )
+        ).rows[0],
+      );
+      if (cfg && cfg.enabled === false) {
+        return {
+          eligible: false,
+          reasonBn: "আপনার নির্ধারিত ইউনিয়ন/পৌরসভা অফিসে এই সেবাটি বর্তমানে সক্রিয় নেই, তাই অনলাইন আবেদন সুপারিশ করা যাচ্ছে না।",
+          reasonEn: "This service is not currently enabled at your union/municipality office, so applying here is unavailable.",
+        };
+      }
+    }
+  } catch (e: any) {
+    if (e?.code !== "42P01") throw e;
+  }
+  return { eligible: true };
+}
+
 export async function buildStepsAndDocsCard(
   serviceNo: number,
   uploadedDocs: Array<{ kind: string; scanState: string }>,
@@ -709,6 +766,8 @@ export async function buildStepsAndDocsCard(
       "Track progress with your tracking reference and download once issued.",
     ],
     requiredDocs,
+    requiredDocsCount: requiredDocs.length,
+    eligible: true,
     action: {
       labelBn: isSignedIn ? "আবেদন ফরম খুলুন" : "সেবার বিবরণ ও আবেদন দেখুন",
       labelEn: isSignedIn ? "Open Application Form" : "View Service & Apply",

@@ -97,6 +97,7 @@ const OwnerStatistics = lazyWithRetry(() => import("./OwnerStatistics.js"), (m) 
 // W-020: the platform-health screen.
 const OwnerPlatformHealth = lazyWithRetry(() => import("./OwnerPlatformHealth.js"), (m) => m.OwnerPlatformHealth);
 const OwnerAiProviders = lazyWithRetry(() => import("./OwnerAiProviders.js"), (m) => m.OwnerAiProviders);
+const OwnerAiVerifiedFacts = lazyWithRetry(() => import("./OwnerAiVerifiedFacts.js"), (m) => m.OwnerAiVerifiedFacts);
 const OwnerAccountRequests = lazyWithRetry(() => import("./OwnerAccountRequests.js"), (m) => m.OwnerAccountRequests);
 const OwnerRecharges = lazyWithRetry(() => import("./Recharge.js"), (m) => m.OwnerRecharges);
 const RechargeRequests = lazyWithRetry(() => import("./Recharge.js"), (m) => m.RechargeRequests);
@@ -5913,6 +5914,7 @@ export function WorkspaceApp({
                   <OwnerPlatformHealth />
                   <React.Suspense fallback={null}>
                     <OwnerAiProviders />
+                    <OwnerAiVerifiedFacts />
                   </React.Suspense>
                 </section>
                 )}

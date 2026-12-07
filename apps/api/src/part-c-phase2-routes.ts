@@ -5,6 +5,7 @@ import { audit, pool, transaction, type DB } from "./db.js";
 import { fail, camelRow } from "./models.js";
 import { digest, hashPassword, isCommonPassword } from "./security.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
+import { invalidateAiGroundingIndex } from "./ai-index.js";
 import { renderHtmlPdf } from "./pdf.js";
 import { serviceCatalog } from "@astra/shared-schemas";
 import type { Auth } from "./app.js";
@@ -358,6 +359,7 @@ partCPhase2Router.put(
       action: body.charterDays !== undefined ? "OWNER_CHARTER_UPDATED" : "OWNER_SERVICE_TOGGLED",
       metadata: { serviceNo: no, ...body },
     });
+    invalidateAiGroundingIndex(`service_control_updated:${no}`);
     res.json({ ok: true, serviceNo: no, ...body });
   }),
 );
@@ -770,6 +772,7 @@ partCPhase2Router.put(
       metadata: { setting: "commission", ...body },
     });
     invalidatePhase2RuntimeCache();
+    invalidateAiGroundingIndex("commission_updated");
     res.json({ ok: true, defaultBps: body.defaultBps, appliedToAll: body.applyToAllServices });
   }),
 );

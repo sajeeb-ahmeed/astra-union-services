@@ -1,6 +1,7 @@
 import express from "express";
 import { z } from "zod";
 import { pool, type DB } from "./db.js";
+import { invalidateAiGroundingIndex } from "./ai-index.js";
 import { fail } from "./models.js";
 import type { Auth } from "./app.js";
 
@@ -139,6 +140,7 @@ ownerSupportContactRouter.put(
     } finally {
       client.release();
     }
+    invalidateAiGroundingIndex("support_contact_updated");
     res.json(await platformSupportContact(pool as unknown as DB));
   }),
 );

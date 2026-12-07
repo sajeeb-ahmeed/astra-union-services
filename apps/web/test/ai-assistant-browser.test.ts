@@ -78,6 +78,7 @@ async function signIn(
   await page.getByLabel("ইমেইল বা মোবাইল নম্বর", { exact: true }).fill(identifier);
   await page.getByLabel("পাসওয়ার্ড", { exact: true }).fill("Demo-Phase1!");
   await page.locator(".login-form button[type='submit']").click();
+  await page.waitForURL((u) => !u.pathname.endsWith("/login"));
   await page.getByTestId("ai-chat-launcher-btn").waitFor();
 }
 

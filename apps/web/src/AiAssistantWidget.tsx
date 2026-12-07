@@ -73,6 +73,8 @@ type AiReplyCard =
       stepsBn: string[];
       stepsEn: string[];
       requiredDocs: Array<{ bn: string; en: string; uploaded?: boolean; scanState?: string }>;
+      requiredDocsCount?: number;
+      eligible?: boolean;
       action?: {
         labelBn: string;
         labelEn: string;
@@ -106,12 +108,29 @@ type AiReplyCard =
       generatedAt: string;
     };
 
+interface AiConfidenceMeta {
+  level: "high" | "medium" | "low" | "unresolved";
+  score: number;
+  labelBn: string;
+  labelEn: string;
+}
+
+interface AiContactAction {
+  kind: "call" | "email" | "offices" | "verify";
+  labelBn: string;
+  labelEn: string;
+  href: string;
+  value?: string;
+}
+
 interface ChatMsg {
   id: string;
   sender: "user" | "assistant";
   content: string;
   cards?: AiReplyCard[];
   sources?: AiSourceBadge[];
+  confidence?: AiConfidenceMeta;
+  contactActions?: AiContactAction[];
   /** Part 1 G21: a failed turn keeps its question for a one-tap retry. */
   retry?: { message: string; ref: string | null };
   /** Part A #1: services to choose from when the question was ambiguous. */
@@ -510,7 +529,9 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
         content: cleanAssistantText(res.reply),
         retry: res.failed ? { message: res.retryMessage ?? trimmed, ref: res.errorRef ?? null } : undefined,
         cards: Array.isArray(res.cards) ? res.cards : undefined,
-        sources: Array.isArray(res.sources) ? res.sources : undefined,
+        sources: Array.isArray(res.sources) ? res.sources.slice(0, 3) : undefined,
+        confidence: res.confidence ?? undefined,
+        contactActions: Array.isArray(res.contactActions) ? res.contactActions.slice(0, 3) : undefined,
         suggestions: Array.isArray(res.suggestions) && res.suggestions.length ? res.suggestions : undefined,
       };
       setMessages((prev) => [...prev, botMsg]);
@@ -624,21 +645,23 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
     if (role === "owner") {
       return [
         lbl("ওনার রিপোর্ট — মোট আবেদন ও আয় কত?", "Owner report: total applications & revenue"),
-        lbl("ওয়ারিশ সনদের ফি ও কাগজপত্র কী লাগে?", "What are Warish certificate fees & docs?"),
-        lbl("কীভাবে আবেদন করব ধাপে ধাপে বলুন", "Show step-by-step application guide"),
+        lbl("ফি কত?", "How much is the fee?"),
+        lbl("কাগজপত্র কী লাগবে?", "What documents are required?"),
+        lbl("স্ট্যাটাস জানতে চাই", "Check application status"),
       ];
     }
     if (["admin", "approver", "reviewer", "staff", "finance"].includes(role)) {
       return [
         lbl("আজকের পেন্ডিং ও দৈনিক অফিস রিপোর্ট দিন", "Show today's pending & daily office report"),
-        lbl("ওয়ারিশ সনদের ফি কত আর কী কাগজ লাগে?", "Warish certificate fees & documents"),
-        lbl("কাছের ইউনিয়ন অফিস ও সময়সূচি", "Union office address & hours"),
+        lbl("ওয়ারিশ সনদের ফি কত?", "Warish certificate fee?"),
+        lbl("কাগজপত্র কী লাগবে?", "Required documents?"),
+        lbl("স্ট্যাটাস জানতে চাই", "Track application status"),
       ];
     }
     return [
-      lbl("ওয়ারিশ সনদের ফি কত আর কী কাগজ লাগে?", "Warish certificate fee & docs"),
-      lbl("কীভাবে নাগরিকত্ব সনদের আবেদন করব?", "How to apply for citizenship certificate?"),
-      lbl("কাছের ইউনিয়ন অফিস কোথায় ও কখন খোলা থাকে?", "Nearest union office & working hours"),
+      lbl("ফি কত?", "How much is the fee?"),
+      lbl("কাগজপত্র কী লাগবে?", "What documents are needed?"),
+      lbl("স্ট্যাটাস জানতে চাই", "Check my status"),
     ];
   }, [role, language]);
 
@@ -949,6 +972,28 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                                   : lbl("প্রযোজ্য নয়", "not charged")}
                               </div>
                             ) : null}
+                            <div className="ai-card-btn-row">
+                              <button
+                                type="button"
+                                className="ai-card-action-btn"
+                                onClick={() =>
+                                  handleActionNavigation({
+                                    path: authenticated ? "#/services" : "/services",
+                                    workspacePage: authenticated ? "services" : undefined,
+                                    serviceNo: card.serviceNo,
+                                  })
+                                }
+                              >
+                                {lbl("আবেদন করুন", "Apply")} →
+                              </button>
+                              <button
+                                type="button"
+                                className="ai-card-action-btn secondary"
+                                onClick={() => handleActionNavigation({ path: "/verify" })}
+                              >
+                                {lbl("ট্র্যাক করুন", "Track")}
+                              </button>
+                            </div>
                           </div>
                         );
                       }
@@ -957,6 +1002,14 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                           <div key={cIdx} className="ai-card steps" data-testid="ai-card-steps">
                             <div className="ai-card-head">
                               <span>{bn ? card.titleBn : card.titleEn}</span>
+                              {typeof card.requiredDocsCount === "number" && (
+                                <span className="ai-docs-count" data-testid="ai-required-docs-count">
+                                  {lbl(
+                                    `${localDigits(card.requiredDocsCount, "bn")}টি কাগজ`,
+                                    `${card.requiredDocsCount} docs`,
+                                  )}
+                                </span>
+                              )}
                             </div>
                             <ol style={{ margin: "4px 0 6px 18px", padding: 0 }}>
                               {(bn ? card.stepsBn : card.stepsEn).map((stText, i) => (
@@ -986,15 +1039,24 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                                 ))}
                               </ul>
                             </div>
-                            {card.action && (
-                              <button
-                                type="button"
-                                className="ai-card-action-btn"
-                                data-testid="ai-card-action-btn"
-                                onClick={() => handleActionNavigation(card.action!)}
-                              >
-                                {bn ? card.action.labelBn : card.action.labelEn} →
-                              </button>
+                            {card.action && card.eligible !== false && (
+                              <div className="ai-card-btn-row">
+                                <button
+                                  type="button"
+                                  className="ai-card-action-btn"
+                                  data-testid="ai-card-action-btn"
+                                  onClick={() => handleActionNavigation(card.action!)}
+                                >
+                                  {bn ? card.action.labelBn : card.action.labelEn} →
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ai-card-action-btn secondary"
+                                  onClick={() => handleActionNavigation({ path: "/verify" })}
+                                >
+                                  {lbl("ট্র্যাক", "Track")}
+                                </button>
+                              </div>
                             )}
                           </div>
                         );
@@ -1046,29 +1108,59 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                 )}
 
                 {m.sender === "assistant" && (
-                  <div className="ai-msg-meta">
-                    {m.sources && m.sources.length > 0 ? (
-                      <div className="ai-sources-row" data-testid="ai-sources-list">
-                        {m.sources.map((src, i) => (
-                          <span className="ai-source-chip" key={i}>
-                            📌 {bn ? src.labelBn : src.labelEn}
-                          </span>
-                        ))}
+                  <>
+                    {m.contactActions && m.contactActions.length > 0 && (
+                      <div className="ai-contact-actions" data-testid="ai-contact-actions">
+                        {m.contactActions.slice(0, 3).map((act, aIdx) =>
+                          act.kind === "call" || act.kind === "email" ? (
+                            <a key={aIdx} href={act.href} className="ai-chip-btn ai-contact-link">
+                              {bn ? act.labelBn : act.labelEn}
+                            </a>
+                          ) : (
+                            <button
+                              key={aIdx}
+                              type="button"
+                              className="ai-chip-btn"
+                              onClick={() => handleActionNavigation({ path: act.href })}
+                            >
+                              {bn ? act.labelBn : act.labelEn}
+                            </button>
+                          ),
+                        )}
                       </div>
-                    ) : (
-                      <span />
                     )}
-                    {hasSpeechSynth && (
-                      <button
-                        type="button"
-                        className="ai-speak-btn"
-                        data-testid="ai-voice-speak-btn"
-                        onClick={() => speakText(m.id, m.content)}
-                      >
-                        {speakingId === m.id ? "⏹️" : "🔊"} {speakingId === m.id ? lbl("থামান", "Stop") : lbl("শুনুন", "Listen")}
-                      </button>
-                    )}
-                  </div>
+                    <div className="ai-msg-meta">
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center" }}>
+                        {m.confidence && (
+                          <span
+                            className={`ai-confidence-badge level-${m.confidence.level}`}
+                            data-testid="ai-confidence-badge"
+                          >
+                            {bn ? m.confidence.labelBn : m.confidence.labelEn}
+                          </span>
+                        )}
+                        {m.sources && m.sources.length > 0 && (
+                          <div className="ai-sources-row" data-testid="ai-sources-list">
+                            {m.sources.slice(0, 3).map((src, i) => (
+                              <span className="ai-source-chip" key={i}>
+                                📌 {bn ? src.labelBn : src.labelEn}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      {hasSpeechSynth && (
+                        <button
+                          type="button"
+                          className="ai-speak-btn"
+                          data-testid="ai-voice-speak-btn"
+                          onClick={() => speakText(m.id, m.content)}
+                        >
+                          {speakingId === m.id ? "⏹️" : "🔊"} {speakingId === m.id ? lbl("থামান", "Stop") : lbl("শুনুন", "Listen")}
+                        </button>
+                      )}
+                    </div>
+                  </>
                 )}
               </div>
             ))}

@@ -6,6 +6,7 @@ import { certificateFeeSettings, certificateLanguagesInput } from "./certificate
 import { logPlatformSecurityEvent } from "./security-audit.js";
 import { DEFAULT_PLATFORM_FEE_MINOR, quotePlatformFee } from "./platform-fee.js";
 import { chargeSettings, saveChargeSettings } from "./charge-settings.js";
+import { invalidateAiGroundingIndex } from "./ai-index.js";
 import type { Auth } from "./app.js";
 import { createSharedRateLimiter, sharedRateLimitsEnabled } from "./shared-rate-limit.js";
 
@@ -145,6 +146,7 @@ platformFeeRouter.put(
       action: "CERTIFICATE_FEES_CHANGED",
       metadata: { kind: "union_override_set", tenantId, feeBnMinor: d.feeBnMinor, feeEnMinor: d.feeEnMinor, platformEnabled: d.platformEnabled },
     });
+    invalidateAiGroundingIndex(`union_fee_override_set:${tenantId}`);
     res.json({ tenantId, feeBnMinor: d.feeBnMinor, feeEnMinor: d.feeEnMinor, platformEnabled: d.platformEnabled });
   }),
 );
@@ -178,6 +180,7 @@ platformFeeRouter.delete(
       action: "CERTIFICATE_FEES_CHANGED",
       metadata: { kind: "union_override_removed", tenantId },
     });
+    invalidateAiGroundingIndex(`union_fee_override_removed:${tenantId}`);
     res.json({ tenantId, removed: true });
   }),
 );
@@ -409,6 +412,7 @@ platformFeeRouter.put(
       action: "CERTIFICATE_FEES_CHANGED",
       metadata: { kind: "charge_settings", platform: d.platform ?? null, office: d.office ?? null, reason: d.reason },
     });
+    invalidateAiGroundingIndex("charge_settings_updated");
     res.json(saved);
   }),
 );
@@ -450,6 +454,7 @@ platformFeeRouter.put(
       action: "CERTIFICATE_FEES_CHANGED",
       metadata: { kind: "office_credit_union_override", tenantId, enabled: d.enabled, priceCredits: d.priceCredits },
     });
+    invalidateAiGroundingIndex(`office_credit_override_set:${tenantId}`);
     res.json({ tenantId, enabled: d.enabled, priceCredits: d.priceCredits });
   }),
 );
@@ -482,6 +487,7 @@ platformFeeRouter.delete(
       action: "CERTIFICATE_FEES_CHANGED",
       metadata: { kind: "office_credit_union_override_removed", tenantId },
     });
+    invalidateAiGroundingIndex(`office_credit_override_removed:${tenantId}`);
     res.json({ tenantId, removed: true });
   }),
 );

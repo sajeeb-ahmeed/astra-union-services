@@ -254,7 +254,7 @@ test("AI Assistant grounded Bangla chat, memory, read-only guardrails, ticket es
   const adminSession = await login(`ai-admin-${run}@synthetic.test`, "administrative");
   const otherAdminSession = await login(`ai-other-admin-${run}@synthetic.test`, "administrative");
 
-  // 1. Grounded Service #3 fee/docs/days + schema
+  // 1. Grounded Service #3 fee/docs/days (H17 deterministic) + guide prompt grounding check
   capturedPrompts = [];
   const chat1 = await req("POST", "/ai/chat", citizenSession, {
     message: "ওয়ারিশ সনদের ফি কত আর কী কাগজ লাগে?",
@@ -263,25 +263,40 @@ test("AI Assistant grounded Bangla chat, memory, read-only guardrails, ticket es
   assert.equal(chat1.status, 200);
   assert.ok(chat1.body.sessionId);
   assert.ok(chat1.body.reply.normalize("NFC").includes("ওয়ারিশ সনদ".normalize("NFC")));
+  assert.equal(capturedPrompts.length, 0, "H17: pure fee+docs query runs deterministically without LLM call");
+
+  const chat1Guide = await req("POST", "/ai/chat", citizenSession, {
+    sessionId: chat1.body.sessionId,
+    message: "ওয়ারিশ সনদ কীভাবে আবেদন করব আর কী নিয়ম মানতে হবে?",
+    language: "bn",
+  });
+  assert.equal(chat1.body.cards.find((c: any) => c.type === "fee")?.charterDays, 5);
+  assert.equal(chat1Guide.status, 200);
   assert.equal(capturedPrompts.length, 1);
   assert.ok(capturedPrompts[0].system.includes('"serviceNo":3'));
-  assert.ok(capturedPrompts[0].system.includes("মৃত্যু সনদ"));
-  assert.ok(capturedPrompts[0].system.includes('"charterDays":5'));
+  assert.ok(capturedPrompts[0].system.includes('"processingDays":5'));
 
-  // 2. Tracking reference lookup + conversation history memory
+  // 2. Tracking reference lookup (H17 deterministic) + follow-up guide history memory
   const chat2 = await req("POST", "/ai/chat", citizenSession, {
     sessionId: chat1.body.sessionId,
     message: `আমার আবেদন নম্বর ${appRef} এখন কোন অবস্থায় আছে?`,
     language: "bn",
   });
   assert.equal(chat2.status, 200);
-  assert.ok(capturedPrompts[1].messages.length >= 3, "history turn must be passed to model");
-  assert.ok(capturedPrompts[1].system.includes("SUBMITTED"));
-  assert.ok(capturedPrompts[1].system.includes(appRef));
+  assert.ok(chat2.body.reply.includes("SUBMITTED") && chat2.body.reply.includes(appRef));
+  const chat2Guide = await req("POST", "/ai/chat", citizenSession, {
+    sessionId: chat1.body.sessionId,
+    message: `আমার আবেদন ${appRef} অনুমোদন পেতে পরের ধাপ কী?`,
+    language: "bn",
+  });
+  assert.equal(chat2Guide.status, 200);
+  assert.ok(capturedPrompts.at(-1)!.messages.length >= 3, "history turn must be passed to model");
+  assert.ok(capturedPrompts.at(-1)!.system.includes("SUBMITTED"));
+  assert.ok(capturedPrompts.at(-1)!.system.includes(appRef));
 
   const hist = await req("GET", `/ai/history?sessionId=${chat1.body.sessionId}`, citizenSession);
   assert.equal(hist.status, 200);
-  assert.equal(hist.body.messages.length, 4);
+  assert.ok(hist.body.messages.length >= 8);
 
   // 3. Read-only + password guardrails (blocked before touching AI model or DB mutations)
   const beforePromptCount = capturedPrompts.length;
@@ -763,6 +778,13 @@ test("Part A #1/#4 (SPARK r24): general questions get no service card; follow-up
   } else {
     assert.equal(fee?.serviceNo, 3, "the follow-up fee question resolves to the service discussed before");
   }
+  const followGuide = await req("POST", "/ai/public/chat", null, {
+    sessionId: general.body.sessionId,
+    deviceId: device,
+    message: "এটার আবেদন কীভাবে করব?",
+    language: "bn",
+  });
+  assert.equal(followGuide.status, 200);
   const followPrompt = capturedPrompts.at(-1)!;
   assert.ok(followPrompt.system.includes('"resolvedFromConversation":true'));
 

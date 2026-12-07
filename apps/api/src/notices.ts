@@ -1,6 +1,7 @@
 import express from "express";
 import { z } from "zod";
 import { pool, type DB } from "./db.js";
+import { invalidateAiGroundingIndex } from "./ai-index.js";
 import { fail } from "./models.js";
 import type { Auth } from "./app.js";
 
@@ -151,6 +152,7 @@ noticesRouter.post(
       await recordNoticeChange(db, row.id, "CREATE", null, row, d.reason, a.userId);
       return row;
     });
+    invalidateAiGroundingIndex("notice_created");
     res.status(201).json({ notice: noticeRow(notice) });
   }),
 );
@@ -174,6 +176,7 @@ noticesRouter.put(
       await recordNoticeChange(db, id, "UPDATE", before, row, d.reason, a.userId);
       return row;
     });
+    invalidateAiGroundingIndex("notice_updated");
     res.json({ notice: noticeRow(notice) });
   }),
 );
@@ -198,6 +201,7 @@ noticesRouter.post(
       await recordNoticeChange(db, id, "PUBLISH", before, row, d.reason, a.userId);
       return row;
     });
+    invalidateAiGroundingIndex("notice_published");
     res.json({ notice: noticeRow(notice) });
   }),
 );

@@ -261,6 +261,10 @@ type CompletionRequest = {
   messages: AiChatTurn[];
   temperature?: number;
   maxTokens?: number;
+  /** H8: total deadline budget across the entire fallback chain (default 30s). */
+  budgetMs?: number;
+  /** H8: tight per-provider cap inside the total budget (default 12s, clamped by remaining budget). */
+  perProviderTimeoutMs?: number;
   /** data:image/...;base64,... — attached to the last user turn (vision targets only). */
   images?: string[];
 };
@@ -271,7 +275,8 @@ function splitDataUrl(dataUrl: string): { mime: string; data: string } | null {
 }
 
 /** One provider call. Throws an error carrying `failure` (FailureKind) on any failure. */
-async function callTarget(target: AiTarget, req: CompletionRequest): Promise<string> {
+async function callTarget(target: AiTarget, req: CompletionRequest, signalTimeoutMs?: number): Promise<string> {
+  const effectiveTimeout = Math.max(500, Math.min(timeoutMs(), signalTimeoutMs ?? req.perProviderTimeoutMs ?? 12_000));
   const temperature = req.temperature ?? 0.35;
   const maxTokens = req.maxTokens ?? 700;
   const images = (req.images ?? []).map(splitDataUrl).filter((x): x is { mime: string; data: string } => Boolean(x));
@@ -299,7 +304,7 @@ async function callTarget(target: AiTarget, req: CompletionRequest): Promise<str
           })),
           generationConfig: { temperature, maxOutputTokens: maxTokens },
         }),
-        signal: AbortSignal.timeout(timeoutMs()),
+        signal: AbortSignal.timeout(effectiveTimeout),
         redirect: "error",
       });
     } else if (target.provider === "anthropic") {
@@ -324,7 +329,7 @@ async function callTarget(target: AiTarget, req: CompletionRequest): Promise<str
               : { role: m.role, content: m.content },
           ),
         }),
-        signal: AbortSignal.timeout(timeoutMs()),
+        signal: AbortSignal.timeout(effectiveTimeout),
         redirect: "error",
       });
     } else {
@@ -361,7 +366,7 @@ async function callTarget(target: AiTarget, req: CompletionRequest): Promise<str
             ),
           ],
         }),
-        signal: AbortSignal.timeout(timeoutMs()),
+        signal: AbortSignal.timeout(effectiveTimeout),
         redirect: "error",
       });
     }
@@ -401,20 +406,27 @@ async function callTarget(target: AiTarget, req: CompletionRequest): Promise<str
  */
 export async function generateAiCompletionWithMeta(
   req: CompletionRequest & { requireVision?: boolean },
-): Promise<{ text: string; answeredBy: AiAnsweredBy; attempts: number }> {
+): Promise<{ text: string; answeredBy: AiAnsweredBy; attempts: number; budgetExhausted?: boolean }> {
   const requireVision = Boolean(req.requireVision || (req.images && req.images.length));
   const chain = await aiProviderChain({ requireVision });
   if (chain.length === 0) {
     if (requireVision) throw codedError("AI_NO_VISION_MODEL", "No image-capable AI model is configured.");
     throw codedError("AI_NOT_CONFIGURED", "AI assistant is not configured on this server.");
   }
+  const budgetMs = req.budgetMs && req.budgetMs >= 1000 ? req.budgetMs : 30_000;
+  const deadline = Date.now() + budgetMs;
+  const perProviderCap = req.perProviderTimeoutMs ?? Math.min(timeoutMs(), 12_000);
   let lastError: any = null;
   let attempts = 0;
   for (const target of chain) {
+    const remaining = deadline - Date.now();
+    if (remaining < 600) {
+      throw lastError ?? codedError("AI_DEADLINE_EXCEEDED", "AI response budget elapsed before remaining providers could run.", { failure: "timeout", budgetExhausted: true });
+    }
     attempts++;
     const started = Date.now();
     try {
-      const text = await callTarget(target, req);
+      const text = await callTarget(target, req, Math.min(perProviderCap, remaining));
       await recordOutcome(target, { ok: true, latencyMs: Date.now() - started });
       return {
         text,
