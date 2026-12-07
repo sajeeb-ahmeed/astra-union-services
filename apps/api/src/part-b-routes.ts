@@ -200,7 +200,8 @@ partBRouter.get(
         officeCredit: await resolveOfficeCredit(db, a.tenantId, no),
         orderPolicyConfigured: Boolean(policy),
         orderPolicy: policy ? camelRow(policy) : null,
-        walletBalanceMinor: wallet ? Number(wallet.balance_minor) : null,
+        walletBalanceMinor:
+          a.role === "citizen" ? null : wallet ? Number(wallet.balance_minor) : null,
       };
     });
     res.json(data);

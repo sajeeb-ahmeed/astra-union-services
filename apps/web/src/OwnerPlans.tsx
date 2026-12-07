@@ -57,6 +57,7 @@ const emptyDraft: Draft = {
 export function OwnerPlans() {
   useLanguage();
   const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -67,10 +68,13 @@ export function OwnerPlans() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const load = () =>
-    api("/owner/plans")
+  const load = () => {
+    setLoading(true);
+    return api("/owner/plans")
       .then((r) => setItems(r.items ?? []))
-      .catch((e) => setError((e as Error).message));
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setLoading(false));
+  };
   useEffect(() => {
     void load();
   }, []);
@@ -292,6 +296,20 @@ export function OwnerPlans() {
                 </td>
               </tr>
             ))}
+            {loading && !items.length && (
+              <tr>
+                <td colSpan={7} className="empty-cell" role="status">
+                  {label("প্ল্যান তালিকা লোড হচ্ছে…", "Loading plans…")}
+                </td>
+              </tr>
+            )}
+            {!loading && !items.length && (
+              <tr>
+                <td colSpan={7} className="empty-cell">
+                  {label("এখনো কোনো প্ল্যান নেই।", "No plans yet.")}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -306,7 +324,16 @@ export function OwnerPlans() {
             <ul>
               {history.map((h, i) => (
                 <li key={i}>
-                  {h.action} · {new Date(h.createdAt).toLocaleString(choose({ bn: "bn-BD", en: "en-GB" }))} ·{" "}
+                  {h.action === "create"
+                    ? label("তৈরি হয়েছে", "Created")
+                    : h.action === "update"
+                      ? label("হালনাগাদ হয়েছে", "Updated")
+                      : h.action === "sale_on" || h.action === "activate"
+                        ? label("বিক্রয়ে চালু", "Put on sale")
+                        : h.action === "sale_off" || h.action === "deactivate"
+                          ? label("লুকানো হয়েছে", "Hidden")
+                          : h.action}{" "}
+                  · {new Date(h.createdAt).toLocaleString(choose({ bn: "bn-BD", en: "en-GB" }))} ·{" "}
                   {h.reason}
                 </li>
               ))}

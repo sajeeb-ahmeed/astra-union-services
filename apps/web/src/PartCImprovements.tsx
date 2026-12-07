@@ -79,7 +79,14 @@ export function OwnerAnalyticsCharts() {
         </button>
       </div>
 
-      {err && <p className="error" role="alert">{err}</p>}
+      {err && (
+        <p className="error" role="alert">
+          {err}{" "}
+          <button type="button" className="secondary" onClick={() => void load()}>
+            {label("আবার চেষ্টা করুন", "Try again")}
+          </button>
+        </p>
+      )}
       {msg && <p className="working" role="status">{msg}</p>}
 
       {data && (
@@ -102,7 +109,7 @@ export function OwnerAnalyticsCharts() {
             <div style={{ padding: "0.65rem", borderRadius: 8, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
               <div style={{ fontSize: "0.78rem", color: "#475569" }}>{label("গেটওয়ে ও চ্যানেল", "Channels Ready")}</div>
               <div style={{ fontSize: "0.82rem", marginTop: "0.15rem" }}>
-                {label("বিকাশ / নগদ / কার্ড • QR • PWA", "bKash / Nagad / Card • QR • PWA")}
+                {label("বিকাশ / কার্ড • QR • PWA", "bKash / Card • QR • PWA")}
               </div>
             </div>
           </div>
@@ -200,11 +207,12 @@ export function AdminTicketsPanel() {
   const [err, setErr] = useState("");
 
   async function loadTickets() {
+    setErr("");
     try {
       const r = await api<any>("/admin/tickets");
       setTickets(r.tickets ?? []);
     } catch (e: any) {
-      setErr(e?.message || "");
+      setErr(e?.message || label("টিকেট তালিকা লোড করা যায়নি।", "Failed to load tickets."));
     }
   }
 
@@ -232,7 +240,14 @@ export function AdminTicketsPanel() {
     <section className="panel" data-testid="admin-helpdesk-panel" style={{ marginTop: "1rem" }}>
       <span className="eyebrow">{label("অফিস হেল্পডেস্ক", "OFFICE HELPDESK")}</span>
       <h2>{label("নাগরিক সহায়তা টিকেট ও উত্তর", "Citizen Helpdesk Tickets & Replies")} ({localDigits(tickets.length, language)})</h2>
-      {err && <p className="error" role="alert">{err}</p>}
+      {err && (
+        <p className="error" role="alert">
+          {err}{" "}
+          <button type="button" className="secondary" onClick={() => void loadTickets()}>
+            {label("আবার চেষ্টা করুন", "Try again")}
+          </button>
+        </p>
+      )}
       {statusMsg && <p className="working" role="status">{statusMsg}</p>}
       {tickets.length === 0 ? (
         <p className="muted" style={{ margin: 0 }}>
@@ -301,8 +316,8 @@ export function HelpdeskPanel() {
     try {
       const r = await api<any>("/tickets");
       setTickets(r.tickets ?? []);
-    } catch {
-      // ignore initial error if offline
+    } catch (e: any) {
+      setErr(e?.message || label("হেল্পডেস্ক টিকেট লোড করা যায়নি।", "Failed to load helpdesk tickets."));
     }
   }
 
@@ -346,7 +361,14 @@ export function HelpdeskPanel() {
     >
       <span className="eyebrow">{label("হেল্পডেস্ক", "HELPDESK")}</span>
       <h2>{label("সহায়তা টিকেট সিস্টেম", "Helpdesk Support Tickets")}</h2>
-      {err && <p className="error" role="alert">{err}</p>}
+      {err && (
+        <p className="error" role="alert">
+          {err}{" "}
+          <button type="button" className="secondary" onClick={() => void loadTickets()}>
+            {label("আবার চেষ্টা করুন", "Try again")}
+          </button>
+        </p>
+      )}
       {msg && <p className="working" role="status">{msg}</p>}
 
       <form onSubmit={(e) => void createTicket(e)} style={{ display: "grid", gap: "0.65rem", maxWidth: 640 }}>
@@ -362,7 +384,7 @@ export function HelpdeskPanel() {
             placeholder={label("সমস্যার সংক্ষিপ্ত শিরোনাম", "Brief issue title")}
           />
         </label>
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.65rem" }}>
+        <div className="du-grid-2">
           <label>
             <span>{label("ধরণ", "Category")}</span>
             <select value={category} onChange={(e) => setCategory(e.target.value)}>

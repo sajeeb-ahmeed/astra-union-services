@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { applyPageHead } from "./seo/head.js";
+import { useModalFocusTrap } from "./ui/useModalFocusTrap.js";
 import "./prottoyon-admin.css";
 
 type AccountTypeItem = {
@@ -68,6 +69,8 @@ export function ProttoyonEmployeerRegistration() {
 
   // Post-submit OTP verification modal ("তথ্য জমা দেওয়ার পর আপনার মোবাইলে একটি যাচাইকরণ কোড প্রেরণ করা হবে")
   const [otpModalOpen, setOtpModalOpen] = useState(false);
+  const otpModalRef = useRef<HTMLFormElement>(null);
+  useModalFocusTrap(otpModalOpen, otpModalRef, () => setOtpModalOpen(false));
   const [challengeToken, setChallengeToken] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [password, setPassword] = useState("");
@@ -503,8 +506,14 @@ export function ProttoyonEmployeerRegistration() {
       </div>
 
       {otpModalOpen && (
-        <div className="pa-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="emp-otp-title">
-          <form className="pa-modal" onSubmit={confirmOtpAndSubmit}>
+        <div
+          className="pa-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="emp-otp-title"
+          aria-label={pick("মোবাইল যাচাইকরণ কোড দিন", "Enter verification code")}
+        >
+          <form className="pa-modal" ref={otpModalRef} onSubmit={confirmOtpAndSubmit}>
             <div className="pa-card-head">
               <h2 id="emp-otp-title">{pick("মোবাইল যাচাইকরণ কোড দিন", "Enter verification code")}</h2>
             </div>

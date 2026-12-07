@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { localDigits } from "./ui/fmt.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { OrderPolicySettings } from "./OrderPolicySettings.js";
+import { ownerRoleLabel } from "./OwnerUi.js";
 import serviceCatalog from "./service-catalog.js";
 
 /**
@@ -31,7 +33,7 @@ function PanelError({ error, onRetry }: { error: string; onRetry?: () => void })
 // --- Point prices -------------------------------------------------------------
 
 export function OwnerPointPrices() {
-  useLanguage();
+  const [language] = useLanguage();
   const [items, setItems] = useState<any[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -104,9 +106,9 @@ export function OwnerPointPrices() {
               return (
                 <tr key={item.serviceNo}>
                   <td>
-                    {item.serviceNo}. {label(item.nameBn, item.nameEn)}
+                    {localDigits(String(item.serviceNo), language)}. {label(item.nameBn, item.nameEn)}
                   </td>
-                  <td>{(item.priceMinor / 100).toFixed(2)}</td>
+                  <td>{localDigits((item.priceMinor / 100).toFixed(2), language)}</td>
                   <td>
                     <input
                       inputMode="decimal"
@@ -552,8 +554,8 @@ export function OwnerGatewayStatus() {
       <h3>{label("প্ল্যাটফর্ম পেমেন্ট গেটওয়ে", "Platform payment gateway")}</h3>
       <p className="hint">
         {label(
-          "অনলাইন চেকআউট তৈরি আছে — গেটওয়ে চালু হলেই সক্রিয় হবে। চালু করতে: সার্ভারে PLATFORM_GATEWAY_TENANT_ID সেট করুন এবং সেই অফিসের মার্চেন্ট সেটিংসে গেটওয়ের তথ্য দিয়ে চালু করুন। ততদিন ম্যানুয়াল নিষ্পত্তি চলবে।",
-          "Online checkout is built and ready — it activates when the gateway does. To activate: set PLATFORM_GATEWAY_TENANT_ID on the server and complete that office's merchant setup with the gateway credentials, switched on. Until then, manual settlement applies.",
+          "অনলাইন চেকআউট তৈরি আছে — সার্ভার ও নির্ধারিত গেটওয়ে অফিসের মার্চেন্ট সেটিংস সম্পূর্ণ ও চালু হলেই স্বয়ংক্রিয়ভাবে সক্রিয় হবে। ততদিন ম্যানুয়াল নিষ্পত্তি চলবে।",
+          "Online checkout is built and ready — it activates once the server gateway office and its merchant credentials are configured and switched on. Until then, manual settlement applies.",
         )}
       </p>
       <PanelError error={error} onRetry={() => void load()} />
@@ -578,22 +580,25 @@ export function OwnerGatewayStatus() {
 // --- Office detail (control centre) -------------------------------------------
 
 export function OwnerOfficeDetail({ tenants }: { tenants: any[] }) {
-  useLanguage();
+  const [language] = useLanguage();
   const [tenantId, setTenantId] = useState("");
   const [detail, setDetail] = useState<any>(null);
   const [policies, setPolicies] = useState<any[]>([]);
+  const [platformFees, setPlatformFees] = useState<any[]>([]);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [names, setNames] = useState({ nameBn: "", nameEn: "" });
   const load = async (id: string) => {
     try {
-      const [d, p] = await Promise.all([
+      const [d, p, sf] = await Promise.all([
         api(`/owner/tenants/${id}/detail`),
         api(`/owner/tenants/${id}/order-policies`),
+        api("/owner/service-fees").catch(() => ({ items: [] })),
       ]);
       setDetail(d);
       setPolicies(p.items ?? []);
+      setPlatformFees(sf?.items ?? []);
       setNames({ nameBn: d.tenant.nameBn ?? "", nameEn: d.tenant.nameEn ?? "" });
       setError("");
     } catch (e) {
@@ -655,26 +660,47 @@ export function OwnerOfficeDetail({ tenants }: { tenants: any[] }) {
                   : label("স্থগিত", "Suspended")}
               </strong>
               <small>
-                {label("যাচাই", "Verification")}: {detail.tenant.verificationStatus ?? "—"} ·{" "}
-                {label("বিলিং মোড", "Billing mode")}: {detail.tenant.billingMode ?? "—"}
+                {label("যাচাই", "Verification")}:{" "}
+                {detail.tenant.verificationStatus === "VERIFIED"
+                  ? label("যাচাইকৃত", "Verified")
+                  : detail.tenant.verificationStatus === "REJECTED"
+                    ? label("প্রত্যাখ্যাত", "Rejected")
+                    : detail.tenant.verificationStatus === "PENDING"
+                      ? label("অপেক্ষমাণ", "Pending")
+                      : "—"}{" "}
+                · {label("বিলিং মোড", "Billing mode")}:{" "}
+                {detail.tenant.billingMode === "PER_CERTIFICATE"
+                  ? label("প্রতি সনদ", "Per certificate")
+                  : detail.tenant.billingMode === "SUBMIT_CREDIT"
+                    ? label("জমার সময় ক্রেডিট", "Credit at submit")
+                    : "—"}
               </small>
             </div>
             <div className="stat">
               <span>{label("ক্রেডিট ব্যালান্স", "Credit balance")}</span>
-              <strong>{detail.balance}</strong>
+              <strong>{localDigits(String(detail.balance ?? 0), language)}</strong>
               <small>
                 {detail.subscription
-                  ? `${detail.subscription.planName ?? detail.subscription.planId} · ${detail.subscription.status}`
+                  ? `${detail.subscription.planName ?? detail.subscription.planId} · ${
+                      detail.subscription.status === "ACTIVE"
+                        ? label("সক্রিয়", "Active")
+                        : detail.subscription.status === "EXPIRED"
+                          ? label("মেয়াদোত্তীর্ণ", "Expired")
+                          : label("স্থগিত/বাতিল", "Inactive")
+                    }`
                   : label("সাবস্ক্রিপশন নেই", "No subscription")}
               </small>
             </div>
             <div className="stat">
               <span>{label("নাগরিক / আবেদন / সনদ", "Citizens / applications / certificates")}</span>
               <strong>
-                {detail.counts.citizens} / {detail.counts.applications} / {detail.counts.certificates}
+                {localDigits(String(detail.counts.citizens), language)} /{" "}
+                {localDigits(String(detail.counts.applications), language)} /{" "}
+                {localDigits(String(detail.counts.certificates), language)}
               </strong>
               <small>
-                {label("সিদ্ধান্তের অপেক্ষায়", "Awaiting decision")}: {detail.counts.awaitingDecision}
+                {label("সিদ্ধান্তের অপেক্ষায়", "Awaiting decision")}:{" "}
+                {localDigits(String(detail.counts.awaitingDecision), language)}
               </small>
             </div>
             <div className="stat">
@@ -685,8 +711,11 @@ export function OwnerOfficeDetail({ tenants }: { tenants: any[] }) {
               </strong>
               <small>
                 {(detail.usersByRole ?? [])
-                  .map((u: any) => `${u.role}: ${u.active}/${u.n}`)
-                  .join(" · ")}
+                  .map(
+                    (u: any) =>
+                      `${ownerRoleLabel(u.role)}: ${localDigits(String(u.active), language)}/${localDigits(String(u.n), language)}`,
+                  )
+                  .join(" · ") || "—"}
               </small>
             </div>
           </div>
@@ -704,7 +733,7 @@ export function OwnerOfficeDetail({ tenants }: { tenants: any[] }) {
             {label("নাম সংরক্ষণ করুন", "Save names")}
           </button>
           <h4>{label("সেবার ফি-নীতি (বর্তমান)", "Service fee policies (current)")}</h4>
-          {!policies.length && (
+          {!policies.length && !platformFees.length && (
             <p className="hint">{label("কোনো ফি-নীতি সেট করা হয়নি।", "No fee policies configured.")}</p>
           )}
           {!!policies.length && (
@@ -724,20 +753,59 @@ export function OwnerOfficeDetail({ tenants }: { tenants: any[] }) {
                   {policies.map((p) => (
                     <tr key={p.serviceNo}>
                       <td>
-                        {p.serviceNo}. {label(p.nameBn, p.nameEn)}
+                        {localDigits(String(p.serviceNo), language)}. {label(p.nameBn, p.nameEn)}
                       </td>
-                      <td>{(p.statutoryFeeMinor / 100).toFixed(2)}</td>
-                      <td>{(p.processingFeeMinor / 100).toFixed(2)}</td>
-                      <td>{(p.emergencySurchargeMinor / 100).toFixed(2)}</td>
+                      <td>{localDigits((p.statutoryFeeMinor / 100).toFixed(2), language)}</td>
+                      <td>{localDigits((p.processingFeeMinor / 100).toFixed(2), language)}</td>
+                      <td>{localDigits((p.emergencySurchargeMinor / 100).toFixed(2), language)}</td>
                       <td>
-                        {(p.officeCollectionFeeMinor / 100).toFixed(2)} / {(p.digitalCopyFeeMinor / 100).toFixed(2)}
+                        {localDigits((p.officeCollectionFeeMinor / 100).toFixed(2), language)} /{" "}
+                        {localDigits((p.digitalCopyFeeMinor / 100).toFixed(2), language)}
                       </td>
-                      <td>{p.charterDays ?? "—"}</td>
+                      <td>{p.charterDays != null ? localDigits(String(p.charterDays), language) : "—"}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+          )}
+          {!policies.length && !!platformFees.length && (
+            <>
+              <p className="hint">
+                {label(
+                  `এই অফিসের আলাদা ফি-নীতি নেই — প্ল্যাটফর্মের সক্রিয় ${localDigits(String(platformFees.length), "bn")}টি সেবার ফি-নীতি প্রযোজ্য রয়েছে:`,
+                  `No office-specific overrides — platform active fee schedule (${platformFees.length} services) applies:`,
+                )}
+              </p>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{label("সেবা", "Service")}</th>
+                      <th>{label("বাংলা ফি (৳)", "Bangla fee (৳)")}</th>
+                      <th>{label("ইংরেজি ফি (৳)", "English fee (৳)")}</th>
+                      <th>{label("সহজীকরণ (৳)", "Facilitation (৳)")}</th>
+                      <th>{label("সংযোজিত (৳)", "Extra (৳)")}</th>
+                      <th>{label("কমিশন", "Commission")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {platformFees.map((p) => (
+                      <tr key={p.serviceNo}>
+                        <td>
+                          {localDigits(String(p.serviceNo), language)}. {label(p.nameBn, p.nameEn)}
+                        </td>
+                        <td>{localDigits((Number(p.feeBnMinor || 0) / 100).toFixed(2), language)}</td>
+                        <td>{localDigits((Number(p.feeEnMinor || 0) / 100).toFixed(2), language)}</td>
+                        <td>{localDigits((Number(p.facilitationMinor || 0) / 100).toFixed(2), language)}</td>
+                        <td>{localDigits((Number(p.extraMinor || 0) / 100).toFixed(2), language)}</td>
+                        <td>{localDigits((Number(p.commissionBps || 0) / 100).toFixed(1), language)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
           <div style={{ marginTop: "1.25rem" }}>
             <OrderPolicySettings

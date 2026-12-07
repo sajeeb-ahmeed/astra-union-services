@@ -260,17 +260,39 @@ button.primary-strong:hover {
     padding: 8px 4px;
   }
 }
-/* Owner section nav: scroll affordance on small screens. */
+/* Owner section nav: keep horizontal wrap/grid cleanly unclipped on small screens. */
+.shell.shell-owner > aside nav,
+.shell.shell-owner > aside .office {
+  display: none;
+}
 .owner-console .owner-nav {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  -webkit-mask-image: linear-gradient(90deg, #000 92%, transparent);
-  mask-image: linear-gradient(90deg, #000 92%, transparent);
+  flex-wrap: wrap;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
   padding-bottom: 4px;
 }
 .owner-console .owner-nav a {
   flex: none;
+}
+
+/* R29 B2 (F14): responsive grid utility classes replacing fixed 1fr/side-by-side inline grids. */
+.du-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+.du-builder-split {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+@media (max-width: 767px) {
+  .du-grid-2,
+  .du-builder-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Header: the global search (OWNER-DECISION 2). */

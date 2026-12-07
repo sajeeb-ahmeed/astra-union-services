@@ -121,7 +121,7 @@ export function PartCCertificateBuilder() {
         ),
       );
     } catch (e: any) {
-      setErr(e?.message || "Save failed.");
+      setErr(e?.message || txt("সংরক্ষণ ব্যর্থ হয়েছে।", "Save failed."));
     } finally {
       setBusy(false);
     }
@@ -350,7 +350,7 @@ export function PartCCertificateBuilder() {
             </p>
           )}
 
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(220px, 280px) 1fr", gap: "1rem", alignItems: "start" }}>
+          <div className="du-builder-split">
             {/* Left column: 47 service list */}
             <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: "0.65rem" }}>
               <input
@@ -425,7 +425,7 @@ export function PartCCertificateBuilder() {
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.65rem" }}>
+                <div className="du-grid-2">
                   <label>
                     <span>{txt("হেডার (বাংলা — খালি রাখলে ইউনিয়নের নাম)", "Header (Bangla)")}</span>
                     <input
@@ -498,7 +498,7 @@ export function PartCCertificateBuilder() {
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.65rem" }}>
+                <div className="du-grid-2">
                   <label>
                     <span>{txt("মূল বডি (বাংলা — খালি রাখলে বিল্ট-ইন ফরম্যাট)", "Body Text (Bangla)")}</span>
                     <textarea
@@ -539,7 +539,7 @@ export function PartCCertificateBuilder() {
                   </div>
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.65rem" }}>
+                <div className="du-grid-2">
                   <label>
                     <span>{txt("ফুটার নোট (বাংলা — স্বাক্ষরের উপরে)", "Footer Note (Bangla)")}</span>
                     <input
@@ -599,13 +599,13 @@ export function PartCCertificateBuilder() {
                     <select
                       value={copySourceNo}
                       onChange={(e) => setCopySourceNo(Number(e.target.value))}
-                      aria-label="Copy source service"
+                      aria-label={txt("অনুলিপির উৎস সেবা", "Copy source service")}
                     >
                       {templates
                         .filter((t) => t.serviceNo !== draft.serviceNo)
                         .map((t) => (
                           <option key={t.serviceNo} value={t.serviceNo}>
-                            #{t.serviceNo} {language === "bn" ? t.nameBn : t.nameEn}
+                            #{localDigits(String(t.serviceNo), language)} {language === "bn" ? t.nameBn : t.nameEn}
                           </option>
                         ))}
                     </select>

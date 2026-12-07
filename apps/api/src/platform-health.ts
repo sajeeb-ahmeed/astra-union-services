@@ -25,13 +25,15 @@ const wrap =
     Promise.resolve(fn(req, res)).catch(next);
   };
 const appVersion = (() => {
-  try {
-    return JSON.parse(
-      fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
-    ).version as string;
-  } catch {
-    return "unknown";
+  for (const rel of ["../package.json", "../../package.json", "../../../package.json"]) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(new URL(rel, import.meta.url), "utf8"));
+      if (parsed?.version) return String(parsed.version);
+    } catch {
+      /* Try next relative package.json path. */
+    }
   }
+  return null;
 })();
 const minutes = (from: string | null, now: number) =>
   from ? Math.floor((now - Date.parse(from)) / 60000) : null;

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
-import { choose } from "./i18n.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
+import { choose, useLanguage } from "./i18n.js";
+import { localDigits } from "./ui/fmt.js";
 
 /**
  * Part A2 (Md add-on, 3 Dec 2026), Owner Platform Health: the AI fallback
@@ -27,7 +29,9 @@ const STATUS: Record<string, [string, string, string]> = {
 };
 
 export function OwnerAiProviders() {
+  const [language] = useLanguage();
   const [data, setData] = useState<any>(null);
+  const [confirmRemove, setConfirmRemove] = useState<any | null>(null);
   const [form, setForm] = useState({
     label: "",
     provider: "openai_compatible",
@@ -77,94 +81,95 @@ export function OwnerAiProviders() {
       </p>
       {data?.env?.configured ? (
         <p className="hint">
-          {label("সার্ভার .env মডেল (সবার আগে)", "Server .env model (tried first)")}: <strong>{data.env.model}</strong> {status(data.env.lastStatus)}
+          {label("সার্ভারের মূল মডেল (সবার আগে)", "Server primary model (tried first)")}: <strong>{data.env.model}</strong> {status(data.env.lastStatus)}
         </p>
       ) : null}
-      {slots.length > 0 ? (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>{label("নাম", "Name")}</th>
-              <th>{label("মডেল", "Model")}</th>
-              <th>{label("কী", "Key")}</th>
-              <th>{label("অবস্থা", "Status")}</th>
-              <th>{label("সফল / ব্যর্থ", "OK / failed")}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {slots.map((s, i) => (
-              <tr key={s.id} className={s.enabled ? "" : "muted"}>
-                <td>{s.position}</td>
-                <td>
-                  {s.label}
-                  {s.supportsVision ? <span className="status-pill ok">{label(" ছবি পড়ে", " vision")}</span> : null}
-                </td>
-                <td>
-                  <code>{s.model}</code>
-                </td>
-                <td>
-                  <code>{s.keyHint}</code>
-                </td>
-                <td>
-                  {s.enabled ? status(s.status) : <span className="status-pill muted">{label("বন্ধ", "Off")}</span>}
-                  {s.lastLatencyMs != null ? <small> {s.lastLatencyMs} ms</small> : null}
-                </td>
-                <td>
-                  {s.successCount} / {s.failureCount}
-                </td>
-                <td className="actions">
-                  <button type="button" className="secondary" disabled={busy} onClick={() => run(api(`/owner/ai-providers/${s.id}/test`, "POST", {}))}>
-                    {label("পরীক্ষা", "Test")}
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy || i === 0}
-                    aria-label={label("উপরে নিন", "Move up")}
-                    onClick={() =>
-                      run(
-                        Promise.all([
-                          api(`/owner/ai-providers/${s.id}`, "PATCH", { position: slots[i - 1].position }),
-                          api(`/owner/ai-providers/${slots[i - 1].id}`, "PATCH", { position: s.position }),
-                        ]),
-                      )
-                    }
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => run(api(`/owner/ai-providers/${s.id}`, "PATCH", { enabled: !s.enabled }))}
-                  >
-                    {s.enabled ? label("বন্ধ করুন", "Turn off") : label("চালু করুন", "Turn on")}
-                  </button>
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={busy}
-                    onClick={() => {
-                      if (window.confirm(label(`"${s.label}" মুছে ফেলবেন?`, `Remove "${s.label}"?`)))
-                        run(api(`/owner/ai-providers/${s.id}`, "DELETE"), label("মুছে ফেলা হয়েছে।", "Removed."));
-                    }}
-                  >
-                    {label("মুছুন", "Remove")}
-                  </button>
-                </td>
+      {data === null && !error ? (
+        <p className="hint" role="status">{label("AI মডেল তালিকা লোড হচ্ছে…", "Loading AI models…")}</p>
+      ) : slots.length > 0 ? (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>{label("নাম", "Name")}</th>
+                <th>{label("মডেল", "Model")}</th>
+                <th>{label("কী", "Key")}</th>
+                <th>{label("অবস্থা", "Status")}</th>
+                <th>{label("সফল / ব্যর্থ", "OK / failed")}</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {slots.map((s, i) => (
+                <tr key={s.id} className={s.enabled ? "" : "muted"}>
+                  <td>{localDigits(String(s.position), language)}</td>
+                  <td>
+                    {s.label}
+                    {s.supportsVision ? <span className="status-pill ok">{label(" ছবি পড়ে", " vision")}</span> : null}
+                  </td>
+                  <td>
+                    <code>{s.model}</code>
+                  </td>
+                  <td>
+                    <code>{s.keyHint}</code>
+                  </td>
+                  <td>
+                    {s.enabled ? status(s.status) : <span className="status-pill muted">{label("বন্ধ", "Off")}</span>}
+                    {s.lastLatencyMs != null ? <small> {localDigits(String(s.lastLatencyMs), language)} ms</small> : null}
+                  </td>
+                  <td>
+                    {localDigits(String(s.successCount), language)} / {localDigits(String(s.failureCount), language)}
+                  </td>
+                  <td className="actions">
+                    <button type="button" className="secondary" disabled={busy} onClick={() => run(api(`/owner/ai-providers/${s.id}/test`, "POST", {}))}>
+                      {label("পরীক্ষা", "Test")}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy || i === 0}
+                      aria-label={label("উপরে নিন", "Move up")}
+                      onClick={() =>
+                        run(
+                          Promise.all([
+                            api(`/owner/ai-providers/${s.id}`, "PATCH", { position: slots[i - 1].position }),
+                            api(`/owner/ai-providers/${slots[i - 1].id}`, "PATCH", { position: s.position }),
+                          ]),
+                        )
+                      }
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => run(api(`/owner/ai-providers/${s.id}`, "PATCH", { enabled: !s.enabled }))}
+                    >
+                      {s.enabled ? label("বন্ধ করুন", "Turn off") : label("চালু করুন", "Turn on")}
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={busy}
+                      onClick={() => setConfirmRemove(s)}
+                    >
+                      {label("মুছুন", "Remove")}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <p className="hint">{label("এখনো কোনো অতিরিক্ত মডেল যোগ করা হয়নি।", "No extra models added yet.")}</p>
       )}
       {data?.answeredLast24h?.length ? (
         <p className="hint">
           {label("গত ২৪ ঘণ্টায় উত্তর দিয়েছে", "Answered in the last 24 h")}:{" "}
-          {data.answeredLast24h.map((r: any) => `${r.answeredBy} (${r.count})`).join(" · ")}
+          {data.answeredLast24h.map((r: any) => `${r.answeredBy} (${localDigits(String(r.count), language)})`).join(" · ")}
         </p>
       ) : null}
       <form
@@ -240,6 +245,26 @@ export function OwnerAiProviders() {
           {error}
         </p>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmRemove)}
+        title={{ bn: "AI মডেল মুছে ফেলবেন?", en: "Remove AI model?" }}
+        message={{
+          bn: `“${confirmRemove?.label ?? ""}” মডেলটি ফলব্যাক তালিকা থেকে মুছে ফেলতে চান?`,
+          en: `Remove “${confirmRemove?.label ?? ""}” from the AI fallback chain?`,
+        }}
+        confirmLabel={{ bn: "হ্যাঁ, মুছুন", en: "Yes, remove" }}
+        cancelLabel={{ bn: "বাতিল", en: "Cancel" }}
+        danger
+        busy={busy}
+        onConfirm={() => {
+          const target = confirmRemove;
+          setConfirmRemove(null);
+          if (target) {
+            run(api(`/owner/ai-providers/${target.id}`, "DELETE"), label("মুছে ফেলা হয়েছে।", "Removed."));
+          }
+        }}
+        onCancel={() => setConfirmRemove(null)}
+      />
     </section>
   );
 }

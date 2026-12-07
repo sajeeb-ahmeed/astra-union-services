@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError } from "./api.js";
-import { choose } from "./i18n.js";
+import { api, ApiError, errorCode } from "./api.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
+import { choose, useLanguage } from "./i18n.js";
+import { formatDate, localDigits } from "./ui/fmt.js";
 import "./certificate-studio.css";
 
 /**
@@ -129,7 +131,9 @@ function newElement(type: El["type"], page: Design["page"]): El {
 }
 
 export function OwnerCertificateStudio() {
+  const [uiLang] = useLanguage();
   const [list, setList] = useState<any>(null);
+  const [listLoading, setListLoading] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
   const [meta, setMeta] = useState<any>(null);
   const [design, setDesign] = useState<Design | null>(null);
@@ -145,16 +149,19 @@ export function OwnerCertificateStudio() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [archiveTarget, setArchiveTarget] = useState<{ id: string; name: string } | null>(null);
+  const [pendingVersion, setPendingVersion] = useState<number | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const assignLockRef = useRef(false);
   const [scale, setScale] = useState(2.2);
 
-  const loadList = useCallback(
-    () =>
-      api("/owner/certificate-formats")
-        .then(setList)
-        .catch((e) => setError((e as Error).message)),
-    [],
-  );
+  const loadList = useCallback(() => {
+    setListLoading(true);
+    return api("/owner/certificate-formats")
+      .then(setList)
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setListLoading(false));
+  }, []);
   useEffect(() => {
     void loadList();
   }, [loadList]);
@@ -272,15 +279,77 @@ export function OwnerCertificateStudio() {
   };
 
   const assign = (scope: string, formatId: string | null) => {
+    if (assignLockRef.current) return;
+    assignLockRef.current = true;
     setBusy(true);
     setError("");
+    setMessage("");
     api(`/owner/certificate-format-assignments/${scope}`, "PUT", { formatId })
-      .then(() => {
+      .then((saved: any) => {
+        const resolvedScope = String(saved?.scope ?? scope);
+        const resolvedFormatId = (saved?.formatId ?? formatId) as string | null;
+        setList((prev: any) => {
+          if (!prev) return prev;
+          const nextAssignments = [
+            ...(prev.assignments ?? []).filter((a: any) => a.scope !== resolvedScope),
+            ...(resolvedFormatId ? [{ scope: resolvedScope, formatId: resolvedFormatId }] : []),
+          ];
+          const nextItems = (prev.items ?? []).map((item: any) => {
+            const remaining = (item.assignedTo ?? []).filter((s: string) => s !== resolvedScope);
+            return item.id === resolvedFormatId
+              ? { ...item, assignedTo: [...remaining, resolvedScope] }
+              : { ...item, assignedTo: remaining };
+          });
+          return { ...prev, assignments: nextAssignments, items: nextItems };
+        });
         setMessage(label("নির্ধারণ সংরক্ষিত।", "Assignment saved."));
         return loadList();
       })
       .catch((e) => setError((e as Error).message))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        assignLockRef.current = false;
+        setBusy(false);
+      });
+  };
+
+  const confirmArchive = () => {
+    if (!archiveTarget || assignLockRef.current) return;
+    const targetId = archiveTarget.id;
+    assignLockRef.current = true;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    api(`/owner/certificate-formats/${targetId}`, "PATCH", { archived: true })
+      .then(() => {
+        if (openId === targetId) {
+          setOpenId(null);
+          setMeta(null);
+          setDesign(null);
+          setViewVersion(null);
+          setSelected(null);
+          setDirty(false);
+          setPreviewHtml("");
+        }
+        setMessage(label("ফরম্যাট আর্কাইভ হয়েছে।", "Format archived."));
+        return loadList();
+      })
+      .catch((e) => {
+        if (errorCode(e) === "FORMAT_IN_USE" || (e instanceof ApiError && e.status === 409)) {
+          setError(
+            label(
+              "আগে সব assignment সরান — তারপর আর্কাইভ করুন।",
+              "Remove all assignments first — then archive.",
+            ),
+          );
+        } else {
+          setError((e as Error).message);
+        }
+      })
+      .finally(() => {
+        assignLockRef.current = false;
+        setBusy(false);
+        setArchiveTarget(null);
+      });
   };
 
   const pdfPreview = () => {
@@ -336,35 +405,85 @@ export function OwnerCertificateStudio() {
             </button>
           )}
         </div>
-        {(list?.items ?? []).length > 0 ? (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{label("ফরম্যাট", "Format")}</th>
-                <th>{label("সংস্করণ", "Version")}</th>
-                <th>{label("ইস্যু হয়েছে", "Issued")}</th>
-                <th>{label("ব্যবহার", "Used for")}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {list.items.map((f: any) => (
-                <tr key={f.id} className={f.id === openId ? "selected" : ""}>
-                  <td>{f.name}</td>
-                  <td>v{f.latestVersion}</td>
-                  <td>{f.issuedCount}</td>
-                  <td>{(f.assignedTo ?? []).map((s: string) => (s === "global" ? label("সব সেবা", "All services") : s.replace("service:", label("সেবা ", "Service ")))).join(", ") || "—"}</td>
+        {listLoading && !list ? (
+          <p className="hint" role="status">
+            {label("ফরম্যাট তালিকা লোড হচ্ছে…", "Loading certificate formats…")}
+          </p>
+        ) : (
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>{label("ফরম্যাট", "Format")}</th>
+                  <th>{label("সংস্করণ", "Version")}</th>
+                  <th>{label("ইস্যু হয়েছে", "Issued")}</th>
+                  <th>{label("ব্যবহার", "Used for")}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-testid="studio-default-template">
                   <td>
-                    <button type="button" className="secondary" onClick={() => open(f.id)}>
-                      {label("খুলুন", "Open")}
-                    </button>
+                    {label("বিল্ট-ইন ডিফল্ট (Template v7)", "Built-in default (Template v7)")}
+                  </td>
+                  <td>v{localDigits(7, uiLang)}</td>
+                  <td>—</td>
+                  <td>
+                    {assignments.global
+                      ? label(
+                          "অব্যবহৃত (সব সেবা কাস্টম ফরম্যাটে)",
+                          "Standby (overridden by global custom format)",
+                        )
+                      : Object.keys(assignments).some((s) => s.startsWith("service:"))
+                        ? label(
+                            "আলাদা ফরম্যাট না থাকা সব সেবা",
+                            "All services without a custom format",
+                          )
+                        : label("সব সেবা (ডিফল্ট)", "All services (default)")}
+                  </td>
+                  <td>
+                    <span className="hint">
+                      {label("ডিফল্ট · সম্পাদনাযোগ্য নয়", "Default · Read-only")}
+                    </span>
                   </td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <p className="hint">{label("এখনো কোনো ফরম্যাট নেই — সব সেবা বর্তমান টেমপ্লেট (v7) দিয়ে ইস্যু হচ্ছে।", "No formats yet — every service issues with the built-in template (v7).")}</p>
+                {(list?.items ?? []).map((f: any) => (
+                  <tr key={f.id} className={f.id === openId ? "selected" : ""}>
+                    <td>{f.name}</td>
+                    <td>v{localDigits(f.latestVersion, uiLang)}</td>
+                    <td>{localDigits(f.issuedCount ?? 0, uiLang)}</td>
+                    <td>
+                      {(f.assignedTo ?? [])
+                        .map((s: string) =>
+                          s === "global"
+                            ? label("সব সেবা", "All services")
+                            : s.startsWith("service:")
+                              ? `${label("সেবা ", "Service ")}${localDigits(s.slice("service:".length), uiLang)}`
+                              : s,
+                        )
+                        .join(", ") || "—"}
+                    </td>
+                    <td>
+                      <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+                        <button type="button" className="secondary" disabled={busy} onClick={() => open(f.id)}>
+                          {label("খুলুন", "Open")}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={busy}
+                          data-testid={`studio-archive-${f.id}`}
+                          onClick={() => setArchiveTarget({ id: f.id, name: f.name })}
+                        >
+                          {label("আর্কাইভ করুন", "Archive")}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -377,13 +496,17 @@ export function OwnerCertificateStudio() {
               <select
                 value={viewVersion ?? ""}
                 onChange={(e) => {
-                  if (!dirty || window.confirm(label("সংরক্ষণ না করা পরিবর্তন হারাবে। চালিয়ে যাবেন?", "Unsaved changes will be lost. Continue?")))
-                    open(meta.id, Number(e.target.value));
+                  const targetVersion = Number(e.target.value);
+                  if (dirty) {
+                    setPendingVersion(targetVersion);
+                  } else {
+                    open(meta.id, targetVersion);
+                  }
                 }}
               >
                 {meta.versions.map((v: any) => (
                   <option key={v.version} value={v.version}>
-                    v{v.version} · {new Date(v.createdAt).toLocaleDateString()} · {label(`${v.issued}টি সনদ`, `${v.issued} issued`)}
+                    v{localDigits(v.version, uiLang)} · {formatDate(v.createdAt, uiLang)} · {label(`${localDigits(v.issued, uiLang)}টি সনদ`, `${localDigits(v.issued, uiLang)} issued`)}
                   </option>
                 ))}
               </select>
@@ -393,7 +516,7 @@ export function OwnerCertificateStudio() {
               <select value={serviceNo} onChange={(e) => setServiceNo(Number(e.target.value))}>
                 {(list?.services ?? []).map((s: any) => (
                   <option key={s.serviceNo} value={s.serviceNo}>
-                    {s.serviceNo}. {label(s.nameBn, s.nameEn)}
+                    {localDigits(s.serviceNo, uiLang)}. {label(s.nameBn, s.nameEn)}
                   </option>
                 ))}
               </select>
@@ -518,13 +641,14 @@ export function OwnerCertificateStudio() {
                 <ElementInspector
                   el={sel}
                   onChange={(patch) => updateEl(sel.id, patch)}
+                  onError={setError}
                   onDelete={() => {
                     update((d) => ({ ...d, elements: d.elements.filter((x) => x.id !== sel.id) }));
                     setSelected(null);
                   }}
                 />
               ) : (
-                <PageInspector page={design.page} onChange={(page) => update((d) => ({ ...d, page }))} />
+                <PageInspector page={design.page} onChange={(page) => update((d) => ({ ...d, page }))} onError={setError} />
               )}
               <div className="studio-save">
                 <label htmlFor="studio-note">{label("পরিবর্তনের নোট (ঐচ্ছিক)", "Change note (optional)")}</label>
@@ -538,6 +662,7 @@ export function OwnerCertificateStudio() {
                 <label>
                   <input
                     type="checkbox"
+                    disabled={busy}
                     checked={assignments.global === meta.id}
                     onChange={(e) => assign("global", e.target.checked ? meta.id : null)}
                   />{" "}
@@ -545,13 +670,14 @@ export function OwnerCertificateStudio() {
                 </label>
                 <select
                   aria-label={label("একটি সেবায় নির্ধারণ", "Assign to one service")}
+                  disabled={busy}
                   value=""
                   onChange={(e) => e.target.value && assign(`service:${e.target.value}`, meta.id)}
                 >
                   <option value="">{label("একটি সেবায় নির্ধারণ করুন…", "Assign to a service…")}</option>
                   {(list?.services ?? []).map((s: any) => (
                     <option key={s.serviceNo} value={s.serviceNo}>
-                      {s.serviceNo}. {label(s.nameBn, s.nameEn)}
+                      {localDigits(s.serviceNo, uiLang)}. {label(s.nameBn, s.nameEn)}
                       {assignments[`service:${s.serviceNo}`] === meta.id ? " ✓" : ""}
                     </option>
                   ))}
@@ -561,8 +687,10 @@ export function OwnerCertificateStudio() {
                     .filter(([scope, id]) => id === meta.id && scope !== "global")
                     .map(([scope]) => (
                       <li key={scope}>
-                        {scope.replace("service:", label("সেবা ", "Service "))}{" "}
-                        <button type="button" className="secondary" onClick={() => assign(scope, null)}>
+                        {scope.startsWith("service:")
+                          ? `${label("সেবা ", "Service ")}${localDigits(scope.slice("service:".length), uiLang)}`
+                          : scope}{" "}
+                        <button type="button" className="secondary" disabled={busy} onClick={() => assign(scope, null)}>
                           {label("সরান (v7 এ ফেরত)", "Remove (back to v7)")}
                         </button>
                       </li>
@@ -588,6 +716,38 @@ export function OwnerCertificateStudio() {
           </div>
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(archiveTarget)}
+        title={{ bn: "ফরম্যাট আর্কাইভ করবেন?", en: "Archive format?" }}
+        message={{
+          bn: `“${archiveTarget?.name ?? ""}” ফরম্যাট আর্কাইভ করতে চান? নির্ধারিত সেবাগুলো আগে সরাতে হবে।`,
+          en: `Archive format “${archiveTarget?.name ?? ""}”? Any active assignments must be removed first.`,
+        }}
+        confirmLabel={{ bn: "হ্যাঁ, আর্কাইভ করুন", en: "Yes, archive" }}
+        cancelLabel={{ bn: "বাতিল", en: "Cancel" }}
+        danger
+        busy={busy}
+        onConfirm={confirmArchive}
+        onCancel={() => setArchiveTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={pendingVersion !== null}
+        title={{ bn: "অসংরক্ষিত পরিবর্তন হারাবে", en: "Discard unsaved changes?" }}
+        message={{
+          bn: "সংরক্ষণ না করা পরিবর্তন হারাবে। অন্য সংস্করণে যেতে চান?",
+          en: "Unsaved changes will be lost. Switch version anyway?",
+        }}
+        confirmLabel={{ bn: "হ্যাঁ, এগিয়ে যান", en: "Yes, continue" }}
+        cancelLabel={{ bn: "থাকুন", en: "Stay" }}
+        onConfirm={() => {
+          const target = pendingVersion;
+          setPendingVersion(null);
+          if (meta && target !== null) open(meta.id, target);
+        }}
+        onCancel={() => setPendingVersion(null)}
+      />
     </section>
   );
 }
@@ -601,7 +761,7 @@ function Num({ id, value, onChange, step = 0.5, min = 0, max = 400, text }: { id
   );
 }
 
-function ElementInspector({ el, onChange, onDelete }: { el: El; onChange: (p: Partial<El>) => void; onDelete: () => void }) {
+function ElementInspector({ el, onChange, onDelete, onError }: { el: El; onChange: (p: Partial<El>) => void; onDelete: () => void; onError: (msg: string) => void }) {
   const hasText = ["text", "fields", "number", "verifyLine"].includes(el.type);
   return (
     <div className="studio-props" data-testid="studio-element-props">
@@ -685,7 +845,7 @@ function ElementInspector({ el, onChange, onDelete }: { el: El; onChange: (p: Pa
       {el.type === "image" && (
         <>
           <label htmlFor="p-img">{label("ছবি আপলোড", "Upload image")}</label>
-          <input id="p-img" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => e.target.files?.[0] && readImage(e.target.files[0]).then((src) => onChange({ src }), (err) => alert((err as Error).message))} />
+          <input id="p-img" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => e.target.files?.[0] && readImage(e.target.files[0]).then((src) => onChange({ src }), (err) => onError((err as Error).message))} />
         </>
       )}
       {["logo", "seal", "signature", "photo"].includes(el.type) && (
@@ -702,7 +862,7 @@ function ElementInspector({ el, onChange, onDelete }: { el: El; onChange: (p: Pa
   );
 }
 
-function PageInspector({ page, onChange }: { page: Design["page"]; onChange: (p: Design["page"]) => void }) {
+function PageInspector({ page, onChange, onError }: { page: Design["page"]; onChange: (p: Design["page"]) => void; onError: (msg: string) => void }) {
   return (
     <div className="studio-props" data-testid="studio-page-props">
       <h4>{label("পাতা", "Page")}</h4>
@@ -740,7 +900,7 @@ function PageInspector({ page, onChange }: { page: Design["page"]; onChange: (p:
         id="pg-img"
         type="file"
         accept="image/png,image/jpeg,image/webp"
-        onChange={(e) => e.target.files?.[0] && readImage(e.target.files[0]).then((src) => onChange({ ...page, backgroundImage: src }), (err) => alert((err as Error).message))}
+        onChange={(e) => e.target.files?.[0] && readImage(e.target.files[0]).then((src) => onChange({ ...page, backgroundImage: src }), (err) => onError((err as Error).message))}
       />
       {page.backgroundImage && (
         <button type="button" className="secondary" onClick={() => onChange({ ...page, backgroundImage: null })}>

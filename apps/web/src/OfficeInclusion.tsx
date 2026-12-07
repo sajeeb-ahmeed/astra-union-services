@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { localDigits } from "./ui/fmt.js";
 import { EmptyState } from "./OwnerUi.js";
 
 const label = (bn: string, en: string) => choose({ bn, en });
@@ -13,7 +14,7 @@ const typeLabel = (type: string) =>
 
 /** Phase 6b: designated issuing officers on an office's public page (name, post and services only). */
 export function DesignatedOfficers({ officers }: { officers: any[] }) {
-  useLanguage();
+  const [language] = useLanguage();
   if (!officers?.length) return null;
   return (
     <section className="designated-officers" aria-labelledby="officers-title">
@@ -25,7 +26,7 @@ export function DesignatedOfficers({ officers }: { officers: any[] }) {
             {o.postBn || o.postEn ? ` · ${choose({ bn: o.postBn ?? o.postEn, en: o.postEn ?? o.postBn })}` : ""}
             <small>
               {" "}
-              · {label("সেবা", "Services")} {o.services.length}
+              · {label("সেবা", "Services")} {localDigits(o.services.length, language)}
             </small>
           </li>
         ))}
@@ -131,27 +132,61 @@ export function OfficeInclusionForm() {
 export function OwnerInclusionRequests() {
   useLanguage();
   const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
-  const load = () =>
-    api("/owner/office-inclusion-requests")
-      .then((r) => setItems(r.items))
-      .catch((e) => setMessage((e as Error).message));
+  const [error, setError] = useState("");
+  const load = () => {
+    setLoading(true);
+    return api("/owner/office-inclusion-requests")
+      .then((r) => {
+        setItems(r.items ?? []);
+        setError("");
+      })
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setLoading(false));
+  };
   useEffect(() => {
     void load();
   }, []);
-  const decide = (id: string, status: string) =>
-    api(`/owner/office-inclusion-requests/${id}/status`, "POST", { status, ...(notes[id]?.trim() ? { note: notes[id].trim() } : {}) })
+  const decide = (id: string, status: string) => {
+    if (status === "DECLINED" && (notes[id]?.trim().length ?? 0) < 3) {
+      setError(
+        label(
+          "নাকচ করার আগে উপরের মন্তব্যের ঘরে কমপক্ষে ৩ অক্ষরের কারণ লিখুন।",
+          "Enter at least 3 characters in the note field before declining.",
+        ),
+      );
+      document.getElementById(`inclusion-note-${id}`)?.focus();
+      return Promise.resolve();
+    }
+    setBusy(true);
+    setError("");
+    setMessage("");
+    return api(`/owner/office-inclusion-requests/${id}/status`, "POST", {
+      status,
+      ...(notes[id]?.trim() ? { note: notes[id].trim() } : {}),
+    })
       .then(() => {
         setMessage(label("হালনাগাদ হয়েছে।", "Updated."));
         return load();
       })
-      .catch((e) => setMessage((e as Error).message));
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setBusy(false));
+  };
   return (
     <section className="panel owner-inclusion">
       <h3>{label("অফিস যুক্ত করার অনুরোধ", "Office inclusion requests")}</h3>
-      {message && <p role="status">{message}</p>}
-      {items.length === 0 ? (
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {message && <p className="notice" role="status">{message}</p>}
+      {loading && items.length === 0 ? (
+        <p className="hint" role="status">{label("অনুরোধ তালিকা লোড হচ্ছে…", "Loading requests…")}</p>
+      ) : items.length === 0 ? (
         <EmptyState
           title={label("খোলা কোনো অনুরোধ নেই।", "No open requests.")}
           hint={label(
@@ -170,23 +205,26 @@ export function OwnerInclusionRequests() {
               {r.contactEmail ? ` · ${r.contactEmail}` : ""}
             </p>
             {r.message && <p>{r.message}</p>}
-            <label htmlFor={`inclusion-note-${r.id}`}>{label("মন্তব্য", "Note")}</label>
+            <label htmlFor={`inclusion-note-${r.id}`}>
+              {label("মন্তব্য (নাকচের ক্ষেত্রে আবশ্যক)", "Note (required to decline)")}
+            </label>
             <input
               id={`inclusion-note-${r.id}`}
               value={notes[r.id] ?? ""}
               maxLength={500}
+              placeholder={label("নাকচ করতে চাইলে কমপক্ষে ৩ অক্ষরের কারণ লিখুন…", "Required note (min 3 chars) when declining…")}
               onChange={(e) => setNotes({ ...notes, [r.id]: e.target.value })}
             />
             <div className="actions">
               {r.status === "NEW" && (
-                <button className="secondary" onClick={() => void decide(r.id, "CONTACTED")}>
+                <button className="secondary" disabled={busy} onClick={() => void decide(r.id, "CONTACTED")}>
                   {label("যোগাযোগ করা হয়েছে", "Mark contacted")}
                 </button>
               )}
-              <button onClick={() => void decide(r.id, "ACCEPTED")}>{label("গ্রহণ করুন", "Accept")}</button>
+              <button disabled={busy} onClick={() => void decide(r.id, "ACCEPTED")}>{label("গ্রহণ করুন", "Accept")}</button>
               <button
                 className="secondary"
-                disabled={(notes[r.id]?.trim().length ?? 0) < 3}
+                disabled={busy}
                 onClick={() => void decide(r.id, "DECLINED")}
               >
                 {label("নাকচ করুন", "Decline")}

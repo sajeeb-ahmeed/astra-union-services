@@ -140,6 +140,7 @@ export function ApplicationOrder({
   certificateLanguage,
   officeName,
   address,
+  hideWallet = false,
   onLanguageChange,
   onChange,
   onGatewayChange,
@@ -149,6 +150,7 @@ export function ApplicationOrder({
   certificateLanguage?: string;
   officeName: string;
   address: string;
+  hideWallet?: boolean;
   onLanguageChange: (language: "bn" | "en" | "bilingual") => void;
   onChange: (state: IntakeOrderState) => void;
   onGatewayChange?: (gateway: "sonali" | "sslcommerz" | "manual" | "wallet" | "") => void;
@@ -442,7 +444,7 @@ export function ApplicationOrder({
                       `প্ল্যাটফর্ম সনদ ফি — বাংলা: ৳${money(feePreview.certificateFee.feeBnMinor)}, ইংরেজী: ৳${money(feePreview.certificateFee.feeEnMinor)}`,
                       `Certificate fee — Bangla: ৳${money(feePreview.certificateFee.feeBnMinor)}, English: ৳${money(feePreview.certificateFee.feeEnMinor)}`,
                     )}
-                {feePreview.walletBalanceMinor != null && (
+                {!hideWallet && feePreview.walletBalanceMinor != null && (
                   <> · {label(`প্রশাসনিক ওয়ালেট: ৳${money(feePreview.walletBalanceMinor)}`, `Wallet: ৳${money(feePreview.walletBalanceMinor)}`)}</>
                 )}
               </p>
@@ -479,9 +481,10 @@ export function ApplicationOrder({
           <option value="sonali">{label("সোনালী ব্যাংক (Sonali Bank)", "Sonali Bank")}</option>
           <option value="sslcommerz">SSLCommerz</option>
           <option value="bkash">{label("বিকাশ (bKash)", "bKash")}</option>
-          <option value="nagad">{label("নগদ (Nagad)", "Nagad")}</option>
           <option value="card">{label("কার্ড (Visa / MasterCard)", "Card")}</option>
-          <option value="wallet">{label("প্রশাসনিক ওয়ালেট (অফিস)", "Proshashonik wallet (office)")}</option>
+          {!hideWallet && (
+            <option value="wallet">{label("প্রশাসনিক ওয়ালেট (অফিস)", "Proshashonik wallet (office)")}</option>
+          )}
         </select>
       </div>
       <button

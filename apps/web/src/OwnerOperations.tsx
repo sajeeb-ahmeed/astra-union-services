@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { formatDateTime } from "./ui/fmt.js";
 
 const label = (bn: string, en: string) => choose({ bn, en });
 const bnDigits = (v: string) => v.replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
@@ -25,11 +26,11 @@ export function alertText(a: any) {
     case "EMAIL_NOT_CONFIGURED":
       return label("ইমেইল কনফিগার করা হয়নি — যাচাই ও স্ট্যাটাস ইমেইল পাঠানো হচ্ছে না।", "Email is not configured — verification and status emails are not sent.");
     case "EMAIL_LOG_ONLY":
-      return label("ইমেইল লগ প্রোভাইডার ব্যবহার করছে — বার্তা কোনো মেইলবক্সে যাচ্ছে না। চালুর আগে EMAIL_PROVIDER=smtp করুন।", "Email uses the log provider — messages reach no mailbox. Set EMAIL_PROVIDER=smtp before go-live.");
+      return label("ইমেইল বর্তমানে পরীক্ষামূলক লগ মোডে আছে — বার্তা কোনো মেইলবক্সে যাচ্ছে না। চালুর আগে ইমেইল প্রোভাইডার সক্রিয় করুন।", "Email is in log-only mode — messages reach no mailbox. Activate a live mail provider before go-live.");
     case "SMS_NOT_CONFIGURED":
       return label("এসএমএস কনফিগার করা হয়নি — স্ট্যাটাস এসএমএস পাঠানো হচ্ছে না।", "SMS is not configured — status SMS is not sent.");
     case "SMS_LOG_ONLY":
-      return label("এসএমএস লগ প্রোভাইডার ব্যবহার করছে — বার্তা কোনো হ্যান্ডসেটে যাচ্ছে না। চালুর আগে OTP_PROVIDER=http করুন।", "SMS uses the log provider — messages reach no handset. Set OTP_PROVIDER=http before go-live.");
+      return label("এসএমএস বর্তমানে পরীক্ষামূলক লগ মোডে আছে — বার্তা কোনো হ্যান্ডসেটে যাচ্ছে না। চালুর আগে এসএমএস প্রোভাইডার সক্রিয় করুন।", "SMS is in log-only mode — messages reach no handset. Activate a live SMS provider before go-live.");
     case "OTP_UNAVAILABLE":
       return label("মোবাইল ওটিপি যাচাই চালু নেই — নাগরিকরা মোবাইল সাইনআপ সম্পূর্ণ করতে পারবেন না।", "Mobile OTP verification is not available — citizens cannot complete mobile signup.");
     case "CERTIFICATE_FEES_UNSET":
@@ -38,7 +39,7 @@ export function alertText(a: any) {
         "Per-certificate fees are not configured yet — offices on per-certificate billing will issue 0 certificates until set.",
       );
     default:
-      return a.code;
+      return label("সিস্টেম সতর্কতা — পরিচালনার বিবরণ দেখুন।", "System alert — check operations details.");
   }
 }
 
@@ -80,20 +81,43 @@ export function OwnerOperations({
   /** PORTAL-D: open the owner section that handles a queue and scroll to its panel. */
   onOpen?: (section: string, panelSelector: string) => void;
 } = {}) {
-  useLanguage();
+  const [language] = useLanguage();
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState("");
-  const load = () =>
-    api("/owner/operations")
+  const load = () => {
+    setError("");
+    return api("/owner/operations")
       .then(setData)
       .catch((e) => setError((e as Error).message));
+  };
   useEffect(() => {
     void load();
     const timer = setInterval(() => void load(), 60_000);
     return () => clearInterval(timer);
   }, []);
-  if (error) return null;
-  if (!data) return null;
+  if (error) {
+    return (
+      <section className="panel owner-operations" aria-labelledby="operations-title">
+        <h3 id="operations-title">{label("পরিচালনার অবস্থা", "Operations")}</h3>
+        <p className="error" role="alert">
+          {error}{" "}
+          <button type="button" className="secondary" onClick={() => void load()}>
+            {label("আবার চেষ্টা করুন", "Try again")}
+          </button>
+        </p>
+      </section>
+    );
+  }
+  if (!data) {
+    return (
+      <section className="panel owner-operations" aria-labelledby="operations-title">
+        <h3 id="operations-title">{label("পরিচালনার অবস্থা", "Operations")}</h3>
+        <p className="hint" role="status">
+          {label("পরিচালনার তথ্য লোড হচ্ছে…", "Loading operations status…")}
+        </p>
+      </section>
+    );
+  }
   const s = data.scanner,
     q = data.queues;
   return (
@@ -153,7 +177,7 @@ export function OwnerOperations({
         <div className="kpi-card">
           <div className="kpi-label">{label("স্ক্যানারের শেষ সাড়া", "Scanner last check-in")}</div>
           <div className="kpi-value small">
-            {s.lastHeartbeatAt ? new Date(s.lastHeartbeatAt).toLocaleString(choose({ bn: "bn-BD", en: "en-GB" })) : "—"}
+            {s.lastHeartbeatAt ? formatDateTime(s.lastHeartbeatAt, language) : "—"}
           </div>
           <div className="kpi-caption">{label("সর্বশেষ হার্টবিটের সময়", "Time of the latest heartbeat")}</div>
         </div>

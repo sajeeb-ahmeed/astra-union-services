@@ -79,12 +79,14 @@ export function AdditionalWorkspace({
   session,
   onOpenApplication,
   onNavigate,
+  onChanged,
 }: {
   page: string;
   session: any;
   /** REFINEMENT-02 P2-4: notification rows open their application. */
   onOpenApplication?: (applicationId: string) => void;
   onNavigate?: (page: string) => void;
+  onChanged?: () => void;
 }) {
   // FULL-UIUX-01: dates render through the shared locale formatter —
   // never the browser's own locale string.
@@ -250,12 +252,40 @@ export function AdditionalWorkspace({
                     onCitizenSaved={(updated) => {
                       setOwnCitizen(updated);
                       setDetails(readCitizenDetails(updated));
+                      onChanged?.();
                     }}
                     onOpenPermanentChange={() =>
                       onNavigate?.("permanent-address-edit")
                     }
                   />
                 </AsyncPanel>
+              ) : error ? (
+                <section className="panel">
+                  <p className="error" role="alert">
+                    {error}{" "}
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() =>
+                        void run(async () => {
+                          const [loaded, citizensResult] = await Promise.all([
+                            api("/profile"),
+                            session.user.role === "citizen"
+                              ? api("/citizens")
+                              : Promise.resolve(null),
+                          ]);
+                          if (session.user.role === "citizen" && loaded.citizenNameBn)
+                            loaded.nameBn = loaded.citizenNameBn;
+                          setProfile(loaded);
+                          if (session.user.role === "citizen")
+                            setOwnCitizen(items(citizensResult)[0] ?? null);
+                        })
+                      }
+                    >
+                      {t("আবার চেষ্টা করুন / Try again")}
+                    </button>
+                  </p>
+                </section>
               ) : (
                 <section className="panel">
                   <p className="hint" role="status">

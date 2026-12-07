@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { formatDate, formatDateTime, localDigits } from "./ui/fmt.js";
 import { StatusBadge } from "./OwnerUi.js";
 
 const label = (bn: string, en: string) => choose({ bn, en });
@@ -56,10 +57,11 @@ const emptyDraft: Draft = {
  * platform system — the per-office fee coupons (CouponSettings) are separate.
  */
 export function OwnerCoupons() {
-  useLanguage();
+  const [language] = useLanguage();
   const [items, setItems] = useState<any[]>([]);
   const [plans, setPlans] = useState<any[]>([]);
   const [redemptions, setRedemptions] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -70,12 +72,16 @@ export function OwnerCoupons() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const load = () =>
-    Promise.all([
+  const load = () => {
+    setLoading(true);
+    return Promise.all([
       api("/owner/coupons").then((r) => setItems(r.items ?? [])),
       api("/owner/plans").then((r) => setPlans(r.items ?? [])),
       api("/owner/coupon-redemptions").then((r) => setRedemptions(r.items ?? [])),
-    ]).catch((e) => setError((e as Error).message));
+    ])
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setLoading(false));
+  };
   useEffect(() => {
     void load();
   }, []);
@@ -423,10 +429,10 @@ export function OwnerCoupons() {
                 <td>{discountText(c)}</td>
                 <td>{scopeText(c)}</td>
                 <td>
-                  {new Date(c.validFrom).toLocaleDateString()}
+                  {formatDate(c.validFrom, language)}
                   {" → "}
                   {c.validUntil
-                    ? new Date(c.validUntil).toLocaleDateString()
+                    ? formatDate(c.validUntil, language)
                     : label("সীমাহীন", "No end")}
                 </td>
                 <td>
@@ -460,7 +466,14 @@ export function OwnerCoupons() {
                 </td>
               </tr>
             ))}
-            {!items.length && (
+            {loading && !items.length && (
+              <tr>
+                <td colSpan={8} className="empty-cell" role="status">
+                  {label("কুপন তালিকা লোড হচ্ছে…", "Loading coupons…")}
+                </td>
+              </tr>
+            )}
+            {!loading && !items.length && (
               <tr>
                 <td colSpan={8} className="empty-cell">{label("এখনো কোনো কুপন নেই।", "No coupons yet.")}</td>
               </tr>
@@ -475,7 +488,16 @@ export function OwnerCoupons() {
           </h4>
           {history.map((h, i) => (
             <p key={i} className="hint">
-              {h.action} · {new Date(h.createdAt).toLocaleString()} · {h.reason}
+              {h.action === "activate"
+                ? label("চালু", "Activated")
+                : h.action === "deactivate"
+                  ? label("বন্ধ", "Deactivated")
+                  : h.action === "create"
+                    ? label("তৈরি হয়েছে", "Created")
+                    : h.action === "update"
+                      ? label("হালনাগাদ হয়েছে", "Updated")
+                      : h.action}{" "}
+              · {formatDateTime(h.createdAt, language)} · {h.reason}
             </p>
           ))}
           {!history.length && <p className="hint">{label("কোনো ইতিহাস নেই।", "No history.")}</p>}
@@ -500,10 +522,17 @@ export function OwnerCoupons() {
                 </td>
                 <td>{r.officeNameEn ?? r.officeSlug}</td>
                 <td>{taka(r.discountMinor)}</td>
-                <td>{new Date(r.createdAt).toLocaleString()}</td>
+                <td>{formatDateTime(r.createdAt, language)}</td>
               </tr>
             ))}
-            {!redemptions.length && (
+            {loading && !redemptions.length && (
+              <tr>
+                <td colSpan={4} className="empty-cell" role="status">
+                  {label("ব্যবহারের তালিকা লোড হচ্ছে…", "Loading redemptions…")}
+                </td>
+              </tr>
+            )}
+            {!loading && !redemptions.length && (
               <tr>
                 <td colSpan={4} className="empty-cell">{label("এখনো কোনো কুপন ব্যবহৃত হয়নি।", "No coupon has been redeemed yet.")}</td>
               </tr>

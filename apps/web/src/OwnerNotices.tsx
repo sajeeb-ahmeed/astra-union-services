@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { formatDateTime } from "./ui/fmt.js";
 import { StatusBadge } from "./OwnerUi.js";
 
 const label = (bn: string, en: string) => choose({ bn, en });
@@ -50,8 +51,9 @@ const statusText = (s: string) =>
  * are platform notices — the per-office notices stay in the office workspace.
  */
 export function OwnerNotices() {
-  useLanguage();
+  const [language] = useLanguage();
   const [items, setItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
@@ -62,10 +64,13 @@ export function OwnerNotices() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const load = () =>
-    api("/owner/notices")
+  const load = () => {
+    setLoading(true);
+    return api("/owner/notices")
       .then((r) => setItems(r.items ?? []))
-      .catch((e) => setError((e as Error).message));
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setLoading(false));
+  };
   useEffect(() => {
     void load();
   }, []);
@@ -305,10 +310,10 @@ export function OwnerNotices() {
                   <div className="hint">{label(notice.bodyBn, notice.bodyEn)}</div>
                 </td>
                 <td>
-                  {new Date(notice.startsAt).toLocaleString()}
+                  {formatDateTime(notice.startsAt, language)}
                   {" → "}
                   {notice.endsAt
-                    ? new Date(notice.endsAt).toLocaleString()
+                    ? formatDateTime(notice.endsAt, language)
                     : label("সীমাহীন", "No end")}
                 </td>
                 <td>
@@ -341,7 +346,14 @@ export function OwnerNotices() {
                 </td>
               </tr>
             ))}
-            {!items.length && (
+            {loading && !items.length && (
+              <tr>
+                <td colSpan={4} className="empty-cell" role="status">
+                  {label("গ্লোবাল নোটিশ লোড হচ্ছে…", "Loading global notices…")}
+                </td>
+              </tr>
+            )}
+            {!loading && !items.length && (
               <tr>
                 <td colSpan={4} className="empty-cell">{label("এখনো কোনো গ্লোবাল নোটিশ নেই।", "No global notices yet.")}</td>
               </tr>
@@ -354,7 +366,16 @@ export function OwnerNotices() {
           <h4>{label("নোটিশের ইতিহাস", "Notice history")}</h4>
           {history.map((h, i) => (
             <p key={i} className="hint">
-              {h.action} · {new Date(h.createdAt).toLocaleString()} · {h.reason}
+              {h.action === "publish"
+                ? label("প্রকাশিত", "Published")
+                : h.action === "unpublish"
+                  ? label("অপ্রকাশিত", "Unpublished")
+                  : h.action === "create"
+                    ? label("তৈরি হয়েছে", "Created")
+                    : h.action === "update"
+                      ? label("হালনাগাদ হয়েছে", "Updated")
+                      : h.action}{" "}
+              · {formatDateTime(h.createdAt, language)} · {h.reason}
             </p>
           ))}
           {!history.length && <p className="hint">{label("কোনো ইতিহাস নেই।", "No history.")}</p>}

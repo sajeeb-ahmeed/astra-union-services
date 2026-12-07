@@ -68,7 +68,7 @@ button:hover, .button:hover {
   background: var(--du-green-800, #175f48);
 }
 
-button.secondary, .button.secondary {
+button.secondary, .button.secondary, button.btn-secondary, .btn-secondary {
   background: white;
   color: var(--du-green-700, #1f7d5e);
 }
@@ -1047,19 +1047,19 @@ button:where(
 }
 
 button:where(
-    :not(.secondary, .text-button, .danger, .service, .public-service)
+    :not(.secondary, .btn-secondary, .text-button, .danger, .service, .public-service)
   ):hover, .public-site
-  button:where(:not(.secondary, .text-button, .public-service)):hover, .button:hover {
+  button:where(:not(.secondary, .btn-secondary, .text-button, .public-service)):hover, .button:hover {
   background: var(--du-gradient-primary-hover);
 }
 
-button.secondary, .button.secondary, .public-site button.secondary {
+button.secondary, .button.secondary, button.btn-secondary, .btn-secondary, .public-site button.secondary, .public-site button.btn-secondary {
   border-color: #cbd8cf;
   color: var(--astra-green);
   background: #fff;
 }
 
-button.secondary:hover, .public-site button.secondary:hover {
+button.secondary:hover, button.btn-secondary:hover, .public-site button.secondary:hover, .public-site button.btn-secondary:hover {
   background: #f0f5f2;
   border-color: #a9bfb1;
 }

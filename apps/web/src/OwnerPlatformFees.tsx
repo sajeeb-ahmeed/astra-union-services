@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
-import { choose } from "./i18n.js";
+import { choose, useLanguage } from "./i18n.js";
+import { formatDate, localDigits } from "./ui/fmt.js";
 
 /**
  * Part B (Md, 3 Dec 2026), owner only: the citizen's platform fee per union
@@ -10,7 +11,11 @@ import { choose } from "./i18n.js";
  * discount. Every control here calls the API; nothing is decorative.
  */
 const label = (bn: string, en: string) => choose({ bn, en });
-const taka = (minor: number) => `৳${(minor / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+const taka = (minor: number) =>
+  choose({
+    bn: `৳${localDigits(String(minor / 100), "bn")}`,
+    en: `৳${(minor / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}`,
+  });
 const toMinor = (text: string) => Math.round(Number(text) * 100);
 const validTaka = (text: string) =>
   text.trim() !== "" && Number.isFinite(Number(text)) && Number(text) >= 0 && Number(text) <= 100000;
@@ -57,49 +62,51 @@ function UnionOverrides({ summary, reload }: { summary: Summary; reload: () => v
         )}
       </p>
       {summary.overrides.length > 0 ? (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>{label("ইউনিয়ন", "Union")}</th>
-              <th>{label("বাংলা", "Bangla")}</th>
-              <th>{label("ইংরেজি", "English")}</th>
-              <th>{label("দুটোই", "Both")}</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {summary.overrides.map((o) => (
-              <tr key={o.tenantId}>
-                <td>{name(o)}</td>
-                {o.platformEnabled ? (
-                  <>
-                    <td>{taka(o.feeBnMinor)}</td>
-                    <td>{taka(o.feeEnMinor)}</td>
-                    <td>{taka(o.feeBnMinor + o.feeEnMinor)}</td>
-                  </>
-                ) : (
-                  <td colSpan={3}>{label("এই ইউনিয়নে বন্ধ", "Off for this union")}</td>
-                )}
-                <td>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy || reason.trim().length < 3}
-                    title={label("নিচে কারণ লিখে মুছুন", "Write a reason below, then remove")}
-                    onClick={() =>
-                      act(
-                        api(`/owner/platform-fees/unions/${o.tenantId}`, "DELETE", { reason: reason.trim() }),
-                        label("ইউনিয়নের আলাদা ফি মুছে সাধারণ ফি চালু হয়েছে।", "Override removed; the union pays the global fee."),
-                      )
-                    }
-                  >
-                    {label("সাধারণ ফিতে ফেরান", "Use global fee")}
-                  </button>
-                </td>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{label("ইউনিয়ন", "Union")}</th>
+                <th>{label("বাংলা", "Bangla")}</th>
+                <th>{label("ইংরেজি", "English")}</th>
+                <th>{label("দুটোই", "Both")}</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {summary.overrides.map((o) => (
+                <tr key={o.tenantId}>
+                  <td>{name(o)}</td>
+                  {o.platformEnabled ? (
+                    <>
+                      <td>{taka(o.feeBnMinor)}</td>
+                      <td>{taka(o.feeEnMinor)}</td>
+                      <td>{taka(o.feeBnMinor + o.feeEnMinor)}</td>
+                    </>
+                  ) : (
+                    <td colSpan={3}>{label("এই ইউনিয়নে বন্ধ", "Off for this union")}</td>
+                  )}
+                  <td>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy || reason.trim().length < 3}
+                      title={label("নিচে কারণ লিখে মুছুন", "Write a reason below, then remove")}
+                      onClick={() =>
+                        act(
+                          api(`/owner/platform-fees/unions/${o.tenantId}`, "DELETE", { reason: reason.trim() }),
+                          label("ইউনিয়নের আলাদা ফি মুছে সাধারণ ফি চালু হয়েছে।", "Override removed; the union pays the global fee."),
+                        )
+                      }
+                    >
+                      {label("সাধারণ ফিতে ফেরান", "Use global fee")}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <p className="hint">{label("এখনো কোনো ইউনিয়নের আলাদা ফি নেই।", "No union has its own fee yet.")}</p>
       )}
@@ -177,6 +184,7 @@ type Code = {
 };
 
 function FeeCodes({ offices }: { offices: Office[] }) {
+  const [language] = useLanguage();
   const [items, setItems] = useState<Code[]>([]);
   const [code, setCode] = useState("");
   const [kind, setKind] = useState<"COUPON" | "SUBSCRIPTION">("COUPON");
@@ -201,7 +209,7 @@ function FeeCodes({ offices }: { offices: Office[] }) {
     c.discountKind === "free"
       ? label("ফ্রি", "Free")
       : c.discountKind === "percent"
-        ? `${c.discountValue}%`
+        ? `${localDigits(String(c.discountValue), language)}%`
         : taka(c.discountValue);
   const valueOk =
     effectiveDiscountKind === "free" ||
@@ -312,59 +320,61 @@ function FeeCodes({ offices }: { offices: Office[] }) {
         </p>
       )}
       {items.length > 0 && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th>{label("কোড", "Code")}</th>
-              <th>{label("ধরন", "Type")}</th>
-              <th>{label("ছাড়", "Discount")}</th>
-              <th>{label("সীমা", "Scope")}</th>
-              <th>{label("ব্যবহার", "Used")}</th>
-              <th>{label("অবস্থা", "Status")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((c) => (
-              <tr key={c.code}>
-                <td>
-                  <code>{c.code}</code>
-                </td>
-                <td>{c.kind === "SUBSCRIPTION" ? label("সাবস্ক্রিপশন", "Subscription") : label("কুপন", "Coupon")}</td>
-                <td>{describe(c)}</td>
-                <td>
-                  {[
-                    c.officeNameBn ? label(c.officeNameBn, c.officeNameEn ?? c.officeNameBn) : label("সব ইউনিয়ন", "All unions"),
-                    c.serviceNo ? label(`সেবা ${c.serviceNo}`, `Service ${c.serviceNo}`) : "",
-                    c.validUntil ? `≤ ${new Date(c.validUntil).toLocaleDateString()}` : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </td>
-                <td>
-                  {c.uses}
-                  {c.maxUses ? ` / ${c.maxUses}` : ""}
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setBusy(true);
-                      setError("");
-                      api(`/owner/fee-codes/${encodeURIComponent(c.code)}`, "PATCH", { active: !c.active })
-                        .then(() => load())
-                        .catch((e) => setError((e as Error).message))
-                        .finally(() => setBusy(false));
-                    }}
-                  >
-                    {c.active ? label("চালু — বন্ধ করুন", "On — turn off") : label("বন্ধ — চালু করুন", "Off — turn on")}
-                  </button>
-                </td>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{label("কোড", "Code")}</th>
+                <th>{label("ধরন", "Type")}</th>
+                <th>{label("ছাড়", "Discount")}</th>
+                <th>{label("সীমা", "Scope")}</th>
+                <th>{label("ব্যবহার", "Used")}</th>
+                <th>{label("অবস্থা", "Status")}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {items.map((c) => (
+                <tr key={c.code}>
+                  <td>
+                    <code>{c.code}</code>
+                  </td>
+                  <td>{c.kind === "SUBSCRIPTION" ? label("সাবস্ক্রিপশন", "Subscription") : label("কুপন", "Coupon")}</td>
+                  <td>{describe(c)}</td>
+                  <td>
+                    {[
+                      c.officeNameBn ? label(c.officeNameBn, c.officeNameEn ?? c.officeNameBn) : label("সব ইউনিয়ন", "All unions"),
+                      c.serviceNo ? label(`সেবা ${localDigits(String(c.serviceNo), language)}`, `Service ${c.serviceNo}`) : "",
+                      c.validUntil ? `≤ ${formatDate(c.validUntil, language)}` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </td>
+                  <td>
+                    {localDigits(String(c.uses), language)}
+                    {c.maxUses ? ` / ${localDigits(String(c.maxUses), language)}` : ""}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        setError("");
+                        api(`/owner/fee-codes/${encodeURIComponent(c.code)}`, "PATCH", { active: !c.active })
+                          .then(() => load())
+                          .catch((e) => setError((e as Error).message))
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      {c.active ? label("চালু — বন্ধ করুন", "On — turn off") : label("বন্ধ — চালু করুন", "Off — turn on")}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );
@@ -588,6 +598,7 @@ function ChargeSettingsPanel({ offices }: { offices: Office[] }) {
 }
 
 export function OwnerPlatformFees() {
+  useLanguage();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState("");
   const load = () =>

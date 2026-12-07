@@ -1,6 +1,54 @@
 import React, { useEffect, useState } from "react";
-import { api } from "./api.js";
+import { api, ApiError, errorCode } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
+import { localDigits } from "./ui/fmt.js";
+
+function formatOtpError(error: unknown, lang: "bn" | "en"): string {
+  const code = errorCode(error);
+  const msg = (error as Error)?.message ?? "";
+  if (code === "OTP_INVALID") {
+    const match = /(\d+)\s+tries\s+left/i.exec(msg);
+    if (match) {
+      return choose({
+        bn: `ভুল যাচাইকরণ কোড — আর ${localDigits(match[1], lang)} বার চেষ্টা বাকি আছে।`,
+        en: `Incorrect verification code — ${match[1]} try(ies) left.`,
+      });
+    }
+    return choose({
+      bn: "ভুল যাচাইকরণ কোড — কোডটি যাচাই করে আবার চেষ্টা করুন।",
+      en: "Incorrect verification code — check the code and try again.",
+    });
+  }
+  if (code === "OTP_EXPIRED") {
+    return choose({
+      bn: "এই কোডের মেয়াদ শেষ হয়েছে বা ইতোমধ্যে ব্যবহৃত হয়েছে — অনুগ্রহ করে নতুন কোড পাঠান।",
+      en: "This code has expired or was used — please request a new code.",
+    });
+  }
+  if (code === "OTP_ATTEMPTS_EXHAUSTED") {
+    return choose({
+      bn: "অনেকবার ভুল কোড দেওয়া হয়েছে — অনুগ্রহ করে নতুন কোড পাঠান।",
+      en: "Too many wrong attempts — please request a new code.",
+    });
+  }
+  if (code === "OTP_RATE_LIMIT") {
+    return choose({
+      bn: "একটু অপেক্ষা করুন — খুব দ্রুত একাধিকবার কোড চাওয়া হয়েছে।",
+      en: "Please wait — too many code requests in a short time.",
+    });
+  }
+  if (
+    code === "OTP_UNAVAILABLE" ||
+    code === "SMS_DELIVERY_FAILED" ||
+    (error instanceof ApiError && error.status >= 500)
+  ) {
+    return choose({
+      bn: "এই মুহূর্তে ফোনে যাচাইকরণ কোড পাঠানো যায়নি — নম্বরটি যাচাই করে কিছুক্ষণ পর আবার চেষ্টা করুন।",
+      en: "Verification code could not be delivered right now — check the number and try again shortly.",
+    });
+  }
+  return msg || choose({ bn: "কোড যাচাই সম্পন্ন হয়নি।", en: "Verification could not be completed." });
+}
 
 const kinds = [
   { kind: "mobile", bn: "মোবাইল নম্বর", en: "Mobile number", example: "01XXXXXXXXX" },
@@ -10,7 +58,7 @@ const kinds = [
 
 /** Phase 2b: extra ways to sign in. Numbers are stored only as a keyed digest; the page shows a masked hint. */
 export function SignInIdentifiers() {
-  useLanguage();
+  const [language] = useLanguage();
   const [state, setState] = useState<any>(null);
   // Phase X: email verification state (from /auth/me) and whether delivery is configured.
   const [emailState, setEmailState] = useState<{ verified: boolean; available: boolean } | null>(null);
@@ -27,6 +75,14 @@ export function SignInIdentifiers() {
   const [otpChallenge, setOtpChallenge] = useState<string | null>(null);
   const [otpCode, setOtpCode] = useState("");
   const [verifiedOtp, setVerifiedOtp] = useState<{ mobile: string; token: string } | null>(null);
+  const [waitUntil, setWaitUntil] = useState(0);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (waitUntil <= Date.now()) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [waitUntil]);
+  const waitSeconds = Math.max(0, Math.ceil((waitUntil - now) / 1000));
   const load = () =>
     api("/account/identifiers")
       .then(setState)
@@ -52,7 +108,7 @@ export function SignInIdentifiers() {
       await load();
       setMessage(done);
     } catch (error) {
-      setMessage((error as Error).message);
+      setMessage(formatOtpError(error, language));
     } finally {
       setBusy(false);
     }
@@ -227,24 +283,35 @@ export function SignInIdentifiers() {
             <button
               type="button"
               className="secondary"
-              disabled={busy || !verifyMobile.trim()}
+              disabled={busy || !verifyMobile.trim() || waitSeconds > 0}
               onClick={async () => {
                 setBusy(true);
                 setMessage("");
                 try {
-                  const r: any = await api("/auth/otp/signup", "POST", { mobile: verifyMobile });
+                  const r: any = await api("/auth/otp/signup", "POST", {
+                    mobile: verifyMobile,
+                    ...(otpChallenge ? { previousChallengeToken: otpChallenge } : {}),
+                  });
                   setOtpChallenge(r.challengeToken);
+                  setOtpCode("");
+                  setWaitUntil(Date.now() + Number(r.resendAfterSeconds ?? 60) * 1000);
+                  setNow(Date.now());
                   setMessage(choose({ bn: "কোড পাঠানো হয়েছে।", en: "Code sent." }));
                 } catch (error) {
-                  setMessage((error as Error).message);
+                  setMessage(formatOtpError(error, language));
                 } finally {
                   setBusy(false);
                 }
               }}
             >
-              {otpChallenge
-                ? choose({ bn: "আবার কোড পাঠান", en: "Resend code" })
-                : choose({ bn: "কোড পাঠান", en: "Send code" })}
+              {waitSeconds > 0
+                ? choose({
+                    bn: `আবার পাঠান (${localDigits(String(waitSeconds), language)} সে.)`,
+                    en: `Resend (${waitSeconds}s)`,
+                  })
+                : otpChallenge
+                  ? choose({ bn: "আবার কোড পাঠান", en: "Resend code" })
+                  : choose({ bn: "কোড পাঠান", en: "Send code" })}
             </button>
           </div>
           {otpChallenge && (
@@ -359,24 +426,35 @@ export function SignInIdentifiers() {
                     <button
                       type="button"
                       className="secondary"
-                      disabled={busy || !value.trim()}
+                      disabled={busy || !value.trim() || waitSeconds > 0}
                       onClick={async () => {
                         setBusy(true);
                         setMessage("");
                         try {
-                          const r: any = await api("/auth/otp/signup", "POST", { mobile: value });
+                          const r: any = await api("/auth/otp/signup", "POST", {
+                            mobile: value,
+                            ...(otpChallenge ? { previousChallengeToken: otpChallenge } : {}),
+                          });
                           setOtpChallenge(r.challengeToken);
+                          setOtpCode("");
+                          setWaitUntil(Date.now() + Number(r.resendAfterSeconds ?? 60) * 1000);
+                          setNow(Date.now());
                           setMessage(choose({ bn: "কোড পাঠানো হয়েছে।", en: "Code sent." }));
                         } catch (error) {
-                          setMessage((error as Error).message);
+                          setMessage(formatOtpError(error, language));
                         } finally {
                           setBusy(false);
                         }
                       }}
                     >
-                      {otpChallenge
-                        ? choose({ bn: "আবার কোড পাঠান", en: "Resend code" })
-                        : choose({ bn: "কোড পাঠান", en: "Send code" })}
+                      {waitSeconds > 0
+                        ? choose({
+                            bn: `আবার পাঠান (${localDigits(String(waitSeconds), language)} সে.)`,
+                            en: `Resend (${waitSeconds}s)`,
+                          })
+                        : otpChallenge
+                          ? choose({ bn: "আবার কোড পাঠান", en: "Resend code" })
+                          : choose({ bn: "কোড পাঠান", en: "Send code" })}
                     </button>
                   </div>
                   {otpChallenge && (
@@ -404,7 +482,7 @@ export function SignInIdentifiers() {
                               setVerifiedOtp({ mobile: value, token: otpChallenge });
                               setMessage(choose({ bn: "যাচাই হয়েছে। এখন সংরক্ষণ করুন।", en: "Verified. Now save." }));
                             } catch (error) {
-                              setMessage((error as Error).message);
+                              setMessage(formatOtpError(error, language));
                             } finally {
                               setBusy(false);
                             }

@@ -224,12 +224,16 @@ export function OwnerPendingOrders() {
   useLanguage();
   const [status, setStatus] = useState("PENDING");
   const [orders, setOrders] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState("");
-  const load = () =>
-    api(`/owner/payment-orders?status=${status}`)
+  const load = () => {
+    setLoading(true);
+    return api(`/owner/payment-orders?status=${status}`)
       .then((r) => setOrders(r.items ?? []))
-      .catch((e) => setError((e as Error).message));
+      .catch((e) => setError((e as Error).message))
+      .finally(() => setLoading(false));
+  };
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -265,7 +269,11 @@ export function OwnerPendingOrders() {
           {error}
         </p>
       )}
-      {orders.length === 0 ? (
+      {loading && orders.length === 0 ? (
+        <p className="hint" role="status">
+          {label("পেমেন্ট অর্ডার লোড হচ্ছে…", "Loading payment orders…")}
+        </p>
+      ) : orders.length === 0 ? (
         <EmptyState
           title={label("এই অবস্থায় কোনো অর্ডার নেই।", "No orders in this state.")}
           hint={label(
