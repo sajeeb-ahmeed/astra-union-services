@@ -212,6 +212,9 @@ export const maintenanceMiddleware: express.RequestHandler = (req, _res, next) =
       p.startsWith("/auth/") ||
       p.startsWith("/owner/") ||
       p.startsWith("/public/") ||
+      p.startsWith("/payments/sslcommerz/callback/") ||
+      p.startsWith("/payments/bkash/callback/") ||
+      p.startsWith("/internal/attachment-scans/") ||
       p === "/branding"
     ) {
       return next();

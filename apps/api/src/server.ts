@@ -3,12 +3,14 @@ import { app } from "./app.js";
 import { pool } from "./db.js";
 import { closePdfBrowser } from "./pdf.js";
 import { enforceRuntimeConfig, configureProxyTrust } from "./http-hardening.js";
+import { assertAiEncryptionReady } from "./ai-crypto.js";
 import { mountWeb } from "./web-assets.js";
 import { emailProviderIsLog } from "./mailer.js";
 import { otpProviderIsLog } from "./otp.js";
 import { smsProviderIsLog } from "./sms.js";
 import { startServerScanner, stopServerScanner } from "./server-scanner.js";
 enforceRuntimeConfig();
+assertAiEncryptionReady();
 // Security Audit 01, F1: a log provider in production delivers nothing — codes and
 // messages are recorded (hint-only) in the server log instead of reaching a handset
 // or inbox. That state is a deliberate interim for a deployment without a provider,

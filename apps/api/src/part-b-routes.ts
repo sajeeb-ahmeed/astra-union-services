@@ -2,7 +2,7 @@ import express from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import QRCode from "qrcode";
-import { citizenProfileCompleteness } from "@astra/shared-schemas";
+import { citizenProfileCompleteness, flattenFields, type FieldDefinition, type FormSchema } from "@astra/shared-schemas";
 import {
   pool,
   transaction,
@@ -10,7 +10,7 @@ import {
   setActingUser,
   type DB,
 } from "./db.js";
-import { camelRow, citizenRow, fail } from "./models.js";
+import { camelRow, citizenRow, fail, isPointsInsufficientError } from "./models.js";
 import {
   renderCertificateHtml,
   renderHtmlPdf,
@@ -26,6 +26,7 @@ import {
   decryptNumber,
   maskIdentityNumber,
   revealPayloadIdentity,
+  tryDecryptNumber,
 } from "./citizen-data.js";
 import {
   citizenAddressParts,
@@ -264,14 +265,8 @@ partBRouter.get(
         });
         return {
           ...mapped,
-          nidMasked:
-            c.nid_cipher && citizenDataAvailable()
-              ? maskIdentityNumber(decryptNumber(c.nid_cipher, a.tenantId, "nid"))
-              : null,
-          birthRegMasked:
-            c.birth_reg_cipher && citizenDataAvailable()
-              ? maskIdentityNumber(decryptNumber(c.birth_reg_cipher, a.tenantId, "birth_reg"))
-              : null,
+          nidMasked: maskIdentityNumber(tryDecryptNumber(c.nid_cipher, a.tenantId, "nid")),
+          birthRegMasked: maskIdentityNumber(tryDecryptNumber(c.birth_reg_cipher, a.tenantId, "birth_reg")),
           profileCompleteness: comp.percent,
           profileComplete: comp.complete,
         };
@@ -440,9 +435,7 @@ partBRouter.post(
     if (amountMinor <= 300000)
       fail(422, "WITHDRAWAL_MIN_EXCEED_3000", "উত্তোলনের পরিমাণ ৩,০০০ টাকার বেশি হতে হবে। / Withdrawal amount must be over ৳3,000.");
     const row = await transaction(a.tenantId, async (db) => {
-      const wallet = (
-        await db.query("SELECT balance_minor FROM point_wallets WHERE tenant_id=$1", [a.tenantId])
-      ).rows[0];
+      const wallet = (await db.query("SELECT balance_minor FROM lock_point_wallet()")).rows[0];
       const balanceMinor = Number(wallet?.balance_minor ?? 0);
       if (balanceMinor < amountMinor)
         fail(409, "WALLET_INSUFFICIENT", "উত্তোলনের জন্য পর্যাপ্ত ব্যালেন্স নেই। / Insufficient wallet balance for withdrawal.");
@@ -454,10 +447,16 @@ partBRouter.post(
           [id, a.tenantId, a.userId, amountMinor, d.payoutMethod, d.accountTitle, d.accountNumber, d.bankName],
         )
       ).rows[0];
-      await db.query(
-        "INSERT INTO point_ledger(tenant_id,delta_minor,kind,idempotency_key,actor_id,reason,balance_after) VALUES($1,$2,'ADJUSTMENT',$3,$4,$5,0)",
-        [a.tenantId, -amountMinor, `withdraw_hold:${id}`, a.userId, `Withdrawal hold (${d.bankName})`],
-      );
+      try {
+        await db.query(
+          "INSERT INTO point_ledger(tenant_id,delta_minor,kind,idempotency_key,actor_id,reason,balance_after) VALUES($1,$2,'ADJUSTMENT',$3,$4,$5,0)",
+          [a.tenantId, -amountMinor, `withdraw_hold:${id}`, a.userId, `Withdrawal hold (${d.bankName})`],
+        );
+      } catch (error) {
+        if (isPointsInsufficientError(error))
+          fail(409, "WALLET_INSUFFICIENT", "উত্তোলনের জন্য পর্যাপ্ত ব্যালেন্স নেই। / Insufficient wallet balance for withdrawal.");
+        throw error;
+      }
       await audit(db, a.tenantId, a.userId, "WALLET_WITHDRAWAL_REQUESTED", id, { amountMinor });
       return camelRow(inserted);
     });
@@ -641,12 +640,43 @@ partBRouter.get(
       ).rows[0]?.schema_json;
       return { r, payload, citizen: citizenRow(citizen)!, service, tenantRow, schema };
     });
-    const fields = ((info.schema?.fields ?? []) as Array<{ name: string; label_bn?: string; label_en?: string }>)
+    const schemaObj = info.schema as FormSchema | undefined;
+    const rawFields: readonly any[] = schemaObj?.sections
+      ? flattenFields(schemaObj)
+      : ((info.schema?.fields ?? []) as any[]);
+    const formatCopyValue = (f: FieldDefinition | any, val: unknown): string => {
+      if (typeof val === "boolean") return val ? "হ্যাঁ / Yes" : "না / No";
+      if (Array.isArray(val)) {
+        return val
+          .map((item) =>
+            item && typeof item === "object"
+              ? Object.values(item).filter((v) => v !== null && v !== undefined && v !== "").join(", ")
+              : String(item ?? ""),
+          )
+          .filter(Boolean)
+          .join(" | ");
+      }
+      if (val && typeof val === "object") {
+        const obj = val as Record<string, unknown>;
+        if (typeof obj.attachmentId === "string") return `সংযুক্ত নথি / Attached (${obj.mimeType ?? "file"})`;
+        return Object.values(obj).filter((v) => v !== null && v !== undefined && v !== "").join(", ");
+      }
+      if (f?.options && Array.isArray(f.options)) {
+        const opt = f.options.find((o: any) => o.value === val);
+        if (opt?.label) return `${opt.label.bn} / ${opt.label.en}`;
+      }
+      return String(val);
+    };
+    const fields = rawFields
       .map((f) => {
-        const val = info.payload?.[f.name];
+        const key = f.id ?? f.name;
+        const val = key ? info.payload?.[key] : undefined;
         if (val === undefined || val === null || val === "") return "";
-        const display = typeof val === "boolean" ? (val ? "হ্যাঁ / Yes" : "না / No") : String(val);
-        return `<tr><th>${esc(f.label_bn || f.name)} / ${esc(f.label_en || f.name)}</th><td>${esc(display)}</td></tr>`;
+        const labelBn = f.label?.bn ?? f.label_bn ?? key;
+        const labelEn = f.label?.en ?? f.label_en ?? key;
+        const display = formatCopyValue(f, val);
+        if (!display) return "";
+        return `<tr><th>${esc(labelBn)} / ${esc(labelEn)}</th><td>${esc(display)}</td></tr>`;
       })
       .join("");
     const body = `
@@ -693,7 +723,13 @@ partBRouter.get(
       const applyPayment = (
         await db.query("SELECT * FROM application_apply_payments WHERE tenant_id=$1 AND application_id=$2", [a.tenantId, r.id])
       ).rows[0];
-      return { r, citizen: citizenRow(citizen)!, service, tenantRow, orderRow, certFee, feeConfig, applyPayment };
+      const gatewayPayment = (
+        await db.query(
+          "SELECT provider, status FROM gateway_payment_intents WHERE tenant_id=$1 AND application_id=$2 AND status='PAID' ORDER BY updated_at DESC LIMIT 1",
+          [a.tenantId, r.id],
+        )
+      ).rows[0];
+      return { r, citizen: citizenRow(citizen)!, service, tenantRow, orderRow, certFee, feeConfig, applyPayment, gatewayPayment };
     });
     const statutory = Number(info.orderRow?.statutory_fee_minor ?? info.applyPayment?.base_fee_minor ?? 0);
     const processing = Number(info.orderRow?.processing_fee_minor ?? info.applyPayment?.facilitation_minor ?? 0);
@@ -701,10 +737,18 @@ partBRouter.get(
     const delivery = Number(info.orderRow?.delivery_fee_minor ?? info.applyPayment?.extra_minor ?? 0);
     const certFeeMinor = Number(info.certFee?.amount_minor ?? 0);
     const grandTotal = statutory + processing + urgent + delivery + certFeeMinor;
-    const paidLabel =
-      info.certFee?.status === "PAID" || info.applyPayment?.status === "PAID" || ["SUBMITTED", "RESUBMITTED", "UNDER_REVIEW", "APPROVED", "ISSUED"].includes(info.r.state)
-        ? `পরিশোধিত (${info.applyPayment?.gateway ?? info.certFee?.payment_method ?? "RECORDED"}) / PAID`
-        : "অপরিশোধিত / PENDING";
+    const isRealPaid =
+      info.certFee?.status === "PAID" ||
+      info.applyPayment?.status === "PAID" ||
+      info.gatewayPayment?.status === "PAID";
+    const paidVia =
+      info.gatewayPayment?.provider ??
+      (info.applyPayment?.status === "PAID" ? info.applyPayment?.gateway : undefined) ??
+      (info.certFee?.status === "PAID" ? info.certFee?.payment_method : undefined) ??
+      "VERIFIED";
+    const paidLabel = isRealPaid
+      ? `পরিশোধিত (${paidVia}) / PAID`
+      : "অপরিশোধিত / PENDING";
     const body = `
       <div class="meta">
         <span>চালান / আবেদন রেফারেন্স: <strong>${esc(info.r.reference)}</strong></span>

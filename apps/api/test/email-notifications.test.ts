@@ -57,7 +57,7 @@ function citizenPayload(n: number) {
   };
 }
 const tokenFromMail = (mail: MailMessage) => {
-  const match = mail.text.match(/verify-email\?token=([a-f0-9]{64})/);
+  const match = mail.text.match(/verify-email#token=([a-f0-9]{64})/);
   assert.ok(match, `verification link present in: ${mail.text}`);
   return match![1];
 };

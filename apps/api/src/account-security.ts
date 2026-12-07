@@ -38,7 +38,7 @@ export async function accountTransaction<T>(
            SELECT 1 FROM staff_memberships m JOIN tenants t ON t.id=m.tenant_id
            WHERE m.user_id=s.user_id AND m.tenant_id=s.tenant_id AND m.active AND t.status='ACTIVE'
          ))`,
-      [actor.userId, actor.csrfToken, user.platform_role],
+      [actor.userId, actor.csrfTokenHash ?? actor.csrfToken, user.platform_role],
     );
     if (!current.rowCount)
       fail(

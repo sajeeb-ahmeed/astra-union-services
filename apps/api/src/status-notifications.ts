@@ -41,10 +41,10 @@ async function citizenContact(tenantId: string, applicationId: string): Promise<
   return transaction(tenantId, async (db) => {
     const row = (
       await db.query(
-        `SELECT u.email AS email, c.contact_mobile AS mobile, a.service_no AS service_no
+        `SELECT COALESCE(u.email, c.contact_email) AS email, c.contact_mobile AS mobile, a.service_no AS service_no
            FROM applications a
            JOIN citizens c ON c.id=a.citizen_id AND c.tenant_id=a.tenant_id
-           JOIN platform_users u ON u.id=c.user_id
+           LEFT JOIN platform_users u ON u.id=c.user_id
           WHERE a.id=$1`,
         [applicationId],
       )

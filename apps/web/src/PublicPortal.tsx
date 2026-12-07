@@ -412,9 +412,11 @@ export function CivicIcon({ index = 0 }: { index?: number }) {
 }
 /** Phase X: consume the email-verification link (or a pasted token) from /verify-email. */
 function EmailVerificationForm() {
-  const [token, setToken] = useState(
-      new URLSearchParams(location.search).get("token") || "",
-    ),
+  const initialToken = () =>
+    new URLSearchParams(location.hash.replace(/^#/, "")).get("token") ||
+    new URLSearchParams(location.search).get("token") ||
+    "";
+  const [token, setToken] = useState(initialToken),
     [status, setStatus] = useState<"idle" | "verifying" | "verified" | "error">("idle"),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
@@ -434,8 +436,8 @@ function EmailVerificationForm() {
     }
   }
   useEffect(() => {
-    const initial = new URLSearchParams(location.search).get("token");
-    if (location.search) history.replaceState({}, "", "/verify-email");
+    const initial = initialToken();
+    if (location.hash || location.search) history.replaceState({}, "", "/verify-email");
     if (initial) void verify(initial);
     // Runs once on mount: a token in the link is consumed immediately.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -521,8 +521,8 @@ export async function collectCitizenNotificationsAndDocs(
   return transaction(auth.tenantId, async (db) => {
     const citizenRow = (
       await db.query(
-        `SELECT id, full_name_bn FROM citizens WHERE user_id = $1 LIMIT 1`,
-        [auth.userId],
+        `SELECT id, full_name_bn FROM citizens WHERE tenant_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT 1`,
+        [auth.tenantId, auth.userId],
       )
     ).rows[0];
     if (!citizenRow) {
@@ -741,27 +741,36 @@ export async function findMatchingOfficesCard(queryText: string): Promise<Extrac
       ].includes(t),
   );
 
-  const allOffices = (
-    await pool.query(
-      `SELECT slug, name_bn, name_en, division, district, upazila, office_type
-       FROM tenants
-       WHERE status = 'ACTIVE' AND verification_status = 'VERIFIED'${officialMode ? " AND demo = false" : ""}
-       ORDER BY created_at DESC, name_en ASC
-       LIMIT 30`,
-    )
-  ).rows;
-
-  const matched =
-    tokens.length > 0
-      ? allOffices.filter((o) => {
-          const hay = `${o.name_bn} ${o.name_en} ${o.division} ${o.district} ${o.upazila} ${o.slug}`
-            .normalize("NFC")
-            .toLowerCase();
-          return tokens.some((t) => hay.includes(t));
-        })
+  const officialFilter = officialMode ? " AND demo = false" : "";
+  const patterns = tokens.map((t) => `%${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+  let matched =
+    patterns.length > 0
+      ? (
+          await pool.query(
+            `SELECT slug, name_bn, name_en, division, district, upazila, office_type
+             FROM tenants
+             WHERE status = 'ACTIVE' AND verification_status = 'VERIFIED'${officialFilter}
+               AND (name_bn ILIKE ANY($1) OR name_en ILIKE ANY($1) OR division ILIKE ANY($1)
+                    OR district ILIKE ANY($1) OR upazila ILIKE ANY($1) OR slug ILIKE ANY($1))
+             ORDER BY name_en ASC, created_at DESC
+             LIMIT 4`,
+            [patterns],
+          )
+        ).rows
       : [];
+  if (matched.length === 0) {
+    matched = (
+      await pool.query(
+        `SELECT slug, name_bn, name_en, division, district, upazila, office_type
+         FROM tenants
+         WHERE status = 'ACTIVE' AND verification_status = 'VERIFIED'${officialFilter}
+         ORDER BY created_at DESC, name_en ASC
+         LIMIT 4`,
+      )
+    ).rows;
+  }
 
-  const chosen = (matched.length > 0 ? matched : allOffices).slice(0, 4);
+  const chosen = matched;
   return {
     type: "offices",
     query: queryText.trim().slice(0, 80),

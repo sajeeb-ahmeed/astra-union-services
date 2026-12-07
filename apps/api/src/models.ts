@@ -112,3 +112,7 @@ export function fail(status: number, code: string, message: string): never {
 export function fieldFail(status: number, code: string, message: string, field: string): never {
   throw new ApiError(status, code, message, undefined, field);
 }
+export function isPointsInsufficientError(error: unknown): boolean {
+  const err = error as { code?: unknown; hint?: unknown } | null;
+  return err?.code === "P0001" && err?.hint === "POINTS_INSUFFICIENT";
+}

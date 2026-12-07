@@ -196,11 +196,13 @@ class ModuleBoundary extends Component<
   componentDidMount() {
     addEventListener("hashchange", this.onNavigate);
     addEventListener("popstate", this.onNavigate);
+    addEventListener("astra:navigate", this.onNavigate);
   }
 
   componentWillUnmount() {
     removeEventListener("hashchange", this.onNavigate);
     removeEventListener("popstate", this.onNavigate);
+    removeEventListener("astra:navigate", this.onNavigate);
   }
 
   componentDidUpdate(prevProps: { resetKey?: string }) {

@@ -1583,8 +1583,8 @@ aiSupportRouter.post(
                     mother_name_bn, mother_name_en, spouse_name_bn, spouse_name_en, gender, religion,
                     occupation, marital_status, address_bn, address_en, village_bn, village_en,
                     post_office, post_code, contact_mobile, contact_email, nid_cipher, birth_reg_cipher
-             FROM citizens WHERE user_id = $1 LIMIT 1`,
-            [a.userId],
+             FROM citizens WHERE tenant_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT 1`,
+            [a.tenantId, a.userId],
           )
         ).rows[0];
         if (cRow) {
@@ -1783,7 +1783,13 @@ aiSupportRouter.post(
         }
       }
     } catch (e: any) {
-      if (e?.code === "AI_NOT_CONFIGURED" || e?.code === "AI_AUTH_FAILED") throw e;
+      if (e?.code === "AI_NOT_CONFIGURED" || e?.code === "AI_AUTH_FAILED") {
+        fail(
+          503,
+          e.code,
+          "AI সহায়ক এই মুহূর্তে প্রস্তুত নয়; অনুগ্রহ করে প্রোফাইলের তথ্য যাচাই করুন বা ম্যানুয়ালি পূরণ করুন। / AI assistant is not available right now; please use profile suggestions or fill fields manually.",
+        );
+      }
     }
 
     const byField = new Map<
