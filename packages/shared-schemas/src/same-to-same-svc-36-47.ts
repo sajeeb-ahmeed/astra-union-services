@@ -275,6 +275,38 @@ export function svc42VersionB(schema: FormSchema): FormSchema {
   return setStepped(replaceSections(schema, [tab1, tab2, tab3, createStepOf(schema)]));
 }
 
+// ---- svc42 বাড়ি fields (BUG-11, owner product decision 8 Dec 2026) ----
+// Md ordered two fields on the Trade Licence form: "আপনার বাড়ি" and
+// "বাড়ি কি নামে পরিচিত". DELIBERATE DEVIATION from Prottoyon: the
+// Prottoyon capture has neither field (its svc42 asks প্রতিষ্ঠানের
+// গ্রাম/হোল্ডিং/এলাকা), so this does NOT restore parity — it overrides
+// the same-to-same freeze for these two fields only, per Md's decision.
+// Spec assumed from Md's labels only (ids/type/optional/tab/EN labels
+// need Md's confirmation before merge): optional text inputs in Tab 3
+// (address_info) after প্রতিষ্ঠানের গ্রাম/হোল্ডিং/এলাকা, maxLength 150
+// like the neighbouring address text fields. Applied on top of v11 as
+// v12 (buildSvc42HouseFieldsVersion in same-to-same.ts); v11 stays
+// published for pinned applications. কর অর্থবছর / সম্পত্তির বিবরণ are
+// NOT removed here — operational v11 never asked them (fiscal_year was
+// removed in Version B; সম্পত্তির বিবরণ belongs to svc1).
+
+export const SVC42_HOUSE_FIELD_IDS: readonly string[] = [
+  "house_name",
+  "house_known_as",
+];
+
+export function svc42HouseFields(schema: FormSchema): FormSchema {
+  return addFields(
+    schema,
+    "address_info",
+    [
+      text("house_name", "আপনার বাড়ি", "Your house"),
+      text("house_known_as", "বাড়ি কি নামে পরিচিত", "What is the house known as"),
+    ],
+    "business_village_en",
+  );
+}
+
 // ---- svc43 ভোটার তালিকায় নাম অন্তর্ভুক্তির প্রত্যয়ন (Voter List Inclusion) ----
 
 function svc43(schema: FormSchema): FormSchema {

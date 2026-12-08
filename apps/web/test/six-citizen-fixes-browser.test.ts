@@ -512,14 +512,14 @@ test(
         await pWm.emulateMedia({ media: "print" });
 
         const normalHtml = renderCertificateHtml(mkInput(12), "data:image/png;base64,AAAA");
-        assert.ok(normalHtml.includes('style="opacity:0.18"'));
+        assert.ok(normalHtml.includes('style="opacity:0.25"')); // R30 BUG-10: watermark deepened 0.18 -> 0.25
         await pWm.setContent(normalHtml, { waitUntil: "load" });
-        await pWm.screenshot({ path: path.join(proofDir, "issue5-watermark-normal-018.png"), fullPage: true });
+        await pWm.screenshot({ path: path.join(proofDir, "issue5-watermark-normal-025.png"), fullPage: true });
 
         const tradeHtml = renderCertificateHtml(mkInput(42), "data:image/png;base64,AAAA");
-        assert.ok(tradeHtml.includes('style="opacity:0.15"'));
+        assert.ok(tradeHtml.includes('style="opacity:0.20"')); // R30 BUG-10: watermark deepened 0.15 -> 0.20
         await pWm.setContent(tradeHtml, { waitUntil: "load" });
-        await pWm.screenshot({ path: path.join(proofDir, "issue5-watermark-trade-015.png"), fullPage: true });
+        await pWm.screenshot({ path: path.join(proofDir, "issue5-watermark-trade-020.png"), fullPage: true });
         await ctxWm.close();
       } finally {
         if (prevMode === undefined) delete process.env.ISSUANCE_MODE;

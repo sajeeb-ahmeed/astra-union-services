@@ -72,16 +72,24 @@ test("S-004: two limiter instances share one budget (simulated separate processe
 });
 
 test("S-004: the window resets after it expires", async () => {
+  // Flake fix (CI #469): windows are wall-clock aligned, so three
+  // rapid consumes straddling a 1-second boundary put the third in a
+  // fresh window (allowed) and flaked the denial assertion. Drive the
+  // limiter's clock seam instead: all three consumes share one frozen
+  // window, then the clock advances past expiry. Production window
+  // alignment is intentional and untouched.
+  let now = Math.floor(Date.now() / 1000) * 1000;
   const limiter = createSharedRateLimiter({
     pool,
     limit: 2,
     windowMs: 1000,
     keyPrefix: prefix,
+    clock: () => now,
   });
   assert.equal((await limiter.consume("window")).allowed, true);
   assert.equal((await limiter.consume("window")).allowed, true);
   assert.equal((await limiter.consume("window")).allowed, false);
-  await new Promise((r) => setTimeout(r, 1100));
+  now += 1100;
   const afterWindow = await limiter.consume("window");
   assert.equal(afterWindow.allowed, true);
   assert.equal(afterWindow.count, 1, "the expired window resets to 1");

@@ -595,7 +595,7 @@ test("GEO-FORM: v3 location selectors reject cross-parent codes server-side and 
   // Owner decisions (30 Nov 2026): service 42 is submittable again
   // (Version B), so it rejoins 36 here; 41 stays out (its order-policy
   // path is covered by ALL47-01/02).
-  const GEO_VERSIONS: Record<number, number> = { 36: 8, 42: 11 };
+  const GEO_VERSIONS: Record<number, number> = { 36: 8, 42: 12 };
   for (const no of [36, 42]) {
     // CERT-REFINE-01 published v4 of these services on top of the
     // geography v3, and QAFIX-01 published v5; QAFIX-07 published v6
@@ -605,7 +605,8 @@ test("GEO-FORM: v3 location selectors reject cross-parent codes server-side and 
     // unchanged). REFMATCH published one more version for each (the
     // reference's business-address tab keeps the location selector).
     // SAME-TO-SAME published v8 (36) / v9 (42); svc42 VERSION B is v10;
-    // the কর অঞ্চল placement correction is v11 (selector unchanged).
+    // the কর অঞ্চল placement correction is v11 (selector unchanged);
+    // R30 BUG-11 published v12 for service 42 (বাড়ি fields, selector unchanged).
     assert.equal(getServiceSchema(no).version, GEO_VERSIONS[no]);
     const payload = getDemoPayload(no);
     // Shape-valid codes from two different districts: only the database can catch this.

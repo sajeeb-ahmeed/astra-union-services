@@ -79,10 +79,22 @@ function CertificateVerification({
         if (active) setVerification(result);
       })
       .catch(() => {
-        if (active)
-          setPublicError(
-            "Certificate not found. The verification link may be invalid.",
-          );
+        if (!active) return;
+        // R30 (MINOR 7g): the not-found message is worded for what was
+        // actually typed — a certificate NUMBER gets a number-worded
+        // message, a QR/link token gets the link-worded one — in the
+        // reader's language, never hardcoded English.
+        setPublicError(
+          certificateNumber
+            ? choose({
+                bn: "এই সনদ নম্বরে কোনো সনদ পাওয়া যায়নি। নম্বরটি আবার যাচাই করে লিখুন।",
+                en: "No certificate was found for this certificate number. Please check the number and try again.",
+              })
+            : choose({
+                bn: "সনদ পাওয়া যায়নি। যাচাই লিংকটি ভুল বা মেয়াদোত্তীর্ণ হতে পারে।",
+                en: "Certificate not found. The verification link may be invalid.",
+              }),
+        );
       });
     return () => {
       active = false;

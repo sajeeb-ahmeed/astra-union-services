@@ -26,6 +26,10 @@ export function FeesPage({
   const [language] = useLanguage();
   const [summaries, setSummaries] = useState<Map<number, ServiceOfficeSummary> | null>(null);
   const [offices, setOffices] = useState<any[]>([]);
+  // R30 (BUG-6c): the picker had no loading state — while /offices was
+  // still pending the section simply did not exist.
+  const [officesLoaded, setOfficesLoaded] = useState(false);
+  const [officesError, setOfficesError] = useState("");
   const [officeSlug, setOfficeSlug] = useState("");
   const [officeDetail, setOfficeDetail] = useState<any>(null);
   const [error, setError] = useState("");
@@ -38,9 +42,17 @@ export function FeesPage({
     void (async () => {
       try {
         const result = await api("/offices?pageSize=100");
-        if (active) setOffices(items(result));
-      } catch {
-        /* The chart above still renders from summaries; the picker just stays empty. */
+        if (active) {
+          setOffices(items(result));
+          setOfficesLoaded(true);
+        }
+      } catch (e) {
+        // The chart above still renders from summaries; the picker shows
+        // the failure instead of staying silently empty.
+        if (active) {
+          setOfficesError((e as Error).message);
+          setOfficesLoaded(true);
+        }
       }
     })();
     return () => {
@@ -70,17 +82,39 @@ export function FeesPage({
     };
   }, [officeSlug]);
 
+  // R30 (BUG-1): the chart row shows the full breakdown — chairman
+  // service fee + owner system fee = total payable — never the service
+  // leg alone as if it were the total. The range is a CROSS-OFFICE
+  // range (the table heading says so); one office's own price is in
+  // the picker table below.
   const feeText = (row: ServiceOfficeSummary | undefined) => {
     if (!row)
       return choose({
         bn: "অফিস এখনও ফি প্রকাশ করেনি",
         en: "Fee not yet published by the office",
       });
-    return row.feeMinMinor === row.feeMaxMinor
-      ? taka(row.feeMinMinor)
-      : `${taka(row.feeMinMinor)} – ${taka(row.feeMaxMinor)}`;
+    const range = (lo: number, hi: number) =>
+      lo === hi ? taka(lo) : `${taka(lo)} – ${taka(hi)}`;
+    if (row.systemFeeSource == null) {
+      // Legacy response shape without the resolver's system leg: show
+      // the service-fee range only, without claiming a total.
+      return range(row.feeMinMinor, row.feeMaxMinor);
+    }
+    const systemMinor =
+      language === "bn" ? row.systemFeeBnMinor : row.systemFeeEnMinor;
+    const totalLo =
+      language === "bn" ? row.totalFeeBnMinMinor : row.totalFeeEnMinMinor;
+    const totalHi =
+      language === "bn" ? row.totalFeeBnMaxMinor : row.totalFeeEnMaxMinor;
+    return choose({
+      bn: `সেবা ফি ${range(row.feeMinMinor, row.feeMaxMinor)} + সিস্টেম ফি ${taka(systemMinor)} = মোট ${range(totalLo, totalHi)}`,
+      en: `Service fee ${range(row.feeMinMinor, row.feeMaxMinor)} + system fee ${taka(systemMinor)} = total ${range(totalLo, totalHi)}`,
+    });
   };
   const daysText = (row: ServiceOfficeSummary | undefined) => {
+    // R30 (BUG-6c): while the summaries are still loading the days cell
+    // shows "…" like the fee cell — "—" here used to read as "no data".
+    if (summaries === null) return "…";
     if (!row || row.daysMin == null) return "—";
     const min = row.daysMin;
     const max = row.daysMax ?? min;
@@ -97,12 +131,20 @@ export function FeesPage({
     <section className="panel fees-page">
       <h1>{choose({ bn: "সনদ ফি চার্ট", en: "Certificate fee chart" })}</h1>
       <p>{choose(FEE_HONESTY)}</p>
+      {/* R30 (BUG-1): the scope label — this chart is the cross-office
+          range; the office picker below shows one office's own price. */}
+      <p>
+        {choose({
+          bn: "নিচের চার্টটি সব অফিসের পরিসর (cross-office) — একই সেবার ফি অফিসভেদে আলাদা হতে পারে। প্রতিটি ফি-তে সেবা ফি ও সিস্টেম ফির ভাঙন দেওয়া আছে।",
+          en: "The chart below is the cross-office range — the same service can cost differently at different offices. Every fee shows its service-fee + system-fee breakdown.",
+        })}
+      </p>
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th scope="col">{choose({ bn: "সেবা", en: "Service" })}</th>
-              <th scope="col">{choose({ bn: "প্রকাশিত ফি", en: "Published fee" })}</th>
+              <th scope="col">{choose({ bn: "প্রকাশিত ফি (সব অফিসের পরিসর)", en: "Published fee (cross-office range)" })}</th>
               <th scope="col">{choose({ bn: "সেবা প্রদানের সময়", en: "Service time" })}</th>
             </tr>
           </thead>
@@ -136,36 +178,64 @@ export function FeesPage({
           en: "Each service page shows the fee, urgent surcharge, delivery charges and required documents per office.",
         })}
       </p>
-      {offices.length > 0 && (
-        <section className="fees-office-picker">
-          <h2>{choose({ bn: "অফিস অনুযায়ী ফি দেখুন", en: "See fees by office" })}</h2>
-          <label htmlFor="fees-office-select">
-            {choose({ bn: "অফিস বেছে নিন", en: "Choose an office" })}
-            <select
-              id="fees-office-select"
-              value={officeSlug}
-              onChange={(e) => setOfficeSlug(e.target.value)}
-            >
-              <option value="">
-                {choose({ bn: "অফিস বেছে নিন…", en: "Choose an office…" })}
-              </option>
-              {offices.map((o) => (
-                <option key={o.slug} value={o.slug}>
-                  {choose({ bn: o.nameBn ?? o.name_bn, en: o.nameEn ?? o.name_en })}
+      <section className="fees-office-picker">
+        <h2>{choose({ bn: "অফিস অনুযায়ী ফি দেখুন", en: "See fees by office" })}</h2>
+        {/* R30 (BUG-1): scope label — the table below is THIS office's
+            own price, not the cross-office range above. */}
+        <p>
+          {choose({
+            bn: "এই অংশে দেখানো ফি একটি অফিসের নিজস্ব ফি — সব অফিসের পরিসর নয়।",
+            en: "The fees in this section are one office's own prices — not the cross-office range.",
+          })}
+        </p>
+        {!officesLoaded ? (
+          <p role="status">
+            {choose({
+              bn: "অফিসের তালিকা লোড হচ্ছে…",
+              en: "Loading the office list…",
+            })}
+          </p>
+        ) : officesError ? (
+          <p role="alert" className="notice error">
+            {officesError}
+          </p>
+        ) : offices.length === 0 ? (
+          <p>
+            {choose({
+              bn: "কোনো অফিস পাওয়া যায়নি।",
+              en: "No offices found.",
+            })}
+          </p>
+        ) : (
+          <>
+            <label htmlFor="fees-office-select">
+              {choose({ bn: "অফিস বেছে নিন", en: "Choose an office" })}
+              <select
+                id="fees-office-select"
+                value={officeSlug}
+                onChange={(e) => setOfficeSlug(e.target.value)}
+              >
+                <option value="">
+                  {choose({ bn: "অফিস বেছে নিন…", en: "Choose an office…" })}
                 </option>
-              ))}
-            </select>
-          </label>
-          {error && (
-            <p role="alert" className="notice error">
-              {error}
-            </p>
-          )}
-          {officeDetail?.services && (
-            <ServicePriceList services={officeDetail.services} />
-          )}
-        </section>
-      )}
+                {offices.map((o) => (
+                  <option key={o.slug} value={o.slug}>
+                    {choose({ bn: o.nameBn ?? o.name_bn, en: o.nameEn ?? o.name_en })}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {error && (
+              <p role="alert" className="notice error">
+                {error}
+              </p>
+            )}
+            {officeDetail?.services && (
+              <ServicePriceList services={officeDetail.services} />
+            )}
+          </>
+        )}
+      </section>
     </section>
   );
 }

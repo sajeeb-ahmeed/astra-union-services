@@ -1,10 +1,11 @@
 import express from "express";
 import { z } from "zod";
-import { pool } from "./db.js";
+import { pool, transaction } from "./db.js";
 import { fail } from "./models.js";
 import { certificateFeeSettings, certificateLanguagesInput } from "./certificate-fees.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
-import { DEFAULT_PLATFORM_FEE_MINOR, quotePlatformFee } from "./platform-fee.js";
+import { DEFAULT_PLATFORM_FEE_MINOR } from "./platform-fee.js";
+import { quoteTotalFee, resolveSoleVerifiedOffice } from "./fee-resolver.js";
 import { chargeSettings, saveChargeSettings } from "./charge-settings.js";
 import { invalidateAiGroundingIndex } from "./ai-index.js";
 import type { Auth } from "./app.js";
@@ -311,9 +312,14 @@ platformFeeRouter.patch(
 );
 
 /**
- * Public quote (guests, office finder, AI): the platform fee for a service
- * and language, optionally for one union (by slug) and with a code. Codes are
- * checked but never listed; an invalid code just returns its reason.
+ * Public quote (guests, office finder, AI): the TOTAL fee for a service
+ * and language — chairman service fee + owner system fee — optionally for
+ * one union (by slug) and with a code. Codes are checked but never listed;
+ * an invalid code just returns its reason. With no office, the single
+ * VERIFIED office answers when there is exactly one (fee-resolver.ts);
+ * otherwise published:false and null totals — the fee is not published
+ * yet, never an invented number. R30 (2026-12-08): this used to quote
+ * the platform fee only as if it were the total.
  */
 export const publicPlatformFeeRouter = express.Router();
 
@@ -331,21 +337,60 @@ publicPlatformFeeRouter.get(
       .strict()
       .parse(req.query);
     let tenantId: string | null = null;
+    let officeSlug: string | null = null;
     if (q.office) {
-      tenantId = (await pool.query("SELECT id FROM tenants WHERE slug=$1 AND status='ACTIVE'", [q.office])).rows[0]?.id ?? null;
-      if (!tenantId) fail(404, "OFFICE_NOT_FOUND", "Union office not found.");
+      const row = (
+        await pool.query(
+          "SELECT id, slug FROM tenants WHERE slug=$1 AND status='ACTIVE' AND verification_status='VERIFIED'",
+          [q.office],
+        )
+      ).rows[0];
+      if (!row) fail(404, "OFFICE_NOT_FOUND", "Union office not found.");
+      tenantId = row.id;
+      officeSlug = row.slug;
+    } else {
+      // Guest default: the single VERIFIED office, when there is exactly one.
+      const sole = await resolveSoleVerifiedOffice(pool);
+      if (sole) {
+        tenantId = sole.id;
+        officeSlug = sole.slug;
+      }
     }
-    const quote = await quotePlatformFee(pool, {
-      tenantId,
-      serviceNo: q.serviceNo,
-      languages: q.languages,
-      code: q.code ?? null,
-    });
+    // RLS: chairman_service_fees and service_order_policies are FORCE
+    // RLS with a tenant_scope policy (tenant_id = astra.tenant_id). The
+    // raw pool carries no tenant context, so the bridge reads as "no row"
+    // and the fee would wrongly report NOT_PUBLISHED. Quote inside the
+    // tenant's transaction whenever a tenant is known.
+    const quote = tenantId
+      ? await transaction(tenantId, (db) =>
+          quoteTotalFee(db, {
+            tenantId,
+            serviceNo: q.serviceNo,
+            languages: q.languages,
+            officeSlug,
+            code: q.code ?? null,
+          }),
+        )
+      : await quoteTotalFee(pool, {
+          tenantId,
+          serviceNo: q.serviceNo,
+          languages: q.languages,
+          officeSlug,
+          code: q.code ?? null,
+        });
     res.json({
       serviceNo: quote.serviceNo,
       languages: quote.languages,
-      source: quote.source,
-      baseMinor: quote.baseMinor,
+      scope: quote.scope,
+      officeSlug: quote.officeSlug,
+      published: quote.published,
+      serviceFeeMinor: quote.serviceFeeMinor,
+      serviceFeeSource: quote.serviceFeeSource,
+      charterDays: quote.charterDays,
+      systemFeeMinor: quote.systemBaseMinor,
+      systemFeeSource: quote.systemFee.source,
+      source: quote.systemFee.source,
+      baseMinor: quote.published ? quote.serviceFeeMinor! + quote.systemBaseMinor : null,
       discountMinor: quote.discountMinor,
       totalMinor: quote.totalMinor,
       codeApplied: quote.code ? { code: quote.code.code, kind: quote.code.kind } : null,

@@ -4,23 +4,33 @@ import { certificateFeeSettings, type CertificateLanguages } from "./certificate
 import { chargeSettings } from "./charge-settings.js";
 
 /**
- * Part B (Md, 3 Dec 2026): the ONE place that answers "what platform fee does
- * this application pay?". The citizen fee step, the submit charge and the AI
- * assistant's fee answers all call it, so they can never disagree.
+ * Part B (Md, 3 Dec 2026), fee model superseded 2026-12-08 (R30 live-QA
+ * bugfix): this module answers the OWNER's SYSTEM fee only — the fee for
+ * applying for a certificate, one value for the system, set from the owner
+ * dashboard. The chairman's service fee is a separate leg, resolved by
+ * fee-resolver.ts; total payable = service fee + system fee.
  *
  * Price per certificate language (both languages = two certificates):
  *   1. owner's union override  — owner_union_fee_overrides (migration 104)
- *   2. owner's per-service fee — service_fee_schedules (migration 097),
- *                                fee + facilitation per language, extra once
- *   3. owner's global fee      — platform_settings certificate_fee_{bn,en}_minor
- *   4. otherwise the global default: 15 BDT per language (Md's decision)
+ *   2. owner's global fee      — platform_settings certificate_fee_{bn,en}_minor
+ *   3. otherwise the global default: 15 BDT per language (Md's decision,
+ *      kept as the system-fee fallback so citizen submits keep working
+ *      until the owner saves the fee explicitly — STOP-point S4; the
+ *      source is always labelled "global_default", never hidden)
  * A coupon or subscription code issued by the owner (platform_fee_codes)
  * then takes its discount off that price. Union statutory/office fees
- * (service_order_policies) are a separate line and are not included here.
+ * (service_order_policies / chairman_service_fees) are a separate line
+ * and are not included here.
+ *
+ * SUPERSEDED 2026-12-08: the owner's per-service fee
+ * (service_fee_schedules, migration 097 — "৳10 for all 47") used to sit
+ * between the override and the global fee. It is no longer read on the
+ * citizen path: the chairman's value is the service-fee source. The
+ * table stays for owner history only.
  */
 export const DEFAULT_PLATFORM_FEE_MINOR = 1500;
 
-export type PlatformFeeSource = "union_override" | "service_schedule" | "global" | "global_default" | "disabled";
+export type PlatformFeeSource = "union_override" | "global" | "global_default" | "disabled";
 
 export type FeeCodeInfo = {
   code: string;
@@ -60,11 +70,10 @@ export function normalizeFeeCode(raw: unknown): string | null {
   return v ? v : null;
 }
 
-/** The per-language price before any code, and where it came from. */
+/** The per-language price before any code, and where it came from. The system fee is one value per union (or platform-wide) — never per service. */
 export async function basePlatformFee(
   db: Query,
   tenantId: string | null,
-  serviceNo: number,
 ): Promise<{ source: PlatformFeeSource; bnMinor: number; enMinor: number; extraMinor: number; commissionBps: number }> {
   // Add-on 3: the owner can switch the platform fee off globally or per union.
   const off = { source: "disabled" as const, bnMinor: 0, enMinor: 0, extraMinor: 0, commissionBps: 0 };
@@ -83,15 +92,10 @@ export async function basePlatformFee(
         commissionBps: 0,
       };
   }
-  const s = (await db.query("SELECT * FROM service_fee_schedules WHERE service_no=$1", [serviceNo])).rows[0];
-  if (s)
-    return {
-      source: "service_schedule",
-      bnMinor: Number(s.fee_bn_minor) + Number(s.facilitation_minor),
-      enMinor: Number(s.fee_en_minor) + Number(s.facilitation_minor),
-      extraMinor: Number(s.extra_minor),
-      commissionBps: Number(s.commission_bps),
-    };
+  // R30 (2026-12-08): the per-service schedule leg is GONE — the owner-managed
+  // service_fee_schedules table is superseded as a fee source (the chairman's
+  // value is the service-fee source now; fee-resolver.ts). The system fee is
+  // the owner's global value (or a per-union override), never per service.
   const g = await certificateFeeSettings(db);
   if (g.configured) return { source: "global", bnMinor: g.feeBnMinor, enMinor: g.feeEnMinor, extraMinor: 0, commissionBps: 0 };
   return {
@@ -166,7 +170,7 @@ export async function quotePlatformFee(
     lockCode?: boolean;
   },
 ): Promise<PlatformFeeQuote> {
-  const base = await basePlatformFee(db, input.tenantId, input.serviceNo);
+  const base = await basePlatformFee(db, input.tenantId);
   const perLang =
     input.languages === "bn"
       ? base.bnMinor

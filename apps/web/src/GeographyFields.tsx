@@ -67,17 +67,46 @@ const levels = [
   { key: "wardCode", endpoint: "wards", id: "ward", label: "ওয়ার্ড / Ward" },
 ] as const;
 const lookupCache = new Map<string, Promise<Place[]>>();
+
+/**
+ * R30 (BUG-6d): a geography lookup must never hang the form — every
+ * request aborts after GEOGRAPHY_TIMEOUT_MS, and the division level has
+ * a bundled fallback. The 8 divisions are the pinned dataset
+ * (the pinned divisions dataset the API serves), so the
+ * fallback cannot disagree with live data; it only keeps the first
+ * dropdown usable while the network is down. A failed lookup is never
+ * cached, so Retry re-attempts the live endpoint. Deeper levels have
+ * no bundled data — they surface "could not load locations" + Retry,
+ * which the select already renders.
+ */
+const GEOGRAPHY_TIMEOUT_MS = 8000;
+export const GEOGRAPHY_DIVISION_FALLBACK: Place[] = [
+  { code: "div-01", nameEn: "Dhaka", nameBn: "ঢাকা" },
+  { code: "div-02", nameEn: "Chattogram", nameBn: "চট্টগ্রাম" },
+  { code: "div-03", nameEn: "Rajshahi", nameBn: "রাজশাহী" },
+  { code: "div-04", nameEn: "Khulna", nameBn: "খুলনা" },
+  { code: "div-05", nameEn: "Barishal", nameBn: "বরিশাল" },
+  { code: "div-06", nameEn: "Sylhet", nameBn: "সিলেট" },
+  { code: "div-07", nameEn: "Rangpur", nameBn: "রংপুর" },
+  { code: "div-08", nameEn: "Mymensingh", nameBn: "ময়মনসিংহ" },
+];
 function lookup(path: string): Promise<Place[]> {
   let promise = lookupCache.get(path);
   if (!promise) {
     if (lookupCache.size >= 384)
       lookupCache.delete(lookupCache.keys().next().value!);
-    promise = api<{ items: Place[] }>(path)
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), GEOGRAPHY_TIMEOUT_MS);
+    promise = api<{ items: Place[] }>(path, "GET", undefined, {
+      signal: controller.signal,
+    })
       .then((response) => response.items)
       .catch((error) => {
         lookupCache.delete(path);
+        if (path === "/geography/divisions") return [...GEOGRAPHY_DIVISION_FALLBACK];
         throw error;
-      });
+      })
+      .finally(() => clearTimeout(timer));
     lookupCache.set(path, promise);
   }
   return promise;

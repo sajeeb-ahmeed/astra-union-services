@@ -9,10 +9,16 @@ import { closePdfBrowser } from "../src/pdf.js";
 import { buildFeeCardForService } from "../src/ai-context.js";
 
 /**
- * Part B (Md, 3 Dec 2026): one owner-controlled platform fee, per certificate
- * language — union override → per-service → global (default ৳15), minus an
- * owner coupon / subscription code. The fee step (fee-preview), the submit
- * charge and the public quote must agree in every case.
+ * Part B (Md, 3 Dec 2026), fee model superseded 2026-12-08 (R30): the total
+ * is the chairman's service fee + the owner's system fee. The system fee is
+ * one owner-controlled value per certificate language — union override →
+ * global (default ৳15), minus an owner coupon / subscription code — and the
+ * chairman's fee comes from chairman_service_fees, or the latest order
+ * policy as a migration bridge. The old owner per-service schedule
+ * (service_fee_schedules) no longer feeds any figure here. The fee step
+ * (fee-preview), the submit charge and the public quote must agree in
+ * every case; when the chairman has published no fee, every surface says
+ * NOT_PUBLISHED instead of inventing one.
  */
 type Session = { cookie: string; csrf: string; user: any };
 const run = randomUUID().slice(0, 8);
@@ -23,7 +29,7 @@ let owner: Session;
 const SERVICE = 45;
 let feesBefore: any = null;
 let scheduleBefore: any = null;
-type Office = { tenant: any; admin: Session; staff: Session; citizen: Session; citizenId: string };
+type Office = { tenant: any; admin: Session; approver: Session; staff: Session; citizen: Session; citizenId: string };
 let office: Office;
 let other: Office;
 
@@ -82,6 +88,15 @@ async function buildOffice(slug: string): Promise<Office> {
   );
   assert.equal(u.status, 201, JSON.stringify(u.body));
   const staff = await login(`staff@${slug}.test`);
+  // R30: the union Chairman (approver) sets the service fee from his profile.
+  const ap = await req(
+    "POST",
+    "/admin/users",
+    { email: `chairman@${slug}.test`, displayName: "Test chairman", password, role: "approver" },
+    adminSession,
+  );
+  assert.equal(ap.status, 201, JSON.stringify(ap.body));
+  const approver = await login(`chairman@${slug}.test`);
   const email = `citizen-${slug}@synthetic.test`;
   const signup = await req("POST", "/auth/signup", {
     email,
@@ -101,7 +116,7 @@ async function buildOffice(slug: string): Promise<Office> {
   // The office-credit charge at submit is a separate bill (office ↔ platform);
   // per-certificate billing keeps it out of these platform-fee checks.
   await admin.query("UPDATE tenants SET billing_mode='PER_CERTIFICATE' WHERE id=$1", [created.body.id]);
-  return { tenant: created.body, admin: adminSession, staff, citizen, citizenId };
+  return { tenant: created.body, admin: adminSession, approver, staff, citizen, citizenId };
 }
 async function draft(o: Office, language: "bn" | "en" | "bilingual") {
   const created = await req(
@@ -171,22 +186,38 @@ after(async () => {
   }
 });
 
-test("PFEE-01: with nothing set, the platform fee is the ৳15 default per language — preview, public quote and submit agree", async () => {
+test("PFEE-01 (R30): with no chairman fee published, every surface says NOT_PUBLISHED — the system fee is shown on its own, never as the total", async () => {
   const p = await preview(office);
+  // The system leg is still the ৳15 default per language (source labelled).
   assert.equal(p.platformFee.bn.totalMinor, 1500);
   assert.equal(p.platformFee.en.totalMinor, 1500);
   assert.equal(p.platformFee.bilingual.totalMinor, 3000, "both languages = two certificates");
   assert.equal(p.platformFee.bn.source, "global_default");
-  assert.equal(p.breakdowns.bilingual.totalMinor, 3000, "the admin fee step reads the same numbers");
+  // ...but the TOTAL is not published: no chairman fee, no policy bridge.
+  assert.equal(p.breakdowns.bn.published, false);
+  assert.equal(p.breakdowns.bn.serviceFeeMinor, null);
+  assert.equal(p.breakdowns.bn.totalMinor, null);
+  assert.equal(p.breakdowns.bilingual.totalMinor, null);
+  assert.equal(p.breakdowns.bn.scope, "office");
   const pub = await req("GET", `/public/platform-fee?serviceNo=${SERVICE}&languages=bilingual`);
   assert.equal(pub.status, 200, JSON.stringify(pub.body));
-  assert.equal(pub.body.totalMinor, 3000);
-  // Part A #2: the AI assistant reads the same configured fee (never 0).
+  assert.equal(pub.body.published, false, "no single verified office can attribute a fee to a guest");
+  assert.equal(pub.body.totalMinor, null);
+  assert.equal(pub.body.systemFeeMinor, 3000, "the system leg is still quotable on its own");
+  // Part A #2: the AI assistant reads the same configured fee (never 0) —
+  // as the system leg only, with no invented total.
   const guestCard = await buildFeeCardForService(SERVICE, undefined);
+  assert.equal(guestCard?.published, false);
+  assert.equal(guestCard?.bnTotalBdt, null);
   assert.equal(guestCard?.platformBnBdt, 15);
   assert.equal(guestCard?.platformBilingualBdt, 30);
   assert.equal(guestCard?.feeSource, "global_default");
   assert.equal(guestCard?.officeBn, undefined, "a guest is never shown another union's office fees");
+  // The submit still charges the owner system leg (the order snapshot
+  // carries no office fee without a policy). NOTE: the submit snapshot
+  // still reads service_order_policies directly — when a chairman fee
+  // differs from the policy, the fee step and the submit can disagree
+  // until the policy is re-published (named follow-up, apply-flow work).
   const id = await draft(office, "bilingual");
   const s = await submit(office, id, {});
   assert.equal(s.status, 200, JSON.stringify(s.body));
@@ -195,10 +226,31 @@ test("PFEE-01: with nothing set, the platform fee is the ৳15 default per langu
   assert.equal(row.fee_source, "global_default");
 });
 
-test("PFEE-02: the owner's global fee and a union override apply in order; the other union keeps the global fee", async () => {
+test("PFEE-02 (R30): chairman fee + owner global fee + union override compose into one total; the other union keeps the global fee", async () => {
   const g = await req("PUT", "/owner/certificate-fees", { feeBnMinor: 2000, feeEnMinor: 2500, reason: "QA global fee" }, owner);
   assert.equal(g.status, 200, JSON.stringify(g.body));
   assert.equal((await preview(office)).platformFee.en.totalMinor, 2500);
+  // The chairman sets his union's service fee from his profile (R30 fee model).
+  const set = await req(
+    "PUT",
+    `/chairman/services/${SERVICE}/fee`,
+    { feeMinor: 6000, charterDays: 3, reason: "QA chairman fee" },
+    office.approver,
+  );
+  assert.equal(set.status, 200, JSON.stringify(set.body));
+  assert.equal(set.body.stored.feeMinor, 6000);
+  assert.equal(set.body.stored.charterDays, 3);
+  assert.equal(set.body.effective.source, "chairman");
+  assert.equal(set.body.effective.published, true);
+  const p0 = await preview(office);
+  assert.equal(p0.breakdowns.bn.published, true);
+  assert.equal(p0.breakdowns.bn.serviceFeeMinor, 6000);
+  assert.equal(p0.breakdowns.bn.serviceFeeSource, "chairman");
+  assert.equal(p0.breakdowns.bn.charterDays, 3);
+  assert.equal(p0.breakdowns.bn.systemFeeMinor, 2000);
+  assert.equal(p0.breakdowns.bn.totalMinor, 8000, "chairman ৳60 + system ৳20");
+  assert.equal(p0.breakdowns.en.totalMinor, 8500, "chairman ৳60 + system ৳25");
+  assert.equal(p0.breakdowns.bilingual.totalMinor, 10500, "chairman ৳60 + system ৳20 + ৳25");
   const o = await req(
     "PUT",
     `/owner/platform-fees/unions/${office.tenant.id}`,
@@ -210,15 +262,49 @@ test("PFEE-02: the owner's global fee and a union override apply in order; the o
   assert.equal(p.platformFee.bn.totalMinor, 1000);
   assert.equal(p.platformFee.bilingual.totalMinor, 2200);
   assert.equal(p.platformFee.bn.source, "union_override");
+  assert.equal(p.breakdowns.bn.totalMinor, 7000, "chairman ৳60 + override ৳10");
+  assert.equal(p.breakdowns.bilingual.totalMinor, 8200);
   assert.equal((await preview(other)).platformFee.bn.totalMinor, 2000, "other unions keep the global fee");
+  // Policy bridge: the other union has no chairman fee, but a published
+  // order policy (৳40 + ৳10, 4 days) answers as the migration bridge.
+  const policy = await req(
+    "POST",
+    "/admin/services/45/order-policies",
+    {
+      expectedVersion: 0,
+      reason: "QA bridge policy; not a government tariff",
+      statutoryFeeMinor: 4000,
+      processingFeeMinor: 1000,
+      emergencySurchargeMinor: 0,
+      deliveryFeesMinor: { office_collection: 0, digital_copy: 0 },
+      deliveryModes: ["office_collection"],
+      urgencies: ["normal"],
+      charterDays: 4,
+      requiredDocuments: [],
+    },
+    other.admin,
+  );
+  assert.equal(policy.status, 201, JSON.stringify(policy.body));
+  const pOther = await preview(other);
+  assert.equal(pOther.breakdowns.bn.published, true);
+  assert.equal(pOther.breakdowns.bn.serviceFeeMinor, 5000);
+  assert.equal(pOther.breakdowns.bn.serviceFeeSource, "policy_bridge");
+  assert.equal(pOther.breakdowns.bn.charterDays, 4);
+  assert.equal(pOther.breakdowns.bn.totalMinor, 7000, "bridge ৳50 + global ৳20");
   const citizenAuth = { userId: office.citizen.user.id, tenantId: office.tenant.id, role: "citizen" } as any;
   const ownCard = await buildFeeCardForService(SERVICE, citizenAuth);
   assert.equal(ownCard?.platformBnBdt, 10, "the AI quotes the union override to that union's citizen");
   assert.equal(ownCard?.platformEnBdt, 12);
   assert.equal(ownCard?.feeSource, "union_override");
+  assert.equal(ownCard?.published, true);
+  assert.equal(ownCard?.bnTotalBdt, 70, "chairman ৳60 + override ৳10");
+  assert.equal(ownCard?.charterDays, 3);
   assert.equal((await buildFeeCardForService(SERVICE, undefined))?.platformBnBdt, 20, "guests get the global fee");
   const pub = await req("GET", `/public/platform-fee?serviceNo=${SERVICE}&office=${office.tenant.slug}`);
-  assert.equal(pub.body.totalMinor, 1000);
+  assert.equal(pub.body.published, true);
+  assert.equal(pub.body.scope, "office");
+  assert.equal(pub.body.serviceFeeMinor, 6000);
+  assert.equal(pub.body.totalMinor, 7000, "chairman ৳60 + override ৳10, Bangla");
   const id = await draft(office, "en");
   assert.equal((await submit(office, id, {})).status, 200);
   assert.equal(Number((await payment(id)).platform_fee_minor), 1200);

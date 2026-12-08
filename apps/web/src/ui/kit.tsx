@@ -19,6 +19,14 @@ import "../service-icons.css";
  */
 export function serviceCardMeta(documentCount?: number): { bn: string; en: string } {
   const fee = { bn: "ফি: অফিস অনুযায়ী", en: "Fee: set by each office" };
+  // R30 (BUG-2d): a 0 count is a real answer — this service needs no
+  // document — so it renders an honest line instead of no line at all.
+  // undefined still means "unknown", and stays fee-only.
+  if (documentCount === 0)
+    return {
+      bn: `${fee.bn} · প্রয়োজনীয় নথি: লাগবে না`,
+      en: `${fee.en} · no documents needed`,
+    };
   if (!documentCount || documentCount < 1) return fee;
   return {
     bn: `${fee.bn} · প্রয়োজনীয় নথি: ${localDigits(documentCount, "bn")}টি`,
@@ -47,15 +55,35 @@ export function serviceCardMetaRich(
     feeMaxMinor: number;
     daysMin: number | null;
     daysMax: number | null;
+    /** R30 (BUG-1): the resolver's system leg + totals. Absent on the
+        legacy response shape — then the card shows the service-fee range
+        only and never claims it is a total. */
+    scope?: "cross-office";
+    systemFeeBnMinor?: number;
+    systemFeeEnMinor?: number;
+    systemFeeSource?: string | null;
+    totalFeeBnMinMinor?: number;
+    totalFeeBnMaxMinor?: number;
+    totalFeeEnMinMinor?: number;
+    totalFeeEnMaxMinor?: number;
   } | null,
 ): { bn: string; en: string } {
+  // R30 (BUG-2c/d): the count is the number of attachment KINDS in the
+  // form (serviceFormFacts().documents.length — distinct attachment
+  // fields, repeatable attachment groups counted once). 0 is a real
+  // answer ("no document needed"), not a missing line.
   const docs =
-    documentCount && documentCount >= 1
+    documentCount === 0
       ? {
-          bn: `প্রয়োজনীয় নথি: ${localDigits(documentCount, "bn")}টি`,
-          en: `documents needed: ${documentCount}`,
+          bn: "প্রয়োজনীয় নথি: লাগবে না",
+          en: "no documents needed",
         }
-      : null;
+      : documentCount && documentCount >= 1
+        ? {
+            bn: `প্রয়োজনীয় নথি: ${localDigits(documentCount, "bn")}টি`,
+            en: `documents needed: ${documentCount}`,
+          }
+        : null;
   if (!summary) {
     // HOME-REDESIGN-01: "not yet published by any office" on every card
     // read as an empty platform. The fact that matters to the citizen is
@@ -68,16 +96,54 @@ export function serviceCardMetaRich(
       ? { bn: `${base.bn} · ${docs.bn}`, en: `${base.en} · ${docs.en}` }
       : base;
   }
-  const feeLo = takaPair(summary.feeMinMinor);
-  const feeHi = takaPair(summary.feeMaxMinor);
-  const fee =
-    summary.feeMinMinor === summary.feeMaxMinor
-      ? { bn: `ফি ${feeLo.bn}`, en: `Fee ${feeLo.en}` }
-      : {
-          bn: `ফি ${feeLo.bn}–${feeHi.bn}`,
-          en: `Fee ${feeLo.en}–${feeHi.en}`,
-        };
+  // R30 (BUG-1): the card shows what the citizen actually pays — the
+  // TOTAL (chairman service fee + owner system fee) — labelled with its
+  // scope, so a cross-office range can never be read as one office's
+  // price. The service/system breakdown itself lives on /fees and the
+  // service detail page, where there is room for it.
+  const hasTotals = [
+    summary.systemFeeSource,
+    summary.totalFeeBnMinMinor,
+    summary.totalFeeBnMaxMinor,
+    summary.totalFeeEnMinMinor,
+    summary.totalFeeEnMaxMinor,
+  ].every((v) => v != null);
+  // The bn/en system legs can differ, so each language totals from its
+  // own leg (takaPair renders both languages from one minor value).
+  const [loBnV, hiBnV, loEnV, hiEnV] = hasTotals
+    ? [
+        summary.totalFeeBnMinMinor!,
+        summary.totalFeeBnMaxMinor!,
+        summary.totalFeeEnMinMinor!,
+        summary.totalFeeEnMaxMinor!,
+      ]
+    : [
+        summary.feeMinMinor,
+        summary.feeMaxMinor,
+        summary.feeMinMinor,
+        summary.feeMaxMinor,
+      ];
+  const loBn = takaPair(loBnV);
+  const hiBn = takaPair(hiBnV);
+  const loEn = takaPair(loEnV);
+  const hiEn = takaPair(hiEnV);
+  const feeLabel = hasTotals
+    ? { bn: "মোট ফি", en: "Total fee" }
+    : { bn: "ফি", en: "Fee" };
+  const single = loBnV === hiBnV && loEnV === hiEnV;
+  const fee = single
+    ? { bn: `${feeLabel.bn} ${loBn.bn}`, en: `${feeLabel.en} ${loEn.en}` }
+    : {
+        bn: `${feeLabel.bn} ${loBn.bn}–${hiBn.bn}`,
+        en: `${feeLabel.en} ${loEn.en}–${hiEn.en}`,
+      };
   const parts = [fee];
+  // The scope label: this aggregate spans offices. The per-office price
+  // is on the service detail page and the /fees office table.
+  parts.push({
+    bn: "সব অফিসের পরিসর",
+    en: "cross-office range",
+  });
   if (summary.daysMin != null && summary.daysMax != null) {
     parts.push(
       summary.daysMin === summary.daysMax

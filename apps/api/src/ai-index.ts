@@ -49,6 +49,15 @@ export interface IndexedGlobalControl {
   updatedAt: string | null;
 }
 
+export interface IndexedChairmanFee {
+  tenantId: string;
+  officeSlug: string;
+  serviceNo: number;
+  feeMinor: number;
+  charterDays: number | null;
+  source: "chairman" | "policy_bridge";
+}
+
 export interface IndexedOffice {
   id: string;
   slug: string;
@@ -80,6 +89,7 @@ export interface AiKnowledgeMeta {
     offices: number;
     notices: number;
     verifiedFacts: number;
+    chairmanFees: number;
   };
   generatedAt: string;
   version: number;
@@ -93,6 +103,8 @@ export interface AiGroundingSnapshot {
   schemaByNo: Map<number, IndexedServiceSchema>;
   feeSchedules: Map<number, IndexedFeeSchedule>;
   globalControls: Map<number, IndexedGlobalControl>;
+  /** R30: the chairman's effective fee + charter days per VERIFIED office, keyed `${tenantId}:${serviceNo}`. */
+  chairmanFees: Map<string, IndexedChairmanFee>;
   globalFeeConfigured: boolean;
   globalFeeBnMinor: number;
   globalFeeEnMinor: number;
@@ -228,7 +240,7 @@ async function buildSnapshot(db: Query): Promise<AiGroundingSnapshot> {
   const buildVer = indexVersion;
   const { list: schemas, byNo: schemaByNo } = getIndexedServiceSchemas();
 
-  const [feeRows, ctrlRows, officeRows, noticeRows, verifiedFacts, charges, globalFee, supportContact] =
+  const [feeRows, ctrlRows, officeRows, noticeRows, verifiedFacts, charges, globalFee, supportContact, chairmanFeeRows] =
     await Promise.all([
       db
         .query(
@@ -264,6 +276,26 @@ async function buildSnapshot(db: Query): Promise<AiGroundingSnapshot> {
       chargeSettings(db as unknown as DB),
       certificateFeeSettings(db as unknown as DB),
       platformSupportContact(db as unknown as DB),
+      // R30 (BUG-3): the chairman's effective fee + charter days per
+      // VERIFIED office — chairman row first, latest order policy as the
+      // migration bridge. Only VERIFIED, ACTIVE, non-demo offices: an
+      // unverified or demo office's fees are never AI grounding.
+      db
+        .query(
+          `SELECT t.id AS tenant_id, t.slug AS office_slug, s.service_no,
+                  COALESCE(csf.fee_minor, p.statutory_fee_minor + p.processing_fee_minor) AS fee_minor,
+                  COALESCE(csf.charter_days, p.charter_days) AS charter_days,
+                  CASE WHEN csf.tenant_id IS NOT NULL THEN 'chairman' ELSE 'policy_bridge' END AS source
+             FROM tenants t
+             JOIN tenant_service_configuration c ON c.tenant_id = t.id AND c.enabled
+             JOIN service_catalog s ON s.service_no = c.service_no
+             LEFT JOIN chairman_service_fees csf ON csf.tenant_id = t.id AND csf.service_no = s.service_no
+             LEFT JOIN LATERAL (SELECT * FROM service_order_policies o WHERE o.tenant_id = t.id AND o.service_no = s.service_no ORDER BY o.version DESC LIMIT 1) p ON true
+            WHERE t.demo = false AND t.status = 'ACTIVE' AND t.verification_status = 'VERIFIED'
+              AND (csf.tenant_id IS NOT NULL OR p.version IS NOT NULL)
+            ORDER BY t.slug, s.service_no`,
+        )
+        .catch((e: any) => (e?.code === "42P01" ? { rows: [] } : Promise.reject(e))),
     ]);
 
   const feeSchedules = new Map<number, IndexedFeeSchedule>();
@@ -286,6 +318,20 @@ async function buildSnapshot(db: Query): Promise<AiGroundingSnapshot> {
       enabled: Boolean(r.enabled),
       defaultCharterDays: r.default_charter_days == null ? null : Number(r.default_charter_days),
       updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : null,
+    });
+  }
+
+  const chairmanFees = new Map<string, IndexedChairmanFee>();
+  for (const r of chairmanFeeRows.rows) {
+    const tenantId = String(r.tenant_id);
+    const serviceNo = Number(r.service_no);
+    chairmanFees.set(`${tenantId}:${serviceNo}`, {
+      tenantId,
+      officeSlug: String(r.office_slug),
+      serviceNo,
+      feeMinor: Number(r.fee_minor),
+      charterDays: r.charter_days == null ? null : Number(r.charter_days),
+      source: r.source === "chairman" ? "chairman" : "policy_bridge",
     });
   }
 
@@ -324,9 +370,10 @@ async function buildSnapshot(db: Query): Promise<AiGroundingSnapshot> {
     offices: offices.length,
     notices: notices.length,
     verifiedFacts: verifiedFacts.length,
+    chairmanFees: chairmanFees.size,
   };
   const indexedItems =
-    counts.schemas + counts.feeSchedules + counts.offices + counts.notices + counts.verifiedFacts;
+    counts.schemas + counts.feeSchedules + counts.offices + counts.notices + counts.verifiedFacts + counts.chairmanFees;
 
   const snapshot: AiGroundingSnapshot = {
     version: buildVer,
@@ -336,6 +383,7 @@ async function buildSnapshot(db: Query): Promise<AiGroundingSnapshot> {
     schemaByNo,
     feeSchedules,
     globalControls,
+    chairmanFees,
     globalFeeConfigured: globalFee.configured,
     globalFeeBnMinor: globalFee.feeBnMinor,
     globalFeeEnMinor: globalFee.feeEnMinor,

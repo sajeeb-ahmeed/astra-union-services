@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { navigate } from "./navigate.js";
@@ -213,7 +213,19 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
 
   const [open, setOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
-  useModalFocusTrap(open, drawerRef, () => setOpen(false));
+  // R30 (BUG-8a): a stable onClose identity — the trap hook no longer
+  // depends on the callback at all, but a stable reference also stops
+  // the drawer subtree re-rendering on every parent render.
+  const closeDrawer = useCallback(() => setOpen(false), []);
+  useModalFocusTrap(open, drawerRef, closeDrawer);
+  // R30 (BUG-8c/d): the chat input owns focus — on open, and again
+  // after every send completes, so type → Enter → type works with no
+  // mouse. The textarea also carries data-autofocus, which the trap
+  // hook honours for its initial focus.
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     readCookie("astra_ai_theme") === "dark" ? "dark" : "light",
   );
@@ -566,6 +578,10 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
       ]);
     } finally {
       setSending(false);
+      // R30 (BUG-8d): focus returns to the input the moment the reply
+      // lands, so the next question starts typing with no mouse. The
+      // queued follow-up (50ms) sends from the queue, not the input.
+      inputRef.current?.focus();
       const next = queuedRef.current.shift();
       if (next) window.setTimeout(() => void sendMessage(next), 50);
     }
@@ -1296,6 +1312,8 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
 
           <div className="ai-chat-input-bar">
             <textarea
+              ref={inputRef}
+              data-autofocus
               data-testid="ai-chat-input"
               placeholder={lbl("বাংলা, বাংলিশ বা ইংরেজিতে প্রশ্ন লিখুন…", "Type in Bangla, Banglish, or English…")}
               value={input}

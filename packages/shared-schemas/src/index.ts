@@ -28,6 +28,7 @@ import {
   sameToSameSupersededSchemas,
   svc42VersionBSupersededSchemas,
   svc42TaxZonePlacementSupersededSchemas,
+  svc42HouseFieldsSupersededSchemas,
 } from "./schemas.js";
 
 export * from "./types.js";
@@ -35,7 +36,7 @@ export * from "./engine.js";
 export * from "./schemas.js";
 export * from "./completeness.js";
 export * from "./refmatch.js";
-export { buildSameToSameVersion, buildSvc42VersionBVersion, buildSvc42TaxZonePlacementVersion, sameToSameServices } from "./same-to-same.js";
+export { buildSameToSameVersion, buildSvc42VersionBVersion, buildSvc42TaxZonePlacementVersion, buildSvc42HouseFieldsVersion, sameToSameServices } from "./same-to-same.js";
 export { createSyntheticPayload } from "./expanded-schemas.js";
 
 /** Sanitized public metadata. No original tokens, captured values or record URLs are included. */
@@ -79,6 +80,7 @@ export const allServiceSchemaVersions: readonly FormSchema[] = deepFreeze([
   ...sameToSameSupersededSchemas,
   ...svc42VersionBSupersededSchemas,
   ...svc42TaxZonePlacementSupersededSchemas,
+  ...svc42HouseFieldsSupersededSchemas,
   ...operationalSchemas,
 ]);
 

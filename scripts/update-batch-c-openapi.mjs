@@ -8487,6 +8487,94 @@ const ROUTES = [
     "bodyKeys": null,
     "queryKeys": null,
     "hasBodyParse": false
+  },
+  {
+    "method": "get",
+    "path": "/api/v1/chairman/services/fees",
+    "summary": "List the chairman's per-service fees for his own union",
+    "description": "R30 fee model: the Union Parishad Chairman (role approver) reads all 47 services with his own stored fee (chairman_service_fees) and the effective citizen-visible fee (chairman's row, else the latest order policy as a migration bridge, else not published). Guarded by role approver + the caller's own tenantId only; the owner/admin fee paths are separate and untouched.",
+    "tag": "Fees",
+    "visibility": "authenticated",
+    "source": "chairman-fees.ts",
+    "roles": ["approver"],
+    "officeActor": true,
+    "usesTenant": true,
+    "usesActor": false,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [200],
+    "errorCodes": ["401:LOGIN_REQUIRED", "403:ROLE_DENIED", "403:TENANT_REQUIRED"],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
+    "method": "get",
+    "path": "/api/v1/chairman/services/{no}/fee",
+    "summary": "Read the chairman's fee for one service in his own union",
+    "description": "R30 fee model: the chairman's stored fee and the effective citizen-visible fee for one service (1-47) in his own union. Guarded by role approver + the caller's own tenantId only.",
+    "tag": "Fees",
+    "visibility": "authenticated",
+    "source": "chairman-fees.ts",
+    "roles": ["approver"],
+    "officeActor": true,
+    "usesTenant": true,
+    "usesActor": false,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [200],
+    "errorCodes": ["401:LOGIN_REQUIRED", "403:ROLE_DENIED", "403:TENANT_REQUIRED", "404:SERVICE_NOT_FOUND"],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
+    "method": "put",
+    "path": "/api/v1/chairman/services/{no}/fee",
+    "summary": "Set the chairman's fee for one service in his own union",
+    "description": "R30 fee model: the Union Parishad Chairman (role approver) sets or replaces his union's per-service fee (feeMinor 0-10000000 poisha, 0 = a chairman-set free service; charterDays 1-365 or null) with a reason (8-500 chars). Upserts chairman_service_fees, writes audit event CHAIRMAN_SERVICE_FEE_SET, and invalidates the AI grounding index. The service must be enabled for the union. Guarded by role approver + the caller's own tenantId only; it does not loosen canManageOrderPolicies (admin-only).",
+    "tag": "Fees",
+    "visibility": "authenticated",
+    "source": "chairman-fees.ts",
+    "roles": ["approver"],
+    "officeActor": true,
+    "usesTenant": true,
+    "usesActor": false,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [200],
+    "errorCodes": ["401:LOGIN_REQUIRED", "403:ROLE_DENIED", "403:TENANT_REQUIRED", "404:SERVICE_NOT_FOUND", "422:SERVICE_NOT_ENABLED"],
+    "queryParams": [],
+    "bodyKeys": [
+      {
+        "name": "feeMinor",
+        "optional": false,
+        "nullable": false,
+        "type": "integer",
+        "raw": "z.number().int().min(0).max(10000000)"
+      },
+      {
+        "name": "charterDays",
+        "optional": false,
+        "nullable": true,
+        "type": "integer",
+        "raw": "z.number().int().min(1).max(365).nullable()"
+      },
+      {
+        "name": "reason",
+        "optional": false,
+        "nullable": false,
+        "type": "string",
+        "raw": "z.string().trim().min(8).max(500)"
+      }
+    ],
+    "queryKeys": null,
+    "hasBodyParse": true
   }
 ];
 

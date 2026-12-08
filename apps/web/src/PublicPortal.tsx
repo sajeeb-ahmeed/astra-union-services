@@ -43,6 +43,37 @@ import { BrandLockup } from "./BrandLockup.js";
 import { getServiceSchema } from "@astra/shared-schemas/web";
 import { lazyWithRetry } from "./AsyncPanel.js";
 import React, { Suspense, useEffect, useRef, useState } from "react";
+/**
+ * R30 (BUG-2c): the document count for a service, derived from the
+ * service's own schema — the number of attachment KINDS the form asks
+ * for (distinct attachment fields; a repeatable attachment group counts
+ * once). This replaces the hardcoded `document_count` placeholder that
+ * used to live in public-service-catalog.json (1 for 45 services, 2 for
+ * svc22, 0 for svc45). 0 is a real answer: the form asks for no
+ * attachment, so the card renders "no document needed" instead of
+ * dropping the line. Measured on the operational schemas (2026-12-08):
+ * 44 services derive 0, svc4/22/42 derive 1 each — so most cards change
+ * from "১টি" to "no document needed". That is the schema-faithful
+ * answer: the operational schemas carry no attachment field for those
+ * services (the `supporting_documents` field exists only in the
+ * expanded-v1 schemas, not the live forms), while the office's
+ * separately published required-documents list still shows on the
+ * service detail page where the office published one.
+ * Lives HERE (not in seo/service-seo.ts): that module is imported by
+ * main.tsx, i.e. it is in the public entry bundle — a static
+ * getServiceSchema import there pulls the 494 KB operational schemas
+ * into the initial JavaScript and breaks the 400 KB budget test
+ * (399,383 B at baseline → 894,327 B). PublicPortal is a lazy chunk
+ * that already imports getServiceSchema, so the schemas stay in their
+ * shared chunk here.
+ */
+function documentCountForService(serviceNo: number): number {
+  try {
+    return serviceFormFacts(getServiceSchema(serviceNo)).documents.length;
+  } catch {
+    return 0;
+  }
+}
 // Phase 4c: the witness generator loads only on /witness, keeping the public start-up bundle small.
 const UserGuide = lazyWithRetry(() => import("./UserGuide.js"), (m) => m.UserGuide);
 const WitnessGenerator = lazyWithRetry(() => import("./WitnessGenerator.js"), (m) => m.WitnessGenerator);
@@ -600,6 +631,45 @@ export function PublicPortal({
       active = false;
     };
   }, []);
+  // R30 (BUG-2a): which of the citizen's own facts the form takes from
+  // their profile instead of asking again — name / permanent address /
+  // date of birth. Read from the signed-in citizen's own profile record
+  // (GET /profile) when a service detail is open; guests and non-citizen
+  // roles get no list, and no value is ever invented. Only the field
+  // LABELS render here (never the values) — the form itself prefills
+  // them from the profile at apply time.
+  const [profilePrefill, setProfilePrefill] = useState<{
+    name: boolean;
+    address: boolean;
+    dob: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!signedIn || page !== "services" || serviceNo === null) {
+      setProfilePrefill(null);
+      return;
+    }
+    let active = true;
+    api("/profile")
+      .then((p: any) => {
+        if (!active) return;
+        if (p?.role !== "citizen") {
+          setProfilePrefill(null);
+          return;
+        }
+        const has = {
+          name: Boolean(p?.citizenNameBn || p?.citizenNameEn || p?.nameBn),
+          address: Boolean(p?.permanentAddressBn || p?.permanentAddressEn),
+          dob: Boolean(p?.dateOfBirth),
+        };
+        setProfilePrefill(has.name || has.address || has.dob ? has : null);
+      })
+      .catch(() => {
+        if (active) setProfilePrefill(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [signedIn, page, serviceNo]);
   const initialFilters = Object.fromEntries(
     new URLSearchParams(location.search),
   );
@@ -630,6 +700,10 @@ export function PublicPortal({
   const [supportMessage, setSupportMessage] = useState("");
   const [noticePage, setNoticePage] = useState(1),
     [noticeTotal, setNoticeTotal] = useState(0),
+    // R30 (BUG-6b): noticeTotal alone cannot tell "0 loaded" from "not
+    // loaded yet" — this flag gates the count line, the empty state and
+    // the pagination totals until the first /notices answer arrives.
+    [noticesLoaded, setNoticesLoaded] = useState(false),
     [noticeSearch, setNoticeSearch] = useState(
       initial === "notices" ? initialFilters.q || "" : "",
     ),
@@ -867,6 +941,7 @@ export function PublicPortal({
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setNoticesLoaded(true);
       setWorking(false);
     }
   }
@@ -967,6 +1042,19 @@ export function PublicPortal({
   const serviceOfficeInfo = () => {
     if (!selected) return null;
     const info = serviceInfo?.no === selected.service_no ? serviceInfo : null;
+    // R30 (BUG-1): the owner's platform-wide SYSTEM fee leg comes from
+    // the summaries response (same resolver, platform-wide value — it is
+    // identical for every office), so the detail page can show the full
+    // breakdown: office service fee + system fee = total payable. When
+    // the summaries have not loaded, only the office's own service fee
+    // shows — never a total built from one leg alone.
+    const detailSummary = officeSummaries?.get(selected.service_no);
+    const detailSystemMinor =
+      detailSummary && detailSummary.systemFeeSource != null
+        ? language === "bn"
+          ? detailSummary.systemFeeBnMinor
+          : detailSummary.systemFeeEnMinor
+        : null;
     return (
       <div className="service-office-info">
         <h2>
@@ -1051,6 +1139,16 @@ export function PublicPortal({
                       <p>
                         <strong>{choose({ bn: "অফিসের সেবা ফি: ", en: "Office service fee: " })}</strong>
                         {taka(o.statutoryFeeMinor + o.processingFeeMinor)}
+                        {detailSystemMinor != null && (
+                          <>
+                            {tx(" · ")}
+                            <strong>{choose({ bn: "সিস্টেম ফি: ", en: "System fee: " })}</strong>
+                            {taka(detailSystemMinor)}
+                            {tx(" · ")}
+                            <strong>{choose({ bn: "মোট প্রদেয়: ", en: "Total payable: " })}</strong>
+                            {taka(o.statutoryFeeMinor + o.processingFeeMinor + detailSystemMinor)}
+                          </>
+                        )}
                         {tx(" · ")}
                         {(o.deliveryModes as string[])
                           .map((mode) =>
@@ -1063,6 +1161,14 @@ export function PublicPortal({
                           tx(
                             ` · ${choose({ bn: "জরুরি (অতিরিক্ত)", en: "Urgent (extra)" })} ${taka(o.emergencySurchargeMinor)}`,
                           )}
+                      </p>
+                      {/* R30 (BUG-1): scope label — this is THIS office's
+                          own price, not the cross-office range on /fees. */}
+                      <p className="hint">
+                        {choose({
+                          bn: "এই অফিসের নিজস্ব ফি — সব অফিসের পরিসর নয়।",
+                          en: "This office's own price — not a cross-office range.",
+                        })}
                       </p>
                       <p>
                         <strong>{choose({ bn: "সেবা প্রদানের সময়: ", en: "Service time: " })}</strong>
@@ -1344,7 +1450,7 @@ export function PublicPortal({
             href={servicePath(s.service_no)}
             feeHint={choose(
               serviceCardMetaRich(
-                s.document_count,
+                documentCountForService(s.service_no),
                 officeSummaries?.get(s.service_no),
               ),
             )}
@@ -1551,7 +1657,9 @@ export function PublicPortal({
           )}
         </section>
         {tx(serviceOfficeInfo())}
-        {(infoNeeded.length > 0 || formFacts.documents.length > 0) && (
+        {(infoNeeded.length > 0 ||
+          formFacts.documents.length > 0 ||
+          profilePrefill !== null) && (
           <section className="service-info-needed">
             <h2>{choose({ bn: "কী তথ্য দিতে হবে", en: "What information you will need" })}</h2>
             <p>
@@ -1565,6 +1673,67 @@ export function PublicPortal({
                 <li key={j}>{choose(label)}</li>
               ))}
             </ul>
+            {/* R30 (BUG-2a): the citizen's own facts the form takes from
+                their profile instead of asking again. Labels only, shown
+                only when the signed-in citizen's profile actually holds
+                them — guests see nothing here, and nothing is invented. */}
+            {profilePrefill !== null && (
+              <>
+                <p>
+                  <strong>
+                    {choose({
+                      bn: "প্রোফাইল থেকে নেওয়া হবে:",
+                      en: "Taken from your profile:",
+                    })}
+                  </strong>
+                </p>
+                <ul>
+                  {profilePrefill.name && (
+                    <li>
+                      {choose({ bn: "নাম", en: "Name" })}
+                      {choose({
+                        bn: " (আপনার প্রোফাইল থেকে)",
+                        en: " (from your profile)",
+                      })}
+                    </li>
+                  )}
+                  {profilePrefill.address && (
+                    <li>
+                      {choose({ bn: "স্থায়ী ঠিকানা", en: "Permanent address" })}
+                      {choose({
+                        bn: " (আপনার প্রোফাইল থেকে)",
+                        en: " (from your profile)",
+                      })}
+                    </li>
+                  )}
+                  {profilePrefill.dob && (
+                    <li>
+                      {choose({ bn: "জন্ম তারিখ", en: "Date of birth" })}
+                      {choose({
+                        bn: " (আপনার প্রোফাইল থেকে)",
+                        en: " (from your profile)",
+                      })}
+                    </li>
+                  )}
+                </ul>
+                <p>
+                  {choose({
+                    bn: "এই তথ্যগুলো ফরমে আবার লিখতে হবে না — আপনার প্রোফাইল থেকে স্বয়ংক্রিয়ভাবে বসবে।",
+                    en: "You do not type these again — they are filled in automatically from your profile.",
+                  })}
+                </p>
+              </>
+            )}
+            {/* R30 (BUG-2b): the certificate-language checkboxes are real
+                form inputs, not information the citizen must supply — so
+                they are not listed above. The choice is stated here
+                instead of silently omitting it from the preview. */}
+            <p>
+              {choose({
+                bn: "সনদের ভাষা (বাংলা / ইংরেজি) আবেদনের ফরমে বেছে নেওয়া হয়।",
+                en: "The certificate language (Bangla / English) is chosen on the application form.",
+              })}
+            </p>
             {/* SEO-R1: the documents the form itself names (schema facts —
                 e.g. svc 22's guardian consent letter). The per-office
                 published list above stays the office authority. */}
@@ -1690,7 +1859,7 @@ export function PublicPortal({
                   href={servicePath(s.service_no)}
                   feeHint={choose(
                     serviceCardMetaRich(
-                      s.document_count,
+                      documentCountForService(s.service_no),
                       officeSummaries?.get(s.service_no),
                     ),
                   )}
@@ -1819,12 +1988,6 @@ export function PublicPortal({
                     <div className="login-brand-panel">
                       <div>
                         <BrandLockup tone="light" size={46} tagline />
-                        <p className="du-auth-tagline">
-                          {choose({
-                            bn: "স্মার্ট ইউনিয়ন, স্মার্ট বাংলাদেশ",
-                            en: "Smart Union, Smart Bangladesh",
-                          })}
-                        </p>
                       </div>
                       <p>
                         {choose({
@@ -1982,11 +2145,19 @@ export function PublicPortal({
                       </label>
                       <button disabled={working}>{t("Search offices")}</button>
                     </form>
+                    {/* R30 (BUG-6a): the count line is gated on the first
+                        answer — before it, "০টি" would claim no offices
+                        exist when the fetch simply has not returned yet. */}
                     <p role="status">
-                      {choose({
-                        bn: `${localDigits(String(directory.total), language)}টি মিল পাওয়া অফিস · পৃষ্ঠা ${localDigits(String(directory.page), language)}`,
-                        en: `${directory.total} matching offices · Page ${directory.page}`,
-                      })}
+                      {directory.loaded === false
+                        ? choose({
+                            bn: "অফিস খুঁজছি…",
+                            en: "Searching for offices…",
+                          })
+                        : choose({
+                            bn: `${localDigits(String(directory.total), language)}টি মিল পাওয়া অফিস · পৃষ্ঠা ${localDigits(String(directory.page), language)}`,
+                            en: `${directory.total} matching offices · Page ${directory.page}`,
+                          })}
                     </p>
                     <div className="office-grid">
                       {/* F-015: placeholder cards hold the grid's height until the
@@ -2075,28 +2246,33 @@ export function PublicPortal({
                     <div className="pagination">
                       <button
                         className="secondary"
-                        disabled={working || directory.page <= 1}
+                        disabled={working || directory.loaded === false || directory.page <= 1}
                         onClick={() => void loadOffices(directory.page - 1)}
                       >
                         {t("Previous offices ")}
                       </button>
                       <span>
-                        {localDigits(String(directory.page), language)}
+                        {directory.loaded === false
+                          ? "…"
+                          : localDigits(String(directory.page), language)}
                         {" / "}
-                        {localDigits(
-                          String(
-                            Math.max(
-                              1,
-                              Math.ceil(directory.total / directory.pageSize),
-                            ),
-                          ),
-                          language,
-                        )}
+                        {directory.loaded === false
+                          ? "…"
+                          : localDigits(
+                              String(
+                                Math.max(
+                                  1,
+                                  Math.ceil(directory.total / directory.pageSize),
+                                ),
+                              ),
+                              language,
+                            )}
                       </span>
                       <button
                         className="secondary"
                         disabled={
                           working ||
+                          directory.loaded === false ||
                           directory.page * directory.pageSize >= directory.total
                         }
                         onClick={() => void loadOffices(directory.page + 1)}
@@ -2217,13 +2393,32 @@ export function PublicPortal({
                       />
                       <button disabled={working}>{t("Find notices")}</button>
                     </form>
+                    {/* R30 (BUG-6b): gated on the first answer — "0টি"
+                        before the fetch returns would claim no notices
+                        exist when loading simply has not finished. */}
                     <p role="status">
-                      {tx(noticeTotal)}
-                      {t(" published notices · Page ")}
-                      {tx(noticePage)}
+                      {!noticesLoaded ? (
+                        choose({
+                          bn: "বিজ্ঞপ্তি খুঁজছি…",
+                          en: "Searching for notices…",
+                        })
+                      ) : (
+                        <>
+                          {tx(noticeTotal)}
+                          {t(" published notices · Page ")}
+                          {tx(noticePage)}
+                        </>
+                      )}
                     </p>
                     {tx(
-                      notices.length ? (
+                      !noticesLoaded ? (
+                        <p role="status">
+                          {choose({
+                            bn: "বিজ্ঞপ্তি লোড হচ্ছে…",
+                            en: "Loading notices…",
+                          })}
+                        </p>
+                      ) : notices.length ? (
                         notices.map((n) => (
                           <article className="panel" key={n.id}>
                             <h2>
@@ -2255,19 +2450,25 @@ export function PublicPortal({
                     <div className="pagination">
                       <button
                         className="secondary"
-                        disabled={working || noticePage <= 1}
+                        disabled={working || !noticesLoaded || noticePage <= 1}
                         onClick={() => void loadNotices(noticePage - 1)}
                       >
                         {t("Previous notices ")}
                       </button>
                       <span>
-                        {tx(noticePage)}
+                        {tx(noticesLoaded ? noticePage : "…")}
                         {t(" / ")}
-                        {tx(Math.max(1, Math.ceil(noticeTotal / 6)))}
+                        {tx(
+                          noticesLoaded
+                            ? Math.max(1, Math.ceil(noticeTotal / 6))
+                            : "…",
+                        )}
                       </span>
                       <button
                         className="secondary"
-                        disabled={working || noticePage * 6 >= noticeTotal}
+                        disabled={
+                          working || !noticesLoaded || noticePage * 6 >= noticeTotal
+                        }
                         onClick={() => void loadNotices(noticePage + 1)}
                       >
                         {t("Next notices ")}
@@ -2284,12 +2485,6 @@ export function PublicPortal({
                     <div className="du-register-brand">
                       <div>
                         <BrandLockup tone="light" size={46} tagline />
-                        <p className="du-auth-tagline">
-                          {choose({
-                            bn: "স্মার্ট ইউনিয়ন, স্মার্ট বাংলাদেশ",
-                            en: "Smart Union, Smart Bangladesh",
-                          })}
-                        </p>
                       </div>
                       <p>
                         {choose({

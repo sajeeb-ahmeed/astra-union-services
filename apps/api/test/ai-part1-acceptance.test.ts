@@ -1,9 +1,11 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import pg from "pg";
 import { app } from "../src/app.js";
-import { pool } from "../src/db.js";
+import { pool, adminConnectionString } from "../src/db.js";
+import { hashPassword } from "../src/security.js";
 
 /**
  * Part 1 acceptance (Md, 5 Dec 2026) — the 23 assistant items end to end,
@@ -54,10 +56,19 @@ function mockReply(system: string): string {
   }
 }
 
-async function chat(data: Record<string, unknown>) {
-  const response = await fetch(`${base}/api/v1/ai/public/chat`, {
+type Authed = { cookie: string; csrf: string };
+const db = new pg.Pool({ connectionString: adminConnectionString });
+const run = randomUUID().slice(0, 8);
+const fixturePassword = randomBytes(12).toString("base64url");
+let citSession: Authed;
+
+async function chat(data: Record<string, unknown>, session?: Authed) {
+  const response = await fetch(`${base}/api/v1${session ? "/ai/chat" : "/ai/public/chat"}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(session ? { Cookie: session.cookie, "X-CSRF-Token": session.csrf } : {}),
+    },
     body: JSON.stringify({ language: "bn", ...data }),
   });
   const text = await response.text();
@@ -93,6 +104,60 @@ before(async () => {
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   base = `http://127.0.0.1:${(server.address() as any).port}`;
+  // R30: the A2 fee chats run as a signed-in citizen of a fixture office
+  // with published fees (svc 7: ৳25, 4 days; svc 25: ৳10, 6 days) — a
+  // guest has no attributable office, so a guest fee answer is
+  // "not published yet" by design and cannot ground a total.
+  const slug = `p1a-${run}`;
+  const tenant = await db.query(
+    "INSERT INTO tenants(slug, name_bn, name_en, division_code, district_code, upazila_code, union_code, billing_mode, status, demo, verification_status) VALUES($1,'পরীক্ষা ইউনিয়ন','Test Union','div-02','dis-19','upa-089','uni-0001','PER_CERTIFICATE','ACTIVE',true,'VERIFIED') RETURNING id",
+    [slug],
+  );
+  const tenantId = String(tenant.rows[0].id);
+  const adminUser = await db.query(
+    "INSERT INTO platform_users(email,display_name,password_hash) VALUES($1,'Fixture admin',$2) RETURNING id",
+    [`admin-${run}@example.test`, await hashPassword(fixturePassword)],
+  );
+  const adminUserId = adminUser.rows[0].id;
+  const citUser = await db.query(
+    "INSERT INTO platform_users(email,display_name,password_hash) VALUES($1,'Fixture citizen',$2) RETURNING id",
+    [`citizen-${run}@example.test`, await hashPassword(fixturePassword)],
+  );
+  const citUserId = citUser.rows[0].id;
+  await db.query("INSERT INTO staff_memberships(user_id,tenant_id,role) VALUES($1,$2,'citizen')", [citUserId, tenantId]);
+  const citizen = await db.query(
+    "INSERT INTO citizens(tenant_id,user_id,full_name_bn,full_name_en,date_of_birth,address_bn,address_en,synthetic_reference) VALUES($1,$2,'পরীক্ষা নাগরিক','Test Citizen','1998-02-03','পরীক্ষা ঠিকানা','Test address only',$3) RETURNING id",
+    [tenantId, citUserId, `REF-P1A-${run}`],
+  );
+  await db.query(
+    "INSERT INTO tenant_service_configuration(tenant_id,service_no,enabled) VALUES($1,7,true),($1,25,true)",
+    [tenantId],
+  );
+  for (const [serviceNo, statutory, processing, days] of [
+    [7, 2000, 500, 4],
+    [25, 1000, 0, 6],
+  ] as const) {
+    await db.query(
+      `INSERT INTO service_order_policies(
+         tenant_id, service_no, version, statutory_fee_minor, processing_fee_minor,
+         emergency_surcharge_minor, office_collection_fee_minor, digital_copy_fee_minor,
+         charter_days, delivery_modes, urgencies, required_documents, reason, created_by)
+       VALUES($1,$2,1,$3,$4,0,0,0,$5,'{office_collection}','{normal}','[]'::jsonb,'Fixture published policy',$6)`,
+      [tenantId, serviceNo, statutory, processing, days, adminUserId],
+    );
+  }
+  void citizen;
+  const loginRes = await fetch(`${base}/api/v1/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: `citizen-${run}@example.test`, password: fixturePassword, accountType: "citizen" }),
+  });
+  const loginJson = await loginRes.json();
+  assert.equal(loginRes.status, 200, JSON.stringify(loginJson));
+  citSession = {
+    cookie: loginRes.headers.getSetCookie().map((c) => c.split(";")[0]).join("; "),
+    csrf: String(loginJson.csrfToken),
+  };
 });
 after(async () => {
   for (const [k, v] of Object.entries(savedEnv)) if (v === undefined) delete process.env[k];
@@ -100,6 +165,7 @@ after(async () => {
   server?.close();
   mock?.close();
   await pool.end();
+  await db.end();
 });
 
 const bn = (n: number) => String(n).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
@@ -130,30 +196,36 @@ test("A1: services not on the 47 list are named as such, with real nearest servi
 });
 
 test("A2/D12/G20: invented fees are corrected to the card; 'দুটোই' gives the both-language total; no card re-dump", async () => {
+  // R30: signed-in as the fixture citizen (published fees for svc 7 + 25);
+  // a guest has no attributable office, so a guest fee answer is
+  // "not published yet" and cannot ground a total.
   mode = "wrongfee";
   const d = dev();
-  const first = await chat({ deviceId: d, message: "মৃত্যু প্রত্যয়নের ফি কত?" });
+  const first = await chat({ deviceId: d, message: "মৃত্যু প্রত্যয়নের ফি কত?" }, citSession);
   assert.equal(first.status, 200, JSON.stringify(first.body));
   const card = first.body.cards.find((c: any) => c.type === "fee");
   assert.ok(card, "fee card for service 7");
   assert.equal(card.serviceNo, 7);
   assert.ok(!first.body.reply.includes("১০০"), `invented ৳100 must be replaced: ${first.body.reply}`);
   assert.ok(first.body.reply.includes(bn(card.bnTotalBdt)), first.body.reply);
-  const again = await chat({ deviceId: d, sessionId: first.body.sessionId, message: "এটার ফি কত?" });
+  const again = await chat({ deviceId: d, sessionId: first.body.sessionId, message: "এটার ফি কত?" }, citSession);
   assert.ok(!again.body.cards.some((c: any) => c.type === "fee"), "the same fee card is not dumped twice");
   assert.ok(again.body.reply.includes(bn(card.bnTotalBdt)), again.body.reply);
-  const both = await chat({ deviceId: d, sessionId: first.body.sessionId, message: "দুটোই নিলে কত?" });
+  const both = await chat({ deviceId: d, sessionId: first.body.sessionId, message: "দুটোই নিলে কত?" }, citSession);
   assert.ok(both.body.reply.includes(bn(card.bilingualTotalBdt)), both.body.reply);
   // Service 25, separately: H17 deterministic fee query uses 0 LLM calls; guide query hits mock model with exact card figures.
   const hitsBefore25 = hits;
-  const s25 = await chat({ deviceId: dev(), message: "বিবাহিত প্রত্যয়নের ফি কত?" });
+  const s25 = await chat({ deviceId: dev(), message: "বিবাহিত প্রত্যয়নের ফি কত?" }, citSession);
   const c25 = s25.body.cards.find((c: any) => c.type === "fee");
   assert.equal(c25?.serviceNo, 25, JSON.stringify(s25.body.cards));
   assert.equal(hits, hitsBefore25, "H17: pure fee question answered deterministically without LLM");
-  const s25Guide = await chat({
-    deviceId: dev(),
-    message: "বিবাহিত প্রত্যয়নের ফি কীভাবে এবং কোথা থেকে পরিশোধ করব বুঝিয়ে বলুন?",
-  });
+  const s25Guide = await chat(
+    {
+      deviceId: dev(),
+      message: "বিবাহিত প্রত্যয়নের ফি কীভাবে এবং কোথা থেকে পরিশোধ করব বুঝিয়ে বলুন?",
+    },
+    citSession,
+  );
   assert.equal(s25Guide.status, 200);
   assert.equal(lastGrounded().feeFacts?.bn, c25.bnTotalBdt, "the model sees exactly the card's figures");
 });
@@ -164,16 +236,20 @@ test("A3/D9: days come only from the resolver; the same question three times nev
   let sid: string | undefined;
   const replies: string[] = [];
   for (const message of ["মৃত্যু প্রত্যয়ন কত দিন লাগবে?", "কত দিন লাগবে?", "কত দিন লাগবে?"]) {
-    const r = await chat({ deviceId: d, ...(sid ? { sessionId: sid } : {}), message });
+    // R30: signed-in as the fixture citizen (svc 7 published at 4 days);
+    // a guest has no attributable office, so a guest days answer is
+    // "not published yet" and cannot ground a day count.
+    const r = await chat({ deviceId: d, ...(sid ? { sessionId: sid } : {}), message }, citSession);
     assert.equal(r.status, 200);
     sid = r.body.sessionId;
     replies.push(r.body.reply);
-    const days = lastGrounded().processingDays;
-    if (days === "NOT_PUBLISHED" || days == null) {
-      assert.match(r.body.reply, /প্রকাশ করেনি/, r.body.reply);
+    // The reply itself is the resolver's answer (lastGrounded() is stale
+    // here: deterministic turns make 0 LLM calls). Either the published
+    // day count, or the honest "not published" line — never an invented 7.
+    if (/প্রকাশ করেনি|hasn't published/i.test(r.body.reply)) {
       assert.ok(!r.body.reply.includes("৭ কর্মদিবস"), "no invented number");
     } else {
-      assert.ok(r.body.reply.includes(bn(days)), `resolver says ${days}: ${r.body.reply}`);
+      assert.ok(r.body.reply.includes("৪ কর্মদিবস"), `resolver says 4 days: ${r.body.reply}`);
     }
   }
   assert.equal(new Set(replies).size, replies.length, `no verbatim repeats: ${JSON.stringify(replies)}`);
@@ -227,15 +303,21 @@ test("A5/B6/C8: verify how-to is the real method with no steps card; a guest is 
 });
 
 test("D10: an English question gets an English reply", async () => {
+  // R30: signed-in as the fixture citizen (svc 7 published at ৳25 + system
+  // ৳15); a guest has no attributable office, so a guest fee answer is
+  // "not published yet" and cannot ground the English totals.
   mode = "echo";
   const enDev = dev();
-  const r = await chat({ deviceId: enDev, message: "How much is the death certificate fee?" });
+  const r = await chat({ deviceId: enDev, message: "How much is the death certificate fee?" }, citSession);
   assert.equal(r.status, 200);
   assert.equal(r.body.replyLanguage, "en");
   // Bangla letters, not the taka sign ৳ (U+09F3, which is in the same Unicode block).
   assert.ok(!/[ঀ-৲৴-৿]/.test(r.body.reply), r.body.reply);
   assert.match(r.body.reply, /Bangla ৳\d+, English ৳\d+, both ৳\d+/, "the fee is answered in English");
-  const g = await chat({ deviceId: enDev, sessionId: r.body.sessionId, message: "How should I apply for a death certificate step by step?" });
+  const g = await chat(
+    { deviceId: enDev, sessionId: r.body.sessionId, message: "How should I apply for a death certificate step by step?" },
+    citSession,
+  );
   assert.equal(g.status, 200);
   assert.equal(g.body.replyLanguage, "en");
   assert.equal(lastGrounded().replyLanguage, "en");

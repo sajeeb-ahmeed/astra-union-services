@@ -29,7 +29,7 @@ For example, service #45's source contains a common checkout form with no servic
 <!-- SCHEMA-VERSIONS:BEGIN -->
 > Generated from the schema catalogue — do not hand-edit. Regenerate with `npx tsx scripts/generate-schema-version-table.ts`.
 
-The catalogue holds **47 operational schemas** (one latest version per service) and **330 retained versions** in total. An application is pinned to the version current at creation; older versions stay valid for pinned applications only.
+The catalogue holds **47 operational schemas** (one latest version per service) and **331 retained versions** in total. An application is pinned to the version current at creation; older versions stay valid for pinned applications only.
 
 | Service | Latest version | Versions retained |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ The catalogue holds **47 operational schemas** (one latest version per service) 
 | 39 | v7 | 1, 2, 3, 4, 5, 6, 7 |
 | 40 | v8 | 1, 2, 3, 4, 5, 6, 7, 8 |
 | 41 | v8 | 1, 2, 3, 4, 5, 6, 7, 8 |
-| 42 | v11 | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 |
+| 42 | v12 | 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 |
 | 43 | v8 | 1, 2, 3, 4, 5, 6, 7, 8 |
 | 44 | v7 | 1, 2, 3, 4, 5, 6, 7 |
 | 45 | v6 | 1, 2, 3, 4, 5, 6 |

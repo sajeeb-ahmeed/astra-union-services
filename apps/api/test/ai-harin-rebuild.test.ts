@@ -175,6 +175,19 @@ before(async () => {
      ON CONFLICT (tenant_id, service_no) DO UPDATE SET enabled = EXCLUDED.enabled, union_charter_days = EXCLUDED.union_charter_days`,
     [createdIds.tenantId],
   );
+  // R30: the fixture union publishes its warish fee (৳50 + ৳10, 5 days)
+  // so the H18 conflict check has a published fee to conflict with the
+  // free-week notice. Guests still get "not published" (no single
+  // attributable office), and the citizen days check for svc 25 is
+  // unaffected (no svc-25 policy here).
+  await db.query(
+    `INSERT INTO service_order_policies(
+       tenant_id, service_no, version, statutory_fee_minor, processing_fee_minor,
+       emergency_surcharge_minor, office_collection_fee_minor, digital_copy_fee_minor,
+       charter_days, delivery_modes, urgencies, required_documents, reason, created_by)
+     VALUES($1, 3, 1, 5000, 1000, 0, 0, 0, 5, '{office_collection}', '{normal}', '[]'::jsonb, 'Harin fixture published policy', $2)`,
+    [createdIds.tenantId, createdIds.ownerId],
+  );
 });
 
 after(async () => {
@@ -321,8 +334,11 @@ test("HARIN-06..12 (E2E H17 + H1-H10 + H18 + H20 + H22): deterministic facts, ve
   });
   assert.equal(noticeRes.status, 201, JSON.stringify(noticeRes.body));
   createdIds.noticeId = noticeRes.body.notice.id;
-  const conflictFeeRes = await apiReq("POST", "/ai/public/chat", null, {
-    deviceId: devId,
+  // R30: run as the fixture citizen — the conflict needs a published fee
+  // (the fixture's ৳60 warish policy), and a guest has no attributable
+  // office, so a guest fee answer is honestly "not published yet" and
+  // cannot carry a conflict note about a fee they cannot see.
+  const conflictFeeRes = await apiReq("POST", "/ai/chat", citCookie, {
     message: "ওয়ারিশ সনদের ফি কত?",
     language: "bn",
   });

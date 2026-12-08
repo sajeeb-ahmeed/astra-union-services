@@ -483,7 +483,14 @@ export function serviceDescription(seo: ServiceSeo, lang: "bn" | "en"): string {
  * inventing per-service copy: the text comes from the real schema.
  */
 export interface ServiceFormFacts {
-  fields: { bn: string; en: string }[];
+  /**
+   * BUG-12: `conditional` marks branch-only fields (visibleWhen /
+   * requiredWhen) — they are listed, never unconditionally: their
+   * labels carry a "(প্রযোজ্য হলে) / (if applicable)" suffix so the
+   * checklist, FAQ and steps all say so. Repeatable groups appear as
+   * their group label followed by their child labels.
+   */
+  fields: { bn: string; en: string; conditional?: boolean }[];
   attachmentsAsked: boolean;
   /**
    * SEO-R1: the documents the form itself names — attachment fields and
@@ -500,15 +507,23 @@ export interface ServiceFormFacts {
   }[];
 }
 export function serviceFormFacts(schema: any): ServiceFormFacts {
-  const fields: { bn: string; en: string }[] = [];
+  const fields: ServiceFormFacts["fields"] = [];
   const documents: ServiceFormFacts["documents"] = [];
   const seen = new Set<string>();
   const seenDocs = new Set<string>();
   let attachmentsAsked = false;
+  // BUG-12 Defect 3: dedup by field identity, never by EN label alone —
+  // two distinct fields sharing an EN label (e.g. svc2's household and
+  // member "Name (in English)") must both appear. Id-less fields fall
+  // back to the BN+EN pair.
+  const identityOf = (field: any): string =>
+    field?.id
+      ? `id:${field.id}`
+      : `label:${field?.label?.bn ?? ""}|${field?.label?.en ?? ""}`;
   const addDocument = (field: any) => {
     if (!field?.label) return;
-    const key = field.label.en ?? field.label.bn ?? "";
-    if (!key || seenDocs.has(key)) return;
+    const key = identityOf(field);
+    if (seenDocs.has(key)) return;
     seenDocs.add(key);
     documents.push({
       label: field.label,
@@ -516,30 +531,62 @@ export function serviceFormFacts(schema: any): ServiceFormFacts {
       ...(field.description?.bn ? { description: field.description } : {}),
     });
   };
-  try {
-    for (const section of schema?.sections ?? []) {
-      for (const field of section.fields ?? []) {
-        if (field.type === "attachment") {
+  const addField = (field: any, parentConditional = false) => {
+    if (!field?.label) return;
+    const key = identityOf(field);
+    if (seen.has(key)) return;
+    seen.add(key);
+    // BUG-12 Defect 4: branch-only fields (visibleWhen / requiredWhen)
+    // are marked conditional in the label itself, so no surface lists
+    // them as always-asked. Children of a conditional group inherit it.
+    const conditional =
+      parentConditional || Boolean(field.visibleWhen || field.requiredWhen);
+    fields.push(
+      conditional
+        ? {
+            bn: `${field.label.bn} (প্রযোজ্য হলে)`,
+            en: `${field.label.en} (if applicable)`,
+            conditional: true,
+          }
+        : field.label,
+    );
+  };
+  const walk = (list: any[], insideRepeatable: boolean, parentConditional = false) => {
+    for (const field of list ?? []) {
+      if (field.type === "attachment") {
+        attachmentsAsked = true;
+        // A repeatable's attachment child is covered by the group
+        // document entry below (the group is the named document);
+        // adding the child too would double-count documents.
+        if (!insideRepeatable) addDocument(field);
+        continue;
+      }
+      if (field.type === "repeatable") {
+        const hasAttachmentChild = (field.children ?? []).some(
+          (child: any) => child.type === "attachment",
+        );
+        if (hasAttachmentChild) {
           attachmentsAsked = true;
           addDocument(field);
-          continue;
         }
-        if (field.type === "repeatable") {
-          const hasAttachmentChild = (field.children ?? []).some(
-            (child: any) => child.type === "attachment",
-          );
-          if (hasAttachmentChild) {
-            attachmentsAsked = true;
-            addDocument(field);
-          }
-          continue;
-        }
-        if (field.type === "checkbox" || !field.label) continue;
-        const key = field.label.en ?? field.label.bn ?? "";
-        if (!key || seen.has(key)) continue;
-        seen.add(key);
-        fields.push(field.label);
+        // BUG-12 Defect 1: repeatable groups are information the
+        // citizen must bring (svc2 family members, svc3/4 heirs) —
+        // list the group, then its child labels.
+        addField(field, parentConditional);
+        walk(
+          field.children ?? [],
+          true,
+          parentConditional || Boolean(field.visibleWhen || field.requiredWhen),
+        );
+        continue;
       }
+      if (field.type === "checkbox" || !field.label) continue;
+      addField(field, parentConditional);
+    }
+  };
+  try {
+    for (const section of schema?.sections ?? []) {
+      walk(section.fields ?? [], false);
     }
   } catch {
     return { fields: [], attachmentsAsked: false, documents: [] };

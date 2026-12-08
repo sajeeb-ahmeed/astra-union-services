@@ -504,7 +504,15 @@ test("Part C Advanced AI (15 Features) + 20 Security Rules + 7 Behaviour + 6 Gue
   assert.deepEqual(guestFeeRes.body.notifications, [], "Guest Rule #2: zero private notifications");
   const feeCard = guestFeeRes.body.cards.find((c: any) => c.type === "fee");
   assert.ok(feeCard, "Fee calculator card returned for Banglish service query");
-  assert.ok(typeof feeCard.bnTotalBdt === "number" && typeof feeCard.enTotalBdt === "number" && typeof feeCard.bilingualTotalBdt === "number");
+  // R30: two VERIFIED offices exist in this DB, so no single office's fee
+  // can be attributed to a guest — the card says not published instead of
+  // inventing a total, while the system leg stays quotable on its own.
+  assert.equal(feeCard.published, false);
+  assert.equal(feeCard.bnTotalBdt, null);
+  assert.equal(feeCard.enTotalBdt, null);
+  assert.equal(feeCard.bilingualTotalBdt, null);
+  assert.ok(typeof feeCard.platformBnBdt === "number" && typeof feeCard.platformBilingualBdt === "number");
+  assert.match(guestFeeRes.body.reply, /প্রকাশ করেনি|publish koreni/, "guest fee question is answered honestly, without an invented fee");
   assert.ok(Array.isArray(guestFeeRes.body.sources) && guestFeeRes.body.sources.length >= 1, "Security #19: sources present");
 
   const messyCert = `${certNumber.slice(0, 4)} ${certNumber.slice(4, 8)} - ${certNumber.slice(8)}`;
@@ -768,7 +776,7 @@ test("Part A #1/#4 (SPARK r24): general questions get no service card; follow-up
   assert.equal(followUp.status, 200);
   const fee = followUp.body.cards.find((c: any) => c.type === "fee");
   const shownBefore = named.body.cards.find((c: any) => c.type === "fee");
-  if (shownBefore) {
+  if (shownBefore?.published) {
     // Part 1 G20 (5 Dec): the card the previous reply showed is not dumped again;
     // G18: the follow-up's prose carries the same figures instead.
     assert.equal(shownBefore.serviceNo, 3);
@@ -776,7 +784,12 @@ test("Part A #1/#4 (SPARK r24): general questions get no service card; follow-up
     const bnDigits = (n: number) => String(n).replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
     assert.ok(followUp.body.reply.includes(bnDigits(shownBefore.bnTotalBdt)), followUp.body.reply);
   } else {
-    assert.equal(fee?.serviceNo, 3, "the follow-up fee question resolves to the service discussed before");
+    // R30: a guest has no attributable office in this DB (two VERIFIED
+    // offices), so no fee is published for them — the follow-up says so
+    // honestly instead of carrying invented figures.
+    assert.match(followUp.body.reply, /প্রকাশ করেনি/);
+    if (fee) assert.equal(fee.published, false);
+    assert.equal(fee?.serviceNo ?? 3, 3, "the follow-up fee question resolves to the service discussed before");
   }
   const followGuide = await req("POST", "/ai/public/chat", null, {
     sessionId: general.body.sessionId,

@@ -93,6 +93,7 @@ import {
   precheckCertificateFee,
   type CertificateLanguages,
 } from "./certificate-fees.js";
+import { chairmanFeesRouter } from "./chairman-fees.js";
 import { billingRouter, brandingRouter, settleApplicationFee } from "./billing.js";
 import {
   couponsRouter,
@@ -756,7 +757,9 @@ app.get(
           ...s,
           stage: "operational_demo",
           enabled: ctrl ? ctrl.enabled : true,
-          defaultCharterDays: ctrl ? ctrl.charterDays : 7,
+          // R30 (2026-12-08): no 7-day fallback — a service with no control
+          // row has NO published day count (null), never an invented 7.
+          defaultCharterDays: ctrl ? ctrl.charterDays : null,
         };
       }),
     });
@@ -1203,6 +1206,7 @@ app.use("/api/v1", refundsRouter);
 app.use("/api/v1", ownerInclusionRouter);
 app.use("/api/v1", certificateFeesRouter);
 app.use("/api/v1", ownerCertificateFeesRouter);
+app.use("/api/v1", chairmanFeesRouter);
 app.use("/api/v1", ownerWitnessRouter);
 app.use("/api/v1", operationsRouter);
 app.use("/api/v1", ownerStatisticsRouter);

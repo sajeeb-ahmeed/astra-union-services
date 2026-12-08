@@ -96,7 +96,15 @@ test(
       const priced = rows.filter({ hasText: "৳15.75" });
       assert.equal(await priced.count(), 1, "service 45 shows statutory + processing = ৳15.75");
       const cells = await priced.locator("td").allInnerTexts();
-      assert.deepEqual(cells, ["৳15.75", "৳20", "Office collection ৳0 · Digital copy ৳10", "7 days"]);
+      // R30 BUG-1: the fee cell shows the full breakdown — chairman
+      // service fee + owner system fee = total — never the service leg
+      // alone as if it were the total. The system leg is owner-set in
+      // the DB, so assert the shape, not a hardcoded amount.
+      assert.match(
+        cells[0],
+        /^Service fee ৳15\.75 \+ system fee ৳[\d.]+ = total ৳[\d.]+$/,
+      );
+      assert.deepEqual(cells.slice(1), ["৳20", "Office collection ৳0 · Digital copy ৳10", "7 days"]);
       assert.equal(await rows.filter({ hasText: "Fee not yet published by the office" }).count(), (await rows.count()) - 1);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
     } finally {

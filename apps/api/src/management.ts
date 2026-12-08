@@ -14,6 +14,7 @@ import {
 import { ApiError, camelRow, fail, fieldFail } from "./models.js";
 import { applySubscriptionAction } from "./subscriptions.js";
 import { invalidateAiGroundingIndex } from "./ai-index.js";
+import { resolvePlatformSystemFee } from "./fee-resolver.js";
 import { consumeSignupOtp } from "./otp.js";
 import {
   emailAvailable,
@@ -672,8 +673,8 @@ publicManagementRouter.get(
       )
     ).rows[0];
     if (!office) fail(404, "NOT_FOUND", "Office not found.");
-    const services = await transaction(office.id, async (db) =>
-      (
+    const services = await transaction(office.id, async (db) => {
+      const rows = (
         await db.query(
           // Phase 4a: each enabled service with the office's current published price list entry, if any.
           `SELECT s.service_no,s.name_bn,s.name_en,s.readiness,c.credit_cost,
@@ -685,8 +686,58 @@ publicManagementRouter.get(
            WHERE c.enabled AND c.tenant_id=$1 ORDER BY s.service_no`,
           [office.id],
         )
-      ).rows.map(camelRow),
-    );
+      ).rows;
+      // R30 (2026-12-08): the chairman's own fee rows for this union, so
+      // the breakdown below prefers the chairman's value over the policy
+      // bridge — the same rule fee-resolver.ts applies per service.
+      const chairmanRows = (
+        await db.query(
+          "SELECT service_no, fee_minor, charter_days FROM chairman_service_fees WHERE tenant_id=$1",
+          [office.id],
+        )
+      ).rows;
+      const chairmanByNo = new Map<number, any>(
+        chairmanRows.map((r: any) => [Number(r.service_no), r]),
+      );
+      return { rows, chairmanByNo };
+    });
+    // R30 (2026-12-08): every service carries the explicit fee breakdown
+    // (chairman service fee + owner system fee = total) and scope "office",
+    // from the same resolver every other fee surface reads — never a
+    // platform-fee-only figure presented as the total.
+    const system = await resolvePlatformSystemFee(pool);
+    const enrichedServices = services.rows.map((r: any) => {
+      const row: any = camelRow(r) ?? {};
+      const no = Number(row.serviceNo);
+      const own = services.chairmanByNo.get(no);
+      const policyFee =
+        row.policyVersion != null
+          ? Number(row.statutoryFeeMinor ?? 0) + Number(row.processingFeeMinor ?? 0)
+          : null;
+      const published = own != null || policyFee != null;
+      const serviceFeeMinor = own != null ? Number(own.fee_minor) : policyFee;
+      const serviceFeeSource = own != null ? "chairman" : policyFee != null ? "policy_bridge" : null;
+      const feeCharterDays =
+        own?.charter_days != null
+          ? Number(own.charter_days)
+          : row.charterDays != null
+            ? Number(row.charterDays)
+            : null;
+      return {
+        ...row,
+        scope: "office" as const,
+        feePublished: published,
+        serviceFeeMinor,
+        serviceFeeSource,
+        feeCharterDays,
+        systemFeeBnMinor: system.bnMinor,
+        systemFeeEnMinor: system.enMinor,
+        systemFeeSource: system.source,
+        totalFeeBnMinor: published ? serviceFeeMinor! + system.bnMinor : null,
+        totalFeeEnMinor: published ? serviceFeeMinor! + system.enMinor : null,
+        totalFeeBilingualMinor: published ? serviceFeeMinor! + system.bnMinor + system.enMinor : null,
+      };
+    });
     const notices = (
       await pool.query(
         "SELECT * FROM public_notices() WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 50",
@@ -708,7 +759,7 @@ publicManagementRouter.get(
         )
       ).rows.map((r) => ({ name: r.display_name, postBn: r.post_bn, postEn: r.post_en, services: r.services })),
     );
-    res.json({ office: officeRow(office), services, notices, officers });
+    res.json({ office: officeRow(office), scope: "office" as const, services: enrichedServices, notices, officers });
   }),
 );
 // Phase 6: public per-service view across participating offices — for each ACTIVE office that offers
@@ -742,7 +793,9 @@ publicManagementRouter.get(
       ).rows.map((r: any) => r.slug as string),
     );
     const offices = allOffices.filter((o: any) => listed.has(o.slug));
-    res.json({ service: camelRow(service), offices });
+    // R30 (2026-12-08): per-office rows — scope is explicit so /fees and
+    // cards can label them against the cross-office aggregate.
+    res.json({ service: camelRow(service), scope: "office" as const, offices });
   }),
 );
 // F-011: one aggregate fee/time summary per service across all ACTIVE
@@ -764,7 +817,26 @@ publicManagementRouter.get(
     const rows = (
       await pool.query("SELECT * FROM public_service_summaries()")
     ).rows.map(camelRow);
-    res.json({ items: rows });
+    // R30 (2026-12-08): the aggregate is a CROSS-OFFICE range (scope is
+    // explicit now, so /fees can label it against an office's own price),
+    // and the range is the chairman SERVICE fee only — the payable total
+    // adds the owner's platform-wide SYSTEM fee on top, from the same
+    // resolver every other fee surface reads.
+    const system = await resolvePlatformSystemFee(pool);
+    const items = rows.map((r: any) => ({
+      ...r,
+      scope: "cross-office" as const,
+      systemFeeBnMinor: system.bnMinor,
+      systemFeeEnMinor: system.enMinor,
+      systemFeeSource: system.source,
+      totalFeeBnMinMinor: r.feeMinMinor + system.bnMinor,
+      totalFeeBnMaxMinor: r.feeMaxMinor + system.bnMinor,
+      totalFeeEnMinMinor: r.feeMinMinor + system.enMinor,
+      totalFeeEnMaxMinor: r.feeMaxMinor + system.enMinor,
+      totalFeeBilingualMinMinor: r.feeMinMinor + system.bnMinor + system.enMinor,
+      totalFeeBilingualMaxMinor: r.feeMaxMinor + system.bnMinor + system.enMinor,
+    }));
+    res.json({ items, scope: "cross-office" as const });
   }),
 );
 publicManagementRouter.get(

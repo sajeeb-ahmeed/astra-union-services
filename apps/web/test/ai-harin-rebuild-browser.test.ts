@@ -161,7 +161,10 @@ test(
       await oPage.locator('a[href="#owner-health"]').click();
       const factsPanel = oPage.getByTestId("owner-ai-verified-facts");
       await factsPanel.waitFor();
-      await oPage.getByTestId("ai-fact-row-office_hours").waitFor();
+      await oPage.getByTestId("ai-fact-row-office_address").waitFor();
+      // R30 BUG-3: the authored office_hours fact (unpublished Sun-Thu 9-5
+      // + পৌরসভা) was deleted by migration 115 — it must not reappear.
+      assert.equal(await oPage.getByTestId("ai-fact-row-office_hours").count(), 0);
       await factsPanel.scrollIntoViewIfNeeded();
       await oPage.screenshot({ path: path.join(proofDir, "harin-owner-facts-1440.png") });
 

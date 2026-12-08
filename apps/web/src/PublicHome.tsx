@@ -183,29 +183,6 @@ function Icon({ name, size = 20 }: { name: keyof typeof ICONS | string; size?: n
   );
 }
 
-/** Platform facts shown on the notice board when no office has published a notice. */
-const PLATFORM_NOTICES = [
-  {
-    bn: "সনদের আবেদন এখন সম্পূর্ণ অনলাইনে, ইউনিয়ন পরিষদ অফিসে লাইন দিতে হবে না।",
-    en: "Certificate applications are now fully online — no queue at the Union Parishad office.",
-  },
-  {
-    bn: "প্রতিটি সনদে QR কোড থাকে, সনদ নম্বর বা QR লিংক দিয়ে যেকোনো সময় বিনামূল্যে যাচাই করুন।",
-    en: "Every certificate carries a QR code — verify it any time, free, by number or QR link.",
-  },
-  {
-    bn: "আবেদন জমার পর রেফারেন্স নম্বর সংরক্ষণ করুন, এই নম্বর দিয়ে আবেদনের অবস্থা জানা যাবে।",
-    en: "Keep the reference number you get after applying — it shows your application's status.",
-  },
-  {
-    bn: "চেয়ারম্যানের যাচাই শেষে সনদ বাংলা ও ইংরেজি PDF আকারে ডাউনলোড করা যাবে।",
-    en: "After the Chairman's review, download the certificate as Bangla and English PDFs.",
-  },
-  {
-    bn: "ইউনিয়ন পরিষদ অফিসগুলো অফিস অ্যাকাউন্ট খুলে প্ল্যাটফর্মে যুক্ত হতে পারবে।",
-    en: "Union Parishad offices can join the platform by opening an office account.",
-  },
-];
 
 const FEATURES = [
   { icon: "files", bn: "৪৭টি সনদ ও প্রত্যয়ন", en: "47 certificates", dBn: "ইউনিয়ন পরিষদের সব সেবা এক জায়গায়", dEn: "Every Union Parishad service in one place" },
@@ -384,18 +361,24 @@ export function PublicHome() {
     }
     navigate(`/verify/${encodeURIComponent(token)}`);
   }
-  const boardNotices: { key: string; text: string; office?: string }[] =
-    notices && notices.length
-      ? notices.slice(0, 5).map((n) => ({
-          key: n.id,
-          text: choose({ bn: n.titleBn, en: n.titleEn }),
-          office: choose({ bn: n.officeBn, en: n.officeEn }) || undefined,
-        }))
-      : PLATFORM_NOTICES.map((n, i) => ({ key: `platform-${i}`, text: choose(n) }));
-  const tickerNotices =
-    notices && notices.length
-      ? notices
-      : PLATFORM_NOTICES.map((n, i) => ({ id: `platform-${i}`, titleBn: n.bn, titleEn: n.en, officeBn: "", officeEn: "" }));
+  const boardNotices: { key: string; text: string; office?: string }[] = (
+    notices ?? []
+  )
+    .slice(0, 5)
+    .map((n) => ({
+      key: n.id,
+      text: choose({ bn: n.titleBn, en: n.titleEn }),
+      office: choose({ bn: n.officeBn, en: n.officeEn }) || undefined,
+    }));
+  // R30 (BUG-5): the ticker and the board read exactly the published
+  // notices from GET /notices — the same source the /notices page reads.
+  // The old hardcoded PLATFORM_NOTICES fallback is deleted: when no
+  // office has published a notice, the ticker hides and the board says
+  // so honestly, instead of showing five generic platform facts dressed
+  // up as notices while /notices correctly showed 0. The owner's real
+  // platform notices still surface through GlobalNoticeBanner
+  // (GET /global-notices), untouched by this change.
+  const tickerNotices = notices ?? [];
   return (
     <PublicShell current="/" onNavigate={(href) => navigate(href)}>
       <NoticeTicker notices={tickerNotices} />
@@ -812,17 +795,28 @@ export function PublicHome() {
               {choose({ bn: "নোটিশ বোর্ড", en: "Notice board" })}
             </h2>
             <ol className="ph-notices">
-              {boardNotices.map((n, i) => (
-                <li key={n.key}>
-                  <span className="ph-notice-no" aria-hidden="true">
-                    {digits(i + 1, lang)}
-                  </span>
+              {boardNotices.length === 0 ? (
+                <li>
                   <span>
-                    {n.office && <strong>{n.office}: </strong>}
-                    {n.text}
+                    {choose({
+                      bn: "এখনও কোনো প্রকাশিত বিজ্ঞপ্তি নেই।",
+                      en: "No published notices yet.",
+                    })}
                   </span>
                 </li>
-              ))}
+              ) : (
+                boardNotices.map((n, i) => (
+                  <li key={n.key}>
+                    <span className="ph-notice-no" aria-hidden="true">
+                      {digits(i + 1, lang)}
+                    </span>
+                    <span>
+                      {n.office && <strong>{n.office}: </strong>}
+                      {n.text}
+                    </span>
+                  </li>
+                ))
+              )}
             </ol>
             {notices && notices.length > 0 && (
               <a className="ph-panel-more" href="/notices">

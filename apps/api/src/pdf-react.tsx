@@ -385,7 +385,7 @@ function CitizenPhoto({
     >
       <Image
         src={ctx.input.citizenPhoto}
-        style={{ width: 99, height: 88, objectFit: "cover" }}
+        style={{ width: 99, height: 88, objectFit: "contain" }}
       />
     </View>
   );
@@ -940,6 +940,9 @@ function deceasedBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
   if (serviceNo === 31) {
     // CERTNO-01 catalog §31: the applicant is identified with their relation
     // to the deceased (mirrors the HTML template).
+    // I3/BUG-9: the applicant sentence moves to the FRONT of the paragraph
+    // (before the death/place/reason sentences) so the applicant name is
+    // first among the personal details.
     const applicant = bn ? input.citizen.full_name_bn : input.citizen.full_name_en;
     const relation = selectLabel(
       input.schema ?? getServiceSchema(31),
@@ -948,7 +951,7 @@ function deceasedBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
       p.dead_info_relation,
       bn,
     );
-    sentences.push(
+    sentences.unshift(
       bn
         ? `আবেদনকারী ${text(applicant)}${present(relation) ? ` মৃতের ${relation}` : ""}।`
         : `The applicant, ${text(applicant)}, is the ${relation || "relative"} of the deceased.`,
@@ -1084,6 +1087,19 @@ function deceasedBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
           [seg("This is to certify that "), ...identity, seg(`, of ${address}.`)];
   return (
     <>
+      {/* I3/BUG-9 (svc 3/4/7): the applicant name was MISSING — one labelled
+          applicant line before the deceased intro paragraph. No relation
+          is invented (no schema field carries it). */}
+      {serviceNo === 3 || serviceNo === 4 || serviceNo === 7 ? (
+        <Para
+          segs={[
+            seg(bn ? "আবেদনকারীঃ " : "Applicant: "),
+            seg(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en), true),
+          ]}
+          base={base}
+          style={serviceNo === 3 ? styles.bodyParaCompact : styles.bodyPara}
+        />
+      ) : null}
       <Para
         segs={sentences.length ? [...intro, seg(` ${sentences.join(" ")}`)] : intro}
         base={base}
@@ -1421,8 +1437,13 @@ function marriageBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
         ["National ID No:", text(p.marriage_info_spouse_nid ?? "")],
       ];
   const citizenIsGroom = c.gender !== "female";
-  const groom = citizenIsGroom ? citizenLines : spouseLines;
-  const bride = citizenIsGroom ? spouseLines : citizenLines;
+  // I3/BUG-9 (svc 25/26): the party blocks render CITIZEN-FIRST,
+  // spouse-second regardless of gender — a female applicant was second
+  // (bride block) before this. NOTE: this may break Prottoyon parity if
+  // the reference orders groom-first; flagged as a parity question for
+  // the merge decision, not assumed.
+  const citizenTitle = citizenIsGroom ? (bn ? "বর" : "Groom") : bn ? "কনে" : "Bride";
+  const spouseTitle = citizenIsGroom ? (bn ? "কনে" : "Bride") : bn ? "বর" : "Groom";
   // CERT-REFINE-02 (R2-17): the closing lines form ONE standalone 12 pt
   // paragraph 10 pt below the second box, the marriage date bold; the
   // dowry sentence (svc26) joins the same paragraph.
@@ -1452,8 +1473,8 @@ function marriageBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
         base={base}
         style={styles.bodyPara}
       />
-      {block(bn ? "বর" : "Groom", groom)}
-      {block(bn ? "কনে" : "Bride", bride)}
+      {block(citizenTitle, citizenLines)}
+      {block(spouseTitle, spouseLines)}
       <Para
         segs={closingSegs}
         base={base}
@@ -2077,7 +2098,10 @@ function premisesLicenceBody(ctx: DocContext, base: CertFamily) {
     return bn ? bnDigits(s) : s;
   };
   const fields: GField[] = [
-    { label: bn ? "লাইসেন্সধারী" : "Licensee", value: text(bn ? p.primises_license_proprietor_bn : p.primises_license_proprietor) },
+    // I3/BUG-9 (svc 41): the licensee falls back to the citizen record
+    // when the payload does not carry a proprietor name — exactly like
+    // the trade licence's fallback below. No other citizen field added.
+    { label: bn ? "লাইসেন্সধারী" : "Licensee", value: text(bn ? p.primises_license_proprietor_bn : p.primises_license_proprietor) || text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en) },
     { label: bn ? "প্রতিষ্ঠানের নাম" : "Establishment", value: text(bn ? p.primises_license_org_name_bn : p.primises_license_org_name) },
     { label: bn ? "প্রতিষ্ঠানের ধরণ" : "Business type", value: text(bn ? p.primises_license_org_type_bn : p.primises_license_org_type) },
     { label: bn ? "প্রাঙ্গণের ঠিকানা" : "Premises address", value: text(bn ? p.primises_license_org_area_holding_bn : p.primises_license_org_area_holding) },
@@ -2201,6 +2225,13 @@ function vehicleLicenceBody(ctx: DocContext, base: CertFamily) {
   );
   return (
     <View style={{ marginTop: 6 }}>
+      {/* I3/BUG-9 (svc 46): the owner (citizen) row moves to the FIRST
+          line of the card — it was 4th, after vehicle type/engine. */}
+      <LVRow
+        label={bn ? "মালিক" : "Proprietor"}
+        value={text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en)}
+        base={base}
+      />
       <LVRow
         label={bn ? "যানবাহনের ধরণ" : "Vehicle type"}
         value={vehicleClass}
@@ -2212,11 +2243,6 @@ function vehicleLicenceBody(ctx: DocContext, base: CertFamily) {
       <LVRow
         label={bn ? "ইঞ্জিন নং" : "Engine No"}
         value={text(p.transport_license_engine_no)}
-        base={base}
-      />
-      <LVRow
-        label={bn ? "মালিক" : "Proprietor"}
-        value={text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en)}
         base={base}
       />
       <LVRow
@@ -2496,6 +2522,31 @@ function tradeLicenceBody(ctx: DocContext, base: CertFamily) {
     : `This Trade Licence is valid from ${enOrd(1)} July ${fy.start} to ${enOrd(30)} June ${fy.end}.`;
   return (
     <View>
+      {/* I3/BUG-9 (svc 42): one labelled applicant line above the field
+          table, under the licence-number line (TradeIssueRow renders
+          above this body) — so the applicant name is first BEFORE the
+          business name, without reordering the Prottoyon field list. */}
+      <Text
+        style={{
+          textAlign: "center",
+          fontWeight: 700,
+          fontSize: 11,
+          marginBottom: 2,
+          lineHeight: 1.35,
+        }}
+      >
+        <Runs
+          segs={[
+            seg(
+              bn
+                ? `আবেদনকারী/মালিকঃ ${text(input.citizen.full_name_bn)}`
+                : `Applicant/Proprietor: ${text(input.citizen.full_name_en)}`,
+            ),
+          ]}
+          base={base}
+          bold
+        />
+      </Text>
       <Text
         style={{
           textAlign: "left",
@@ -2816,8 +2867,9 @@ function CertificateDocument({
   // office's own UP SEAL (bundle.watermark — profile SEAL first per
   // tenant, then the deployment drop-in). The pre-faded drop-in
   // (seal-watermark.png) prints at full opacity; a full-strength seal
-  // (watermarkDerived) is faded to 0.08 (0.05 on the trade licence). 204 pt
+  // (watermarkDerived) is faded to 0.20 (0.15 on the trade licence). 204 pt
   // ≈ 72 mm, as measured on the Prottoyon references; centred on the page.
+  // I3/BUG-10: raised from 0.08 / 0.05 — the watermark was too light.
   // With no seal asset there is NO watermark — never the Government emblem,
   // never the platform logo.
   const sealBundle = certificateAssetsBundle(input.tenant.id, input.assets, input.issuer);
@@ -2836,7 +2888,7 @@ function CertificateDocument({
           top: (pageH - height) / 2,
           width,
           height,
-          opacity: sealBundle.watermarkDerived ? (isTrade ? 0.05 : 0.08) : 1,
+          opacity: sealBundle.watermarkDerived ? (isTrade ? 0.15 : 0.2) : 1,
         }}
       />
     );
@@ -2885,7 +2937,7 @@ function CertificateDocument({
       <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
         <View style={{ width: 94, alignItems: "center" }}>
           <View style={{ marginTop: 4 }}>
-            <QrWithEmblem qrDataUrl={qrDataUrl} emblemUrl={emblemUrl} size={54} />
+            <QrWithEmblem qrDataUrl={qrDataUrl} emblemUrl={emblemUrl} size={64} />
           </View>
         </View>
         <View style={{ flex: 1 }}>
@@ -2909,13 +2961,12 @@ function CertificateDocument({
           mirrors the trade licence's — QR column left, centred header,
           photo right — with EQUAL-WIDTH side columns (107pt, the photo
           frame's width) so the header stays page-centred; the QR hugs
-          its column's left edge. QR size kept at 46 (its old footer
-          size; the trade header QR stays 54). The body then runs the
+          its column's left edge. QR size 60 (I3/BUG-10, was 46); the trade header QR is 64 (was 54). The body then runs the
           FULL content width. */}
       <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
         <View style={{ width: 107, alignItems: "flex-start" }}>
           <View style={{ marginTop: 4 }}>
-            <QrWithEmblem qrDataUrl={qrDataUrl} emblemUrl={emblemUrl} size={46} />
+            <QrWithEmblem qrDataUrl={qrDataUrl} emblemUrl={emblemUrl} size={60} />
           </View>
         </View>
         <View style={{ flex: 1 }}>

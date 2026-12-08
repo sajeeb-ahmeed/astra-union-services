@@ -119,7 +119,7 @@ export async function isNotificationChannelEnabled(channel: "sms" | "email"): Pr
 export async function isServiceEnabledForApply(
   tenantId: string,
   serviceNo: number,
-): Promise<{ enabled: boolean; scope?: "global" | "union"; charterDays: number }> {
+): Promise<{ enabled: boolean; scope?: "global" | "union"; charterDays: number | null }> {
   try {
     const g = (
       await pool.query(
@@ -128,7 +128,8 @@ export async function isServiceEnabledForApply(
       )
     ).rows[0];
     if (g && g.enabled === false) {
-      return { enabled: false, scope: "global", charterDays: Number(g.default_charter_days ?? 7) };
+      // R30 (2026-12-08): no 7-day fallback — a missing day count is null, never invented.
+      return { enabled: false, scope: "global", charterDays: g.default_charter_days == null ? null : Number(g.default_charter_days) };
     }
     const u = await transaction(tenantId, async (db) =>
       (
@@ -138,13 +139,14 @@ export async function isServiceEnabledForApply(
         )
       ).rows[0],
     );
-    const charterDays = Number(u?.union_charter_days ?? g?.default_charter_days ?? 7);
+    const charterDays =
+      u?.union_charter_days ?? g?.default_charter_days ?? null;
     if (u && u.enabled === false) {
-      return { enabled: false, scope: "union", charterDays };
+      return { enabled: false, scope: "union", charterDays: charterDays == null ? null : Number(charterDays) };
     }
-    return { enabled: true, charterDays };
+    return { enabled: true, charterDays: charterDays == null ? null : Number(charterDays) };
   } catch {
-    return { enabled: true, charterDays: 7 };
+    return { enabled: true, charterDays: null };
   }
 }
 

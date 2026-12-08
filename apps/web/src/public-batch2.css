@@ -5,17 +5,18 @@
 /* office picker and the P5 phone area button were confirmed by Md.     */
 /* ------------------------------------------------------------------ */
 
-/* P2 — search, one scrollable row of category chips, even cards. */
+/* P2 — search, category chips that wrap (R30 MINOR 7: the scrollable row
+   clipped the last chips — all chips are reachable without scrolling),
+   even cards. */
 #public-service-search {
   min-height: 48px;
   font-size: 16px;
   border-radius: 10px;
 }
 .service-category-filters {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding-bottom: 6px;
-  scrollbar-width: thin;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  padding-bottom: 0;
 }
 .service-category-filters button {
   flex: 0 0 auto;
