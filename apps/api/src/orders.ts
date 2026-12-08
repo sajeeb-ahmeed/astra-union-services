@@ -5,6 +5,7 @@ import { transaction, audit, type DB } from "./db.js";
 import { fail } from "./models.js";
 import type { Auth } from "./app.js";
 import { applicationPaymentState } from "./payments.js";
+import { invalidateAiGroundingIndex } from "./ai-index.js";
 
 // W-024: "bilingual" is a legitimate order language — the form schema
 // offers bn / en / bilingual for delivery_language, and issuance always
@@ -459,6 +460,7 @@ export async function publishServiceOrderPolicy(
       previousVersion: input.expectedVersion,
     },
   );
+  invalidateAiGroundingIndex(`order_policy_published:${serviceNo}`);
   return { configured: true, policy: policyRow(row) };
 }
 

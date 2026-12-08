@@ -4,6 +4,7 @@ import { pool, transaction, type DB } from "./db.js";
 import { camelRow, fail } from "./models.js";
 import { certificateFeeSettings, type CertificateLanguages } from "./certificate-fees.js";
 import { logPlatformSecurityEvent } from "./security-audit.js";
+import { invalidateAiGroundingIndex } from "./ai-index.js";
 import type { Auth } from "./app.js";
 
 type Req = express.Request & { auth?: Auth };
@@ -184,6 +185,7 @@ partCPhase1Router.put(
       action: "CERTIFICATE_FEES_CHANGED",
       metadata: { serviceNo: no, ...d },
     });
+    invalidateAiGroundingIndex(`service_fee_updated:${no}`);
     res.json(await resolveServiceFeeSchedule(pool, no));
   }),
 );
@@ -238,6 +240,7 @@ partCPhase1Router.post(
       action: "CERTIFICATE_FEES_CHANGED",
       metadata: { count: targets.length, ...d },
     });
+    invalidateAiGroundingIndex(`service_fee_bulk_updated:${targets.length}`);
     res.json({ updated: targets.length, serviceNos: targets });
   }),
 );

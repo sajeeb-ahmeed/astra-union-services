@@ -7,6 +7,7 @@ import type { Auth } from "./app.js";
 import { effectiveDeliveryLanguage } from "@astra/shared-schemas";
 import { orderPaymentsAvailability } from "./order-payments.js";
 import { logPlatformSecurityEvent, type PlatformSecurityAction } from "./security-audit.js";
+import { invalidateAiGroundingIndex } from "./ai-index.js";
 
 /**
  * CERT-FEE (owner order, 28 Nov 2026): per-certificate platform fees and
@@ -552,6 +553,7 @@ ownerCertificateFeesRouter.put(
       feeBnMinor: d.feeBnMinor,
       feeEnMinor: d.feeEnMinor,
     });
+    invalidateAiGroundingIndex("global_certificate_fees_updated");
     res.json(await certificateFeeSettings(pool));
   }),
 );
@@ -627,6 +629,7 @@ ownerCertificateFeesRouter.post(
     await platformEvent(a, d.decision === "VERIFIED" ? "TENANT_VERIFIED" : "TENANT_VERIFICATION_REFUSED", {
       tenantId: id,
     });
+    invalidateAiGroundingIndex(`tenant_verification_updated:${id}`);
     res.json(officeVerificationView(row));
   }),
 );

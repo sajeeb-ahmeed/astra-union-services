@@ -89,7 +89,9 @@ export type PlatformSecurityAction =
   // Part C Phase 4 (Improvements, migration 100)
   | "HELPDESK_TICKET_UPDATED"
   // Part A2 (AI provider fallback chain, migration 105)
-  | "AI_PROVIDER_CHANGED";
+  | "AI_PROVIDER_CHANGED"
+  // r29 Phase 3 (Harin-style AI rebuild — H6, migration 113)
+  | "AI_VERIFIED_FACT_CHANGED";
 
 export type IdentifierKind =
   | "email"

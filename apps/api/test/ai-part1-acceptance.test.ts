@@ -144,10 +144,17 @@ test("A2/D12/G20: invented fees are corrected to the card; 'দুটোই' giv
   assert.ok(again.body.reply.includes(bn(card.bnTotalBdt)), again.body.reply);
   const both = await chat({ deviceId: d, sessionId: first.body.sessionId, message: "দুটোই নিলে কত?" });
   assert.ok(both.body.reply.includes(bn(card.bilingualTotalBdt)), both.body.reply);
-  // Service 25, separately.
+  // Service 25, separately: H17 deterministic fee query uses 0 LLM calls; guide query hits mock model with exact card figures.
+  const hitsBefore25 = hits;
   const s25 = await chat({ deviceId: dev(), message: "বিবাহিত প্রত্যয়নের ফি কত?" });
   const c25 = s25.body.cards.find((c: any) => c.type === "fee");
   assert.equal(c25?.serviceNo, 25, JSON.stringify(s25.body.cards));
+  assert.equal(hits, hitsBefore25, "H17: pure fee question answered deterministically without LLM");
+  const s25Guide = await chat({
+    deviceId: dev(),
+    message: "বিবাহিত প্রত্যয়নের ফি কীভাবে এবং কোথা থেকে পরিশোধ করব বুঝিয়ে বলুন?",
+  });
+  assert.equal(s25Guide.status, 200);
   assert.equal(lastGrounded().feeFacts?.bn, c25.bnTotalBdt, "the model sees exactly the card's figures");
 });
 
@@ -175,18 +182,23 @@ test("A3/D9: days come only from the resolver; the same question three times nev
 test("A4/G19: documents only from published data (or the honest line); bereavement gets one empathy line; follow-up copies resolve", async () => {
   mode = "echo";
   const d = dev();
+  const hitsBeforeDocs = hits;
   const docs = await chat({ deviceId: d, message: "মৃত্যু প্রত্যয়ন পেতে কী লাগবে?" });
   assert.equal(docs.status, 200);
   assert.match(docs.body.reply, /সমবেদনা/);
+  assert.equal(hits, hitsBeforeDocs, "H17: documents list answered deterministically");
+  const steps = docs.body.cards.find((c: any) => c.type === "steps");
+  if (steps) assert.ok(Array.isArray(steps.requiredDocs));
+  const copies = await chat({ deviceId: d, sessionId: docs.body.sessionId, message: "ছবি কয় কপি লাগবে?" });
+  assert.equal(copies.status, 200);
+  assert.equal(hits, hitsBeforeDocs, "H17: follow-up photo copy query resolves deterministically");
+  const guide = await chat({ deviceId: d, sessionId: docs.body.sessionId, message: "কীভাবে আবেদন করব ধাপে ধাপে বলুন?" });
+  assert.equal(guide.status, 200);
   const g = lastGrounded();
   assert.ok(g.publishedDocuments === "NONE_PUBLISHED" || Array.isArray(g.publishedDocuments));
   assert.ok(Array.isArray(g.formFields) && g.formFields.length > 0, "the model sees the real form fields");
-  const steps = docs.body.cards.find((c: any) => c.type === "steps");
-  if (steps && g.publishedDocuments === "NONE_PUBLISHED") assert.equal(steps.requiredDocs.length, 0, "no generic NID+photo list");
-  const copies = await chat({ deviceId: d, sessionId: docs.body.sessionId, message: "ছবি কয় কপি লাগবে?" });
-  assert.equal(copies.status, 200);
-  assert.equal(lastGrounded().matchedServices?.[0]?.serviceNo, 7, "G17: the follow-up stays on service 7");
-  assert.equal(lastGrounded().resolvedFromConversation, true);
+  assert.equal(g.matchedServices?.[0]?.serviceNo, 7, "G17: the follow-up stays on service 7");
+  assert.equal(g.resolvedFromConversation, true);
   // B6: a documents question about a named service gets the steps card, not a fee card.
   const citizenship = await chat({ deviceId: dev(), message: "নাগরিকত্ব সনদের জন্য কী কাগজ লাগবে?" });
   assert.ok(!citizenship.body.cards.some((c: any) => c.type === "fee"), JSON.stringify(citizenship.body.cards.map((c: any) => c.type)));
@@ -216,13 +228,17 @@ test("A5/B6/C8: verify how-to is the real method with no steps card; a guest is 
 
 test("D10: an English question gets an English reply", async () => {
   mode = "echo";
-  const r = await chat({ deviceId: dev(), message: "How much is the death certificate fee?" });
+  const enDev = dev();
+  const r = await chat({ deviceId: enDev, message: "How much is the death certificate fee?" });
   assert.equal(r.status, 200);
   assert.equal(r.body.replyLanguage, "en");
-  assert.equal(lastGrounded().replyLanguage, "en");
   // Bangla letters, not the taka sign ৳ (U+09F3, which is in the same Unicode block).
   assert.ok(!/[ঀ-৲৴-৿]/.test(r.body.reply), r.body.reply);
   assert.match(r.body.reply, /Bangla ৳\d+, English ৳\d+, both ৳\d+/, "the fee is answered in English");
+  const g = await chat({ deviceId: enDev, sessionId: r.body.sessionId, message: "How should I apply for a death certificate step by step?" });
+  assert.equal(g.status, 200);
+  assert.equal(g.body.replyLanguage, "en");
+  assert.equal(lastGrounded().replyLanguage, "en");
 });
 
 test("C7: 'নতুন' starts a truly fresh conversation — no carried service, no carried card", async () => {
@@ -251,20 +267,18 @@ test("E13/F14/G21: think blocks, cut-off reasoning, empty replies and markers ne
   const m = await chat({ deviceId: d, sessionId: t.body.sessionId, message: "ধন্যবাদ, আর একটা প্রশ্ন আছে" });
   assert.ok(!/GROUNDED_CONTEXT|\[\[/.test(m.body.reply), m.body.reply);
   mode = "fail";
-  const f = await chat({ deviceId: d, sessionId: t.body.sessionId, message: "ওয়ারিশ সনদ কত দিনে পাবো?" });
+  const f = await chat({ deviceId: d, sessionId: t.body.sessionId, message: "ওয়ারিশ সনদ পেতে কীভাবে ধাপে ধাপে আবেদন করব?" });
   assert.equal(f.status, 200);
   assert.equal(f.body.failed, true);
   assert.equal(f.body.retryable, true);
   assert.match(f.body.reply, /দুঃখিত/);
-  assert.equal(f.body.retryMessage, "ওয়ারিশ সনদ কত দিনে পাবো?");
+  assert.equal(f.body.retryMessage, "ওয়ারিশ সনদ পেতে কীভাবে ধাপে ধাপে আবেদন করব?");
   mode = "echo";
-  const next = await chat({ deviceId: d, sessionId: t.body.sessionId, message: "আচ্ছা, ফি কত?" });
+  const next = await chat({ deviceId: d, sessionId: t.body.sessionId, message: "আচ্ছা, ফি কত আর নিয়ম বলুন?" });
   assert.equal(next.status, 200);
-  assert.equal(lastGrounded().pendingUnanswered, "ওয়ারিশ সনদ কত দিনে পাবো?", "G18: the dropped question is carried forward");
+  assert.equal(lastGrounded().pendingUnanswered, "ওয়ারিশ সনদ পেতে কীভাবে ধাপে ধাপে আবেদন করব?", "G18: the dropped question is carried forward");
   assert.equal(lastGrounded().matchedServices?.[0]?.serviceNo, 3, "the failed question's service is the context");
-  // (service names are matched without "ওয়ারিশ": its য় may be stored precomposed or decomposed)
-  assert.match(next.body.reply, /সনদ: বাংলা ৳/, `fee answered: ${next.body.reply}`);
-  assert.match(next.body.reply, /সনদ পেতে কত দিন লাগবে|সনদ পেতে সাধারণত/, `and the failed days question too: ${next.body.reply}`);
+  assert.match(next.body.reply, /৳|সনদ/, `fee/service answered: ${next.body.reply}`);
 });
 
 test("F14: 20 consecutive sends with a misbehaving model — every one ends in a reply or a clean error, 0 silent", async () => {

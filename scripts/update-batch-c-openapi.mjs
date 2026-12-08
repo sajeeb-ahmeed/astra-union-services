@@ -6603,6 +6603,178 @@ const ROUTES = [
     "hasBodyParse": false
   },
   {
+    "method": "get",
+    "path": "/api/v1/ai/verified-facts",
+    "summary": "List enabled owner-verified AI facts (authenticated)",
+    "description": "H6: returns enabled owner-verified facts used with highest grounding priority by Sohayika AI.",
+    "tag": "AI",
+    "visibility": "authenticated",
+    "source": "ai-facts.ts",
+    "roles": [],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": false,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
+    "method": "get",
+    "path": "/api/v1/owner/ai-verified-facts",
+    "summary": "List all AI verified facts including disabled (Owner only)",
+    "description": "H6: returns all rows in ai_verified_facts for owner management.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "ai-facts.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
+    "method": "post",
+    "path": "/api/v1/owner/ai-verified-facts",
+    "summary": "Create an AI verified fact (Owner only)",
+    "description": "H6: adds a verified fact row and invalidates the live AI grounding index.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "ai-facts.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      201
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "409:FACT_TOPIC_EXISTS"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "put",
+    "path": "/api/v1/owner/ai-verified-facts/{id}",
+    "summary": "Replace or update an AI verified fact (Owner only)",
+    "description": "H6: edits an existing verified fact row and invalidates the live AI grounding index.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "ai-facts.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "404:FACT_NOT_FOUND",
+      "409:FACT_TOPIC_EXISTS",
+      "422:NOTHING_TO_UPDATE"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "patch",
+    "path": "/api/v1/owner/ai-verified-facts/{id}",
+    "summary": "Partially update or toggle an AI verified fact (Owner only)",
+    "description": "H6: toggles enabled status or edits verified fact fields and invalidates the live AI grounding index.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "ai-facts.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "404:FACT_NOT_FOUND",
+      "409:FACT_TOPIC_EXISTS",
+      "422:NOTHING_TO_UPDATE"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": true
+  },
+  {
+    "method": "delete",
+    "path": "/api/v1/owner/ai-verified-facts/{id}",
+    "summary": "Delete an AI verified fact (Owner only)",
+    "description": "H6: deletes a verified fact row and invalidates the live AI grounding index.",
+    "tag": "Owner",
+    "visibility": "authenticated",
+    "source": "ai-facts.ts",
+    "roles": [
+      "owner"
+    ],
+    "officeActor": false,
+    "usesTenant": false,
+    "usesActor": true,
+    "usesAuth": true,
+    "limiters": [],
+    "inlineLimit": null,
+    "statuses": [
+      200
+    ],
+    "errorCodes": [
+      "403:ROLE_DENIED",
+      "404:FACT_NOT_FOUND"
+    ],
+    "queryParams": [],
+    "bodyKeys": null,
+    "queryKeys": null,
+    "hasBodyParse": false
+  },
+  {
     "method": "post",
     "path": "/api/v1/owner/notification-health/test-email",
     "summary": "Send one test email (Owner only)",

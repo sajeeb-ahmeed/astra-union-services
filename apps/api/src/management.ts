@@ -13,6 +13,7 @@ import {
 } from "./security.js";
 import { ApiError, camelRow, fail, fieldFail } from "./models.js";
 import { applySubscriptionAction } from "./subscriptions.js";
+import { invalidateAiGroundingIndex } from "./ai-index.js";
 import { consumeSignupOtp } from "./otp.js";
 import {
   emailAvailable,
@@ -523,6 +524,7 @@ managementRouter.patch(
       await audit(db, a.tenantId!, a.userId, "OFFICE_UPDATED", a.tenantId, d);
       return officeRow(r);
     });
+    invalidateAiGroundingIndex("office_updated");
     res.json(item);
   }),
 );
@@ -575,6 +577,7 @@ managementRouter.patch(
       });
       return officeRow(r);
     });
+    invalidateAiGroundingIndex("office_updated");
     res.json(item);
   }),
 );
@@ -594,6 +597,7 @@ managementRouter.put(
       await audit(db, a.tenantId!, a.userId, "PROFILE_COMPLETENESS_ENFORCEMENT_CHANGED", a.tenantId, d);
       return officeRow(r);
     });
+    invalidateAiGroundingIndex("office_updated");
     res.json(item);
   }),
 );
@@ -1629,6 +1633,7 @@ managementRouter.patch(
       await audit(db, a.tenantId!, a.userId, "MEMBERSHIP_UPDATED", id, d);
       return camelRow(r);
     });
+    invalidateAiGroundingIndex("office_updated");
     res.json(item);
   }),
 );
@@ -1690,6 +1695,7 @@ managementRouter.put(
       );
       return camelRow(r);
     });
+    invalidateAiGroundingIndex("office_updated");
     res.json(item);
   }),
 );
@@ -1811,6 +1817,7 @@ managementRouter.patch(
       await audit(db, a.tenantId!, a.userId, "NOTICE_UPDATED", id);
       return camelRow(r);
     });
+    invalidateAiGroundingIndex("office_updated");
     res.json(item);
   }),
 );
@@ -2047,6 +2054,7 @@ managementRouter.patch(
       action: "TENANT_STATUS_UPDATED",
       metadata: { tenantId: id, ...d },
     });
+    invalidateAiGroundingIndex("office_updated");
     res.json(item);
   }),
 );
