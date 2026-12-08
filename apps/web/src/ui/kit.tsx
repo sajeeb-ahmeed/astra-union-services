@@ -101,33 +101,36 @@ export function serviceCardMetaRich(
   // scope, so a cross-office range can never be read as one office's
   // price. The service/system breakdown itself lives on /fees and the
   // service detail page, where there is room for it.
-  const hasTotals =
-    summary.systemFeeSource != null &&
-    summary.totalFeeBnMinMinor != null &&
-    summary.totalFeeBnMaxMinor != null &&
-    summary.totalFeeEnMinMinor != null &&
-    summary.totalFeeEnMaxMinor != null;
+  const hasTotals = [
+    summary.systemFeeSource,
+    summary.totalFeeBnMinMinor,
+    summary.totalFeeBnMaxMinor,
+    summary.totalFeeEnMinMinor,
+    summary.totalFeeEnMaxMinor,
+  ].every((v) => v != null);
   // The bn/en system legs can differ, so each language totals from its
   // own leg (takaPair renders both languages from one minor value).
-  const loBn = takaPair(
-    hasTotals ? summary.totalFeeBnMinMinor! : summary.feeMinMinor,
-  );
-  const hiBn = takaPair(
-    hasTotals ? summary.totalFeeBnMaxMinor! : summary.feeMaxMinor,
-  );
-  const loEn = takaPair(
-    hasTotals ? summary.totalFeeEnMinMinor! : summary.feeMinMinor,
-  );
-  const hiEn = takaPair(
-    hasTotals ? summary.totalFeeEnMaxMinor! : summary.feeMaxMinor,
-  );
+  const [loBnV, hiBnV, loEnV, hiEnV] = hasTotals
+    ? [
+        summary.totalFeeBnMinMinor!,
+        summary.totalFeeBnMaxMinor!,
+        summary.totalFeeEnMinMinor!,
+        summary.totalFeeEnMaxMinor!,
+      ]
+    : [
+        summary.feeMinMinor,
+        summary.feeMaxMinor,
+        summary.feeMinMinor,
+        summary.feeMaxMinor,
+      ];
+  const loBn = takaPair(loBnV);
+  const hiBn = takaPair(hiBnV);
+  const loEn = takaPair(loEnV);
+  const hiEn = takaPair(hiEnV);
   const feeLabel = hasTotals
     ? { bn: "মোট ফি", en: "Total fee" }
     : { bn: "ফি", en: "Fee" };
-  const single = hasTotals
-    ? summary.totalFeeBnMinMinor === summary.totalFeeBnMaxMinor &&
-      summary.totalFeeEnMinMinor === summary.totalFeeEnMaxMinor
-    : summary.feeMinMinor === summary.feeMaxMinor;
+  const single = loBnV === hiBnV && loEnV === hiEnV;
   const fee = single
     ? { bn: `${feeLabel.bn} ${loBn.bn}`, en: `${feeLabel.en} ${loEn.en}` }
     : {

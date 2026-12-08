@@ -92,7 +92,7 @@ test(
       await page.locator("#home-verify-input").fill("1111111111111111");
       await page.locator(".ph-quick").getByRole("button", { name: "Verify", exact: true }).click();
       await page.waitForURL("**/verify?searchText=1111111111111111", { timeout: 15000 });
-      await page.getByText("Certificate not found").waitFor({ timeout: 15000 });
+      await page.getByText("No certificate was found for this certificate number").waitFor({ timeout: 15000 });
       await markerAlive();
       await splashAbsent();
 

@@ -40,6 +40,8 @@ export interface ServiceOfficeSummary {
   totalFeeBilingualMaxMinor: number;
 }
 
+const num = (v: unknown, fallback: number) => Number(v ?? fallback);
+
 let cache: Promise<Map<number, ServiceOfficeSummary>> | null = null;
 
 export function loadServiceOfficeSummaries(): Promise<
@@ -64,26 +66,20 @@ export function loadServiceOfficeSummaries(): Promise<
             // service-only range rather than inventing a system fee — the
             // breakdown lines in kit.tsx then stay silent about a total.
             scope: "cross-office",
-            systemFeeBnMinor: Number(row.systemFeeBnMinor ?? 0),
-            systemFeeEnMinor: Number(row.systemFeeEnMinor ?? 0),
+            systemFeeBnMinor: num(row.systemFeeBnMinor, 0),
+            systemFeeEnMinor: num(row.systemFeeEnMinor, 0),
             systemFeeSource: row.systemFeeSource ?? null,
-            totalFeeBnMinMinor: Number(
-              row.totalFeeBnMinMinor ?? row.feeMinMinor,
+            totalFeeBnMinMinor: num(row.totalFeeBnMinMinor, row.feeMinMinor),
+            totalFeeBnMaxMinor: num(row.totalFeeBnMaxMinor, row.feeMaxMinor),
+            totalFeeEnMinMinor: num(row.totalFeeEnMinMinor, row.feeMinMinor),
+            totalFeeEnMaxMinor: num(row.totalFeeEnMaxMinor, row.feeMaxMinor),
+            totalFeeBilingualMinMinor: num(
+              row.totalFeeBilingualMinMinor,
+              row.feeMinMinor,
             ),
-            totalFeeBnMaxMinor: Number(
-              row.totalFeeBnMaxMinor ?? row.feeMaxMinor,
-            ),
-            totalFeeEnMinMinor: Number(
-              row.totalFeeEnMinMinor ?? row.feeMinMinor,
-            ),
-            totalFeeEnMaxMinor: Number(
-              row.totalFeeEnMaxMinor ?? row.feeMaxMinor,
-            ),
-            totalFeeBilingualMinMinor: Number(
-              row.totalFeeBilingualMinMinor ?? row.feeMinMinor,
-            ),
-            totalFeeBilingualMaxMinor: Number(
-              row.totalFeeBilingualMaxMinor ?? row.feeMaxMinor,
+            totalFeeBilingualMaxMinor: num(
+              row.totalFeeBilingualMaxMinor,
+              row.feeMaxMinor,
             ),
           });
         }

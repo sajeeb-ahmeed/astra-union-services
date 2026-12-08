@@ -72,7 +72,7 @@ const lookupCache = new Map<string, Promise<Place[]>>();
  * R30 (BUG-6d): a geography lookup must never hang the form — every
  * request aborts after GEOGRAPHY_TIMEOUT_MS, and the division level has
  * a bundled fallback. The 8 divisions are the pinned dataset
- * (data/geo/divisions.json, the same source the API serves), so the
+ * (the pinned divisions dataset the API serves), so the
  * fallback cannot disagree with live data; it only keeps the first
  * dropdown usable while the network is down. A failed lookup is never
  * cached, so Retry re-attempts the live endpoint. Deeper levels have
