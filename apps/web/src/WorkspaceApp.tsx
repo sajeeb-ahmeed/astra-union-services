@@ -566,10 +566,14 @@ function parseWorkspaceHash(): WorkspaceRoute {
     application: "applications",
     notification: "notifications",
   };
-  const resolvedPage =
+  const candidatePage =
     seg0 === "permanentAddress" && segments[1] === "edit"
       ? "permanent-address-edit"
       : (aliasMap[seg0] ?? seg0);
+  // AUDIT-SA01: the hash is untrusted input. An unknown page word used to
+  // render a blank workspace with the raw word as its H1; degrade to home.
+  const resolvedPage =
+    candidatePage === "flow" || candidatePage in labels ? candidatePage : "home";
   return {
     page: resolvedPage,
     detailId: resolvedPage === "applications" ? segments[1] : undefined,
@@ -1499,9 +1503,20 @@ export function WorkspaceApp({
         setFlowCitizen(role === "citizen" ? ownCitizen() : null);
       }
     }
+    // AUDIT-SA02: a direct hash must not open a console shell the role
+    // cannot use (nav hiding alone left #/owner etc. reachable). Pages
+    // reached outside the sidebar stay allowed.
+    const routeAllowed =
+      route.page === "flow" ||
+      route.page === "guide" ||
+      route.page === "permanent-address-edit" ||
+      // Citizens reach their download center by direct hash (not a
+      // sidebar item) — part-b-browser.test.ts pins this.
+      (route.page === "certificates" && role === "citizen") ||
+      visiblePages.includes(route.page);
     setDetail(null);
-    setPage(route.page);
-    if (route.page === "applications" && route.detailId) {
+    setPage(routeAllowed ? route.page : "home");
+    if (routeAllowed && route.page === "applications" && route.detailId) {
       void openApplication(route.detailId, false);
     }
   }
@@ -1915,6 +1930,13 @@ export function WorkspaceApp({
     }
   })();
   function citizenNameFor(a: any): string {
+    // AUDIT-SA03: prefer the name on the application row itself; the
+    // citizens array is one 100-row page and older citizens fell out.
+    const rowName = recordName({
+      nameBn: a.citizenNameBn ?? a.citizen_name_bn,
+      nameEn: a.citizenNameEn ?? a.citizen_name_en,
+    });
+    if (rowName) return rowName;
     const found = citizens.find(
       (c) => c.id === (a.citizenId ?? a.citizen_id),
     );

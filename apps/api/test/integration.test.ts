@@ -745,9 +745,7 @@ test("CER-01 / CER-02 / WAL-01 / WAL-02: concurrent issuance produces one real P
     "nidMasked",
     "officeBn",
     "officeEn",
-    // QA Fix 3 (C-3): the stored PDF hashes ride the verify response.
-    "pdfEnSha256",
-    "pdfSha256",
+    // Md, 2026-12-08: PDF hashes removed from the public verify response.
     "serviceBn",
     "serviceEn",
     "serviceNo",

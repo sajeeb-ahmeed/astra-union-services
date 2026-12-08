@@ -45,12 +45,12 @@ export function clearSessionToken() {
   csrfUserId = "";
 }
 
-function notifySessionChanged() {
+export function notifySessionChanged() {
   if (typeof window !== "undefined")
     window.dispatchEvent(new CustomEvent("astra:session-changed"));
 }
 
-function resyncSession() {
+export function resyncSession() {
   if (!resyncInFlight) {
     const before = csrfUserId;
     resyncInFlight = (async () => {
@@ -182,6 +182,23 @@ export async function api<T = any>(
 ): Promise<T> {
   return request<T>(path, method, body, false, options?.signal);
 }
+/**
+ * AUDIT-A01 (certificate download "login required", Md live 2026-12-08):
+ * authenticated file downloads (certificate PDF, application copy, challan,
+ * receipts, reports, attachments, exports…) were plain `<a href>` navigations
+ * — the only authenticated requests bypassing this client's session
+ * resync/retry and error handling. When the browser no longer sent the
+ * session cookie (8-hour Max-Age elapsed in a still-open tab, www/apex host
+ * split against the host-only `__Host-` cookie, plain-HTTP entry, cross-site
+ * open under SameSite=Strict), the click opened a new tab with raw JSON
+ * `401 LOGIN_REQUIRED` while the shell still showed the logged-in workspace.
+ *
+ * The fix routes every same-origin `/api/v1/` anchor click through fetch
+ * instead: credentials included, one session resync + retry on a 401 (the
+ * WS-D1 GET rule), a clean drop to sign-in when the session is really gone,
+ * and the file delivered as a Blob download. The href stays in the DOM, so
+ * copy-link still works; only the unmodified left-click is intercepted.
+ */
 export const items = (value: any): any[] =>
   Array.isArray(value)
     ? value
