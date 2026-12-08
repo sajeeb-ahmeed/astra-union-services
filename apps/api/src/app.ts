@@ -753,8 +753,23 @@ app.get(
     res.json({
       items: serviceCatalog.map((s) => {
         const ctrl = ctrlMap.get(Number(s.service_no));
+        // API-C2 (audit): capture metadata is internal reference data —
+        // never ship it (or the 91%-of-payload forms array) publicly.
+        const {
+          forms: _forms,
+          evidence_file: _evidenceFile,
+          limit: _limit,
+          evidence_limit: _evidenceLimit,
+          initial_form_path_pattern: _initialFormPath,
+          initial_form_path_family: _initialFormPathFamily,
+          initial_form_family: _initialFormFamily,
+          field_group_codes: _fieldGroupCodes,
+          service_specific_visible_field_names: _visibleFieldNames,
+          form_count: _formCount,
+          ...publicService
+        } = s as unknown as Record<string, unknown>;
         return {
-          ...s,
+          ...publicService,
           stage: "operational_demo",
           enabled: ctrl ? ctrl.enabled : true,
           // R30 (2026-12-08): no 7-day fallback — a service with no control

@@ -193,3 +193,16 @@
     break-inside: avoid-page;
   }
 }
+
+/* Audit E-BUG-4: printing a public page shows content, not chrome. */
+@media print {
+  .du-header,
+  .du-footer,
+  .du-bottomnav,
+  .ai-chat-launcher,
+  .ai-chat-drawer,
+  .global-notices,
+  nav {
+    display: none !important;
+  }
+}

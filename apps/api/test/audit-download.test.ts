@@ -154,3 +154,26 @@ test("AUDIT-A02: issued applications list carries the certificate summary the Do
   assert.equal(row.certificate?.pdf, undefined);
   assert.equal(row.certificate?.verificationToken, undefined);
 });
+
+test("API-C2: public /services strips capture metadata", async () => {
+  const r = await req("GET", "/services");
+  assert.equal(r.status, 200);
+  assert.equal(r.body.items.length, 47);
+  for (const item of r.body.items) {
+    for (const key of [
+      "forms",
+      "evidence_file",
+      "evidence_limit",
+      "initial_form_family",
+      "limit",
+      "initial_form_path_pattern",
+      "initial_form_path_family",
+      "field_group_codes",
+      "service_specific_visible_field_names",
+      "form_count",
+    ]) {
+      assert.equal(item[key], undefined, `${key} leaked for service ${item.service_no}`);
+    }
+    assert.ok(item.name_bn && item.name_en, "public names kept");
+  }
+});

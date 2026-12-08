@@ -91,7 +91,7 @@ import "./public-usability.css";
 import "./public-portal.css";
 import "./public-batch2.css";
 // Public pages need names only; canonical metadata parity is checked by the web tests.
-import serviceCatalog from "./service-catalog.js";
+import serviceCatalog, { serviceSearchText } from "./service-catalog.js";
 import { api, items, ApiError } from "./api.js";
 import { ServicePriceList, taka } from "./ServicePriceList.js";
 import { DesignatedOfficers, OfficeInclusionForm } from "./OfficeInclusion.js";
@@ -975,10 +975,7 @@ export function PublicPortal({
     .normalize("NFC");
   const services = serviceCatalog.filter(
     (s) =>
-      `${s.service_no} ${s.name_bn} ${s.name_en}`
-        .toLowerCase()
-        .normalize("NFC")
-        .includes(normalizedSearch) &&
+      serviceSearchText(s).includes(normalizedSearch) &&
       (!category || s.category_en === category),
   );
   const categories = [...new Set(serviceCatalog.map((s) => s.category_en))];

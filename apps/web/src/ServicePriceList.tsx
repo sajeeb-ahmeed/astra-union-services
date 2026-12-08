@@ -89,7 +89,7 @@ export function ServicePriceList({ services }: { services: any[] }) {
               // over the policy's; the policy value is the fallback.
               const charterDays =
                 s.feeCharterDays != null ? Number(s.feeCharterDays) : s.charterDays;
-              const delivery = (s.deliveryModes as string[])
+              const delivery = ((s.deliveryModes ?? []) as string[])
                 .map((mode) =>
                   mode === "office_collection"
                     ? `${choose({ bn: "অফিস থেকে সংগ্রহ", en: "Office collection" })} ${taka(s.officeCollectionFeeMinor)}`
@@ -114,7 +114,7 @@ export function ServicePriceList({ services }: { services: any[] }) {
                   </th>
                   <td>{feeCell}</td>
                   <td>
-                    {(s.urgencies as string[]).includes("urgent")
+                    {((s.urgencies ?? []) as string[]).includes("urgent")
                       ? taka(s.emergencySurchargeMinor)
                       : choose({ bn: "প্রযোজ্য নয়", en: "Not offered" })}
                   </td>

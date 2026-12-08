@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { choose, useLanguage } from "./i18n.js";
-import serviceCatalog from "./service-catalog.js";
+import serviceCatalog, { serviceSearchText } from "./service-catalog.js";
 import { CategoryIcon, categoryLabel, categoryTintClass } from "./service-categories.js";
 import { servicePath } from "./service-slugs.js";
 import { localDigits } from "./ui/fmt.js";
@@ -39,7 +39,7 @@ export function HomeServiceDirectory({
     (s) =>
       (category === "all" || s.category_en === category) &&
       (!needle ||
-        `${s.service_no} ${s.name_bn} ${s.name_en}`.toLowerCase().normalize("NFC").includes(needle)),
+        serviceSearchText(s).includes(needle)),
   );
   // Narrowing (a tab or a search) always shows every match.
   const narrowed = category !== "all" || !!needle;

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { api, items } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
-import serviceCatalog from "./service-catalog.js";
+import serviceCatalog, { serviceSearchText } from "./service-catalog.js";
 import { PublicShell } from "./PublicShell.js";
 import { PublicOffers } from "./GlobalNotices.js";
 import { categoryLabel } from "./service-categories.js";
@@ -313,7 +313,7 @@ export function PublicHome() {
   const normalized = normalize(query);
   const matches = normalized
     ? serviceCatalog
-        .filter((s) => `${s.service_no} ${s.name_bn} ${s.name_en}`.toLowerCase().normalize("NFC").includes(normalized))
+        .filter((s) => serviceSearchText(s).includes(normalized))
         .slice(0, 6)
     : [];
   const byNo = useMemo(() => new Map(serviceCatalog.map((s) => [s.service_no, s])), []);
@@ -327,7 +327,7 @@ export function PublicHome() {
         .map((no) => byNo.get(no)!)
         .filter(Boolean)
         .filter((s) =>
-          filterText ? `${s.service_no} ${s.name_bn} ${s.name_en}`.toLowerCase().normalize("NFC").includes(filterText) : true,
+          filterText ? serviceSearchText(s).includes(filterText) : true,
         ),
     }))
     .filter((g) => g.services.length > 0);

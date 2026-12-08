@@ -5706,18 +5706,22 @@ export function WorkspaceApp({
                   <div className="kpi-grid">
                     <StatCard
                       label={choose({ bn: "মোট অফিস", en: "Offices" })}
-                      value={localDigits(String(tenants.length), language)}
+                      value={loadErrors.offices ? "—" : localDigits(String(tenants.length), language)}
                       context={choose({ bn: "নিবন্ধিত অফিস", en: "Registered offices" })}
                       icon={<NavIcon name="home" />}
                     />
                     <StatCard
                       label={choose({ bn: "সক্রিয় সাবস্ক্রিপশন", en: "Active subscriptions" })}
-                      value={localDigits(
-                        String(
-                          tenants.filter((t) => t.subscription?.status === "ACTIVE").length,
-                        ),
-                        language,
-                      )}
+                      value={
+                        loadErrors.offices
+                          ? "—"
+                          : localDigits(
+                              String(
+                                tenants.filter((t) => t.subscription?.status === "ACTIVE").length,
+                              ),
+                              language,
+                            )
+                      }
                       context={choose({ bn: "চলমান মেয়াদসহ অফিস", en: "Offices in a running term" })}
                       icon={<NavIcon name="billing" />}
                     />
@@ -5726,15 +5730,19 @@ export function WorkspaceApp({
                         already-loaded tenants list — no extra fetch. */}
                     <StatCard
                       label={choose({ bn: "মোট ক্রেডিট", en: "Total credits" })}
-                      value={localDigits(
-                        String(
-                          tenants.reduce(
-                            (sum, t) => sum + (Number(t.balance ?? t.walletBalance) || 0),
-                            0,
-                          ),
-                        ),
-                        language,
-                      )}
+                      value={
+                        loadErrors.offices
+                          ? "—"
+                          : localDigits(
+                              String(
+                                tenants.reduce(
+                                  (sum, t) => sum + (Number(t.balance ?? t.walletBalance) || 0),
+                                  0,
+                                ),
+                              ),
+                              language,
+                            )
+                      }
                       context={choose({ bn: "সব অফিসের ব্যালান্সের যোগফল", en: "Sum of all office balances" })}
                       icon={<NavIcon name="payments" />}
                     />

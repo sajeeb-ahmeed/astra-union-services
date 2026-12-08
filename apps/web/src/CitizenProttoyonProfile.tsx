@@ -13,6 +13,7 @@ import {
 import { formatDate, localDigits } from "./ui/fmt.js";
 import { useModalFocusTrap } from "./ui/useModalFocusTrap.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
+import { CitizenDocumentsVault } from "./CitizenDocumentsVault.js";
 import "./citizen-prottoyon-profile.css";
 
 type ProfileTab = "general" | "present" | "permanent" | "education" | "work";
@@ -657,6 +658,12 @@ export function CitizenProttoyonProfile({
           {choose({ bn: "প্রোফাইল ব্যবস্থাপনা", en: "Profile management" })}
         </span>
       </section>
+
+      {ownCitizen?.id && (
+        <section className="panel" data-testid="citizen-documents-vault">
+          <CitizenDocumentsVault citizen={ownCitizen} canEdit onChanged={onCitizenSaved} />
+        </section>
+      )}
 
       {error && (
         <p className="error" role="alert">
