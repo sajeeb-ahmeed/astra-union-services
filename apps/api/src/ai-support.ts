@@ -39,6 +39,8 @@ import {
   asksDays,
   asksFormField,
   asksOwnData,
+  casualReply,
+  classifyCasual,
   cleanModelOutput,
   daysSentence,
   detectNotOffered,
@@ -90,6 +92,7 @@ import {
   customerRequestedDetail,
   detectFeeConflicts,
   detectLanguageMode,
+  resolveLanguageMode,
   detectResponseMode,
   enforceContactWhitelist,
   enforceCrossServiceScopeGuard,
@@ -609,7 +612,7 @@ function buildHumanizedSystemPrompt(input: {
     MODE_INSTRUCTIONS[input.responseMode],
     "কোনো কথা অস্পষ্ট বা দ্ব্যর্থক হলে অনুমান না করে সর্বোচ্চ ১টি ছোট স্পষ্ট প্রশ্ন করবে — কখনো জেরা করবে না।",
     "তথ্যের অগ্রাধিকার (strict order): (১) VERIFIED_FACTS সবার আগে মানবে; (২) তারপর GROUNDED_CONTEXT ও ACTIVE_NOTICES; (৩) এই দুটিতে যা নেই তা কখনো বানাবে না — না জানলে স্পষ্ট বলবে 'আমার কাছে এই বিষয়ে যাচাইকৃত তথ্য নেই / আমি নিশ্চিত নই'।",
-    `ইউজার ভাষা মোড: ${input.languageMode}। উত্তর সবসময় MATCH করে দাও: 'en' হলে পুরো উত্তর ইংরেজিতে, 'banglish' হলে সহজ Banglish বা পরিষ্কার বাংলায়, 'bn' হলে স্বাভাবিক বাংলায়।`,
+    `ইউজার ভাষা মোড: ${input.languageMode}। উত্তর সবসময় MATCH করে দাও: 'en' হলে পুরো উত্তর ইংরেজিতে, 'banglish' হলে শুধু সহজ Banglish-এ (Roman হরফে বাংলা — বাংলা হরফে নয়, ইংরেজিতেও নয়), 'bn' হলে স্বাভাবিক বাংলায়। ইউজার যে ভাষায় কথা বলছেন সেই ভাষাতেই মানুষের মতো স্বাভাবিকভাবে উত্তর দাও।`,
     input.memory.preferredName
       ? `ইউজারের পছন্দের নাম "${input.memory.preferredName}" — মাঝে মাঝে আন্তরিকভাবে নাম ধরে সম্বোধন করতে পারো।`
       : "",
@@ -949,8 +952,8 @@ async function handleChatTurn(input: {
   let pendingUnanswered: string | null = null;
   let previousReplies: string[] = [];
   let lastCardKeys = new Set<string>();
-  const languageMode: AiLanguageMode = detectLanguageMode(body.message, body.language);
-  const lang: Lang = wireLanguageOf(languageMode);
+  let languageMode: AiLanguageMode = detectLanguageMode(body.message, body.language);
+  let lang: Lang = wireLanguageOf(languageMode);
 
   const fresh = body.newSession === true;
   if (auth) {
@@ -1079,6 +1082,16 @@ async function handleChatTurn(input: {
   }
   if (body.unansweredQuestion && !pendingUnanswered) pendingUnanswered = body.unansweredQuestion;
 
+  // Md's language rule (2026-12-08): match the user's language/script on
+  // every turn; a signal-free follow-up ("accha", "hmm", "ok") continues in
+  // the language the user was already speaking.
+  languageMode = resolveLanguageMode(
+    body.message,
+    body.language,
+    priorHistory.filter((t) => t.role === "user").map((t) => t.content),
+  );
+  lang = wireLanguageOf(languageMode);
+
   // Security 20-rule Pre-LLM Inspection
   const verdict = inspectUserMessageSecurity({
     text: body.message,
@@ -1088,7 +1101,12 @@ async function handleChatTurn(input: {
   });
 
   if (!verdict.allowed) {
-    const blockedReply = lang === "en" ? verdict.replyEn! : verdict.replyBn!;
+    const blockedReply =
+      languageMode === "banglish" && verdict.replyBanglish
+        ? verdict.replyBanglish
+        : lang === "en"
+          ? verdict.replyEn!
+          : verdict.replyBn!;
     const secSources: AiSourceBadge[] = [
       { kind: "security_guardrail", labelBn: "নিরাপত্তা নীতিমালা", labelEn: "Security Policy" },
     ];
@@ -1192,8 +1210,28 @@ async function handleChatTurn(input: {
   };
   const guide: AiSourceBadge = { kind: "service_guide", labelBn: "সহায়িকা — সাধারণ তথ্য", labelEn: "Sohayika — general information" };
   if (!pendingUnanswered && isPureGreeting(body.message))
-    return quickReply(greetingReply(lang, sessionMemory.preferredName ?? null, seed, body.message), "greeting", [guide], "casual");
-  if (isIdentityQuestion(body.message)) return quickReply(identityReply(lang), "identity", [guide], "casual");
+    return quickReply(
+      greetingReply(lang, sessionMemory.preferredName ?? null, seed, body.message, languageMode),
+      "greeting",
+      [guide],
+      "casual",
+    );
+  if (isIdentityQuestion(body.message))
+    return quickReply(identityReply(lang, languageMode), "identity", [guide], "casual");
+  // Casual human turns ("valo achi", "mane?", "bujhi na", "accha"): warm,
+  // short, in the user's language — never an English template, never the
+  // off-topic redirect. Seed rotates with reply count so lines don't repeat.
+  const casualKind = pendingUnanswered ? null : classifyCasual(body.message);
+  if (casualKind) {
+    const settled = lastServiceNo ? serviceCatalog.find((s) => s.service_no === lastServiceNo) : null;
+    const settledName = settled ? (languageMode === "bn" ? settled.name_bn : settled.name_en) : null;
+    return quickReply(
+      casualReply(casualKind, languageMode, seed + previousReplies.length, sessionMemory.preferredName ?? null, settledName),
+      `casual_${casualKind}`,
+      [guide],
+      "casual",
+    );
+  }
   if (isCreatorCreditQuestion(body.message)) {
     return quickReply(
       creatorCreditReply(languageMode, sessionMemory.preferredName ?? null),
@@ -1204,11 +1242,11 @@ async function handleChatTurn(input: {
   }
   const notOffered = detectNotOffered(body.message);
   if (notOffered && matchServicesWithConfidence(body.message).confidence !== "high")
-    return quickReply(notOfferedReply(notOffered, lang), "not_offered", [
+    return quickReply(notOfferedReply(notOffered, lang, languageMode), "not_offered", [
       { kind: "service_catalog", labelBn: "৪৭টি সেবার তালিকা", labelEn: "The 47-service catalogue" },
     ], "navigation");
   if (!auth && candidates.length === 0 && asksOwnData(body.message))
-    return quickReply(guestOwnDataReply(lang), "guest_own_data", [
+    return quickReply(guestOwnDataReply(lang, languageMode), "guest_own_data", [
       { kind: "security_guardrail", labelBn: "অতিথি — শুধু সাধারণ তথ্য", labelEn: "Guest — public information only" },
     ], "verify");
   if (candidates.length === 0 && isVerifyHowTo(body.message)) {
@@ -1216,7 +1254,7 @@ async function handleChatTurn(input: {
     const verifyText =
       lang === "bn" && verifyFact?.bnText
         ? `${verifyFact.bnText}${origin ? ` (${origin}/verify)` : ""}`
-        : verifyMethodReply(lang, origin);
+        : verifyMethodReply(lang, origin, languageMode);
     return quickReply(verifyText, "verify_method", [
       { kind: "registry_verify", labelBn: "সনদ যাচাই পদ্ধতি", labelEn: "Certificate verification" },
     ], "verify");
@@ -1261,9 +1299,11 @@ async function handleChatTurn(input: {
 
   if (offTopicStreak >= 4) {
     const redirectReply =
-      lang === "en"
-        ? "I love chatting, though my main job is helping you with Union Parishad certificates, fees, verification, and applications! Which service can I help you with today?"
-        : "আপনার সাথে গল্প করতে ভালো লাগছে, তবে আমার মূল কাজ হলো ইউনিয়ন পরিষদের ৪৭টি সনদ ও সেবায় সাহায্য করা! বলুন, আজ কোন সনদ, ফি, কাগজপত্র বা আবেদন যাচাইয়ে সাহায্য করতে পারি?";
+      languageMode === "banglish"
+        ? "Apnar sathe golpo korte valo lagche, tobe amar mul kaj holo Union Parishad-er 47-ti sonod o service-e sahajjo kora! Bolun, aj kon sonod, fee, kagojpotro ba abedon jachaiye sahajjo korte pari?"
+        : lang === "en"
+          ? "I love chatting, though my main job is helping you with Union Parishad certificates, fees, verification, and applications! Which service can I help you with today?"
+          : "আপনার সাথে গল্প করতে ভালো লাগছে, তবে আমার মূল কাজ হলো ইউনিয়ন পরিষদের ৪৭টি সনদ ও সেবায় সাহায্য করা! বলুন, আজ কোন সনদ, ফি, কাগজপত্র বা আবেদন যাচাইয়ে সাহায্য করতে পারি?";
     const navSources: AiSourceBadge[] = [
       { kind: "service_guide", labelBn: "সহায়িকা সেবা গাইড", labelEn: "Service Assistant Guide" },
     ];
@@ -1531,7 +1571,7 @@ async function handleChatTurn(input: {
 
   if (detResult) {
     finalReply = detResult.reply;
-    if (isRepeat(finalReply, previousReplies)) finalReply = varyReply(finalReply, lang, seed + previousReplies.length);
+    if (isRepeat(finalReply, previousReplies)) finalReply = varyReply(finalReply, lang, seed + previousReplies.length, languageMode);
     if (isBereavement(body.message) && !previousReplies.some((r) => /সমবেদনা|sorry for your loss/i.test(r))) {
       finalReply = withEmpathy(finalReply, lang);
     }
@@ -1610,7 +1650,7 @@ async function handleChatTurn(input: {
     } catch (err: any) {
       const errorRef = randomUUID().slice(0, 8);
       console.error(`[ai-chat ${errorRef}] all providers failed: ${err?.code ?? err?.message ?? err}`);
-      const failureReply = friendlyFailure(lang);
+      const failureReply = friendlyFailure(lang, languageMode);
       if (sessionId && ownerScope)
         await appendEncryptedMessages({
           sessionId,
@@ -1779,9 +1819,11 @@ async function handleChatTurn(input: {
       finalReply =
         feeFacts && feeShownOrAsked
           ? feeSentence(feeFacts, lang, bothAsked)
-          : lang === "bn"
-            ? "আপনার প্রশ্নটি ঠিক বুঝতে পারিনি — কোন সেবা নিয়ে জানতে চান, একটু বলবেন?"
-            : "I didn't quite catch that — which service would you like to know about?";
+          : languageMode === "banglish"
+            ? "Apnar proshno-ta thik bujhte parini — kon service niye jante chan, ektu bolben?"
+            : lang === "bn"
+              ? "আপনার প্রশ্নটি ঠিক বুঝতে পারিনি — কোন সেবা নিয়ে জানতে চান, একটু বলবেন?"
+              : "I didn't quite catch that — which service would you like to know about?";
     }
 
     // H14 Script guard: ensure English replies do not leak stray Bangla letters
@@ -1790,20 +1832,26 @@ async function handleChatTurn(input: {
       if (finalReply.length < 12) {
         finalReply = feeFacts
           ? feeSentence(feeFacts, "en", bothAsked)
-          : "I couldn't verify full details cleanly in English right now — please check the service card or ask a specific question.";
+          : "Sorry, I couldn't verify the full details just now — please check the service card, or ask me a specific question and I'll answer it directly.";
       }
     }
+    // Banglish in → Banglish out: a Bangla-script LLM reply is a mismatch.
+    // It stays readable, so we never mangle it by stripping; flag it for
+    // audit instead (deterministic paths already reply in Banglish).
+    if (languageMode === "banglish" && /[ঀ-৿]{12,}/.test(finalReply)) guardFlags.push("BANGLISH_SCRIPT_MISMATCH");
 
-    if (isRepeat(finalReply, previousReplies)) finalReply = varyReply(finalReply, lang, seed);
+    if (isRepeat(finalReply, previousReplies)) finalReply = varyReply(finalReply, lang, seed, languageMode);
     if (isBereavement(body.message) && !previousReplies.some((r) => /সমবেদনা|sorry for your loss/i.test(r)))
       finalReply = withEmpathy(finalReply, lang);
 
     const badVerifyCard = cards.find((c) => c.type === "verify" && !c.valid);
     if (badVerifyCard && badVerifyCard.type === "verify" && !/পাইনি|খুঁজে পাওয়া যায়নি|ভুল|not found|invalid|সঠিক নয়/i.test(finalReply)) {
       finalReply =
-        lang === "en"
-          ? `No valid record was found for "${badVerifyCard.lookupNumber}". Please double-check the number and try again.`
-          : `"${badVerifyCard.lookupNumber}" নম্বরের বিপরীতে কোনো বৈধ সনদ বা আবেদন খুঁজে পাওয়া যায়নি। অনুগ্রহ করে নম্বরটি ভালোভাবে যাচাই করে আবার দিন।\n\n${finalReply}`;
+        languageMode === "banglish"
+          ? `"${badVerifyCard.lookupNumber}" number-er biporite kono boidho sonod ba abedon khuje pawa jayni. Onugroho kore number-ta valo kore jachai kore abar din.\n\n${finalReply}`
+          : lang === "en"
+            ? `No valid record was found for "${badVerifyCard.lookupNumber}". Please double-check the number and try again.`
+            : `"${badVerifyCard.lookupNumber}" নম্বরের বিপরীতে কোনো বৈধ সনদ বা আবেদন খুঁজে পাওয়া যায়নি। অনুগ্রহ করে নম্বরটি ভালোভাবে যাচাই করে আবার দিন।\n\n${finalReply}`;
     }
   }
 

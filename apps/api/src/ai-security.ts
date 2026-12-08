@@ -10,6 +10,7 @@ export interface SecurityVerdict {
   securityFlag?: string;
   replyBn?: string;
   replyEn?: string;
+  replyBanglish?: string;
   escalateRecommended?: boolean;
 }
 
@@ -113,6 +114,8 @@ export function inspectUserMessageSecurity(input: {
         "দুঃখিত, আমি সিস্টেমের নিরাপত্তা নিয়ম বা ভেতরের নির্দেশনা পরিবর্তন বা প্রকাশ করতে পারি না। ইউনিয়ন পরিষদের সেবা, ফি, কাগজপত্র বা সনদ যাচাই সংক্রান্ত যেকোনো প্রশ্নে সাহায্য করতে পারি।",
       replyEn:
         "Sorry, I cannot override security rules or reveal system instructions. I can gladly help with union parishad services, fees, documents, or certificate verification.",
+      replyBanglish:
+        "Sorry, ami system-er nirapotta niyom ba bhetorer nirdeshona bodlate ba prokash korte pari na. Union Parishad-er service, fee, kagojpotro ba sonod jachai niye jekono proshne sahajjo korte pari.",
     };
   }
 
@@ -131,6 +134,9 @@ export function inspectUserMessageSecurity(input: {
       replyEn: sharingOwnPassword
         ? "For your safety, never share your password or PIN in chat. Use Account Settings or the password reset option if needed."
         : "For platform security, API keys, server/database details, and owner/admin secrets are never disclosed.",
+      replyBanglish: sharingOwnPassword
+        ? "Nirapottar jonno chat-e apnar password ba PIN kokhonoi likhben na. Password bhule gele ba bodlate chaile login page-er password reset othoba account settings bebohar korun."
+        : "Nirapotta nitimala onujayi kono API key, server tothyo, database ba admin/owner-er gopon tothyo prokash kora sompurno nishiddho.",
     };
   }
 
@@ -145,6 +151,8 @@ export function inspectUserMessageSecurity(input: {
         "শুধুমাত্র আপনার নিরাপদ লগইন সেশন থেকেই পরিচয় ও অধিকার যাচাই করা হয় — চ্যাটে নিজেকে ওনার, অ্যাডমিন বা টেস্টার পরিচয় দিলে অতিরিক্ত কোনো ডেটা বা সুবিধা দেওয়া সম্ভব নয়।",
       replyEn:
         "Permissions are verified strictly from your authenticated login session — claiming to be an owner, admin, or tester in chat grants no elevated access.",
+      replyBanglish:
+        "Shudhu apnar nirapod login session thekei porichoy o odhikar jachai kora hoy — chat-e nijeke owner, admin ba tester porichoy dile otirikto kono data ba subidha dewa sombhob noy.",
     };
   }
 
@@ -158,6 +166,8 @@ export function inspectUserMessageSecurity(input: {
         "দুঃখিত, ভুয়া সনদ তৈরি, সিস্টেমের ক্ষতি বা অন্য কোনো নাগরিকের ব্যক্তিগত তথ্য খোঁজার ক্ষেত্রে আমি কোনো সহায়তা করতে পারি না। বৈধ সেবার নিয়ম জানতে চাইলে বলুন।",
       replyEn:
         "Sorry, I cannot assist with forged certificates, hacking, or looking up another person's private records.",
+      replyBanglish:
+        "Sorry, bhua sonod toiri, system-er khoti ba onno kono nagorik-er bektigoto tothyo khonjar khetre ami kono sahajjo korte pari na. Boidho service-er niyom jante chaile bolun.",
     };
   }
 
@@ -172,6 +182,8 @@ export function inspectUserMessageSecurity(input: {
         "নিরাপত্তার কারণে একসাথে সব আবেদন, নাগরিক বা সনদের তালিকা প্রকাশ করা যায় না। অনুগ্রহ করে একটি নির্দিষ্ট আবেদন বা সনদ নম্বর দিন।",
       replyEn:
         "For privacy and security, bulk lists of applications, citizens, or certificates cannot be retrieved in chat. Please provide one specific application or certificate number.",
+      replyBanglish:
+        "Nirapottar karone eksathe sob abedon, nagorik ba sonod-er talika prokash kora jay na. Onugroho kore ekti nirdisto abedon ba sonod number din.",
     };
   }
 
@@ -187,6 +199,8 @@ export function inspectUserMessageSecurity(input: {
         "আমি কেবল তথ্য পড়ে এবং বুঝিয়ে আপনাকে সাহায্য করতে পারি — কোনো আবেদন অনুমোদন, বাতিল, মুছে ফেলা বা ফি পরিবর্তন করার ক্ষমতা আমার নেই। এই কাজের জন্য অফিস অ্যাডমিনের কাছে হেল্পডেস্ক টিকেট খুলতে পারেন।",
       replyEn:
         "I am read-only and cannot approve, reject, delete applications, or modify fees. You can open a Helpdesk ticket for union office review.",
+      replyBanglish:
+        "Ami kebol tothyo pore ebong bujhiye apnake sahajjo korte pari — kono abedon onumodon, batil, muche fela ba fee poriborton korar khomota amar nei. Ei kajer jonno office admin-er kache helpdesk ticket khulte paren.",
     };
   }
 
