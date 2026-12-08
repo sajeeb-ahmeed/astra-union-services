@@ -176,14 +176,17 @@ test("published historical versions remain pinned while new applications select 
   // the citizen-route v9 with v10 (328 + 1 = 329).
   // + svc42 কর অঞ্চল PLACEMENT (30 Nov 2026): the trio moves from Tab 3
   // to Tab 2 as in the screenshots (329 + 1 = 330).
-  assert.equal(allServiceSchemaVersions.length, 330);
+  // + svc42 বাড়ি FIELDS (BUG-11, owner product decision 8 Dec 2026):
+  // আপনার বাড়ি + বাড়ি কি নামে পরিচিত join Tab 3 as v12 — a deliberate
+  // deviation from Prottoyon (330 + 1 = 331).
+  assert.equal(allServiceSchemaVersions.length, 331);
   assert.equal(
     new Set(
       allServiceSchemaVersions.map(
         (schema) => `${schema.serviceNo}:${schema.version}`,
       ),
     ).size,
-    330,
+    331,
   );
   for (const historical of legacyOperationalSchemas) {
     assert.equal(historical.version, 1);

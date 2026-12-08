@@ -1,5 +1,6 @@
 import React from "react";
 import { choose, useLanguage } from "./i18n.js";
+import { formatDate } from "./ui/fmt.js";
 import { getServiceSchema } from "@astra/shared-schemas/web";
 import {
   BLOG_ARTICLES,
@@ -39,7 +40,7 @@ export function BlogIndex({
 }: {
   onOpenArticle: (slug: string) => void;
 }) {
-  useLanguage();
+  const [language] = useLanguage();
   return (
     <section className="panel blog-index">
       <h1>{choose({ bn: "সনদ গাইড", en: "Certificate guides" })}</h1>
@@ -58,6 +59,15 @@ export function BlogIndex({
                 {choose(article.title)}
               </a>
             </h2>
+            {/* R30 (MINOR 7f): the publish date, from the article data —
+                rendered in the reader's locale (long month name, never a
+                bare DD/MM). No author field exists in BlogArticle data,
+                and none is invented — author is an OWNER STEP. */}
+            <p className="blog-card-date">
+              <time dateTime={article.datePublished}>
+                {formatDate(article.datePublished, language)}
+              </time>
+            </p>
             <p>{choose(article.description)}</p>
           </article>
         ))}
@@ -124,6 +134,12 @@ export function BlogArticleView({
         </ol>
       </nav>
       <h1>{choose(article.title)}</h1>
+      {/* R30 (MINOR 7f): same publish date as the cards. */}
+      <p className="blog-card-date">
+        <time dateTime={article.datePublished}>
+          {formatDate(article.datePublished, language)}
+        </time>
+      </p>
       <p className="service-detail-intro">{choose(composed.intro)}</p>
       {(composed.documents.length > 0 || composed.infoFields.length > 0) && (
         <section className="service-info-needed">

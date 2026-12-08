@@ -6,7 +6,22 @@ import http from "node:http";
 import { chromium, type Browser, type Page } from "playwright";
 import reference from "../../../packages/shared-schemas/src/reference-catalog.json" with { type: "json" };
 import publicCatalog from "../src/service-catalog.js";
+import { getServiceSchema } from "@astra/shared-schemas/web";
+import { serviceFormFacts } from "../src/seo/service-seo.js";
 import { workspacePage, goToWorkspacePage } from "./fixtures/workspace-nav.js";
+
+// Same derivation the PublicPortal cards use: distinct attachment kinds
+// in the service's own schema. It lives in the test, not in
+// seo/service-seo.ts — that module is in the public entry bundle, and a
+// static getServiceSchema import there pulls the 494 KB schemas into the
+// initial JavaScript (400 KB budget).
+function documentCountForService(serviceNo: number): number {
+  try {
+    return serviceFormFacts(getServiceSchema(serviceNo)).documents.length;
+  } catch {
+    return 0;
+  }
+}
 
 const dist = path.resolve("apps/web/dist");
 type ManifestEntry = {
@@ -137,8 +152,9 @@ test("performance: compact public service catalog keeps its own 47-row contract"
   // longer deep-equals the Title Case reference rows. It pins the compact
   // catalog's own contract instead: the same 47 services in the same order,
   // Bangla names and categories identical to the canonical reference, English
-  // names in sentence case (never the Title Case reference name), a
-  // document_count on every row, and the slim file budget.
+  // names in sentence case (never the Title Case reference name), the
+  // document count derived from each service's schema (R30 BUG-2c — the
+  // hardcoded document_count placeholder is deleted), and the slim file budget.
   const canonicalByNo = new Map(
     reference.services.map((row) => [row.service_no, row]),
   );
@@ -150,7 +166,6 @@ test("performance: compact public service catalog keeps its own 47-row contract"
   for (const row of publicCatalog) {
     assert.deepEqual(Object.keys(row).sort(), [
       "category_en",
-      "document_count",
       "name_bn",
       "name_en",
       "service_no",
@@ -166,9 +181,12 @@ test("performance: compact public service catalog keeps its own 47-row contract"
       assert.equal(row.name_bn, canonical.name_bn);
     }
     assert.equal(row.category_en, canonical.category_en);
+    // R30 (BUG-2c): the document count is derived from the service's own
+    // schema (distinct attachment kinds), never a catalog placeholder.
+    const derivedDocuments = documentCountForService(row.service_no);
     assert.ok(
-      Number.isInteger(row.document_count) && row.document_count >= 0,
-      `service ${row.service_no} document_count must be a non-negative integer`,
+      Number.isInteger(derivedDocuments) && derivedDocuments >= 0,
+      `service ${row.service_no} derived document count must be a non-negative integer`,
     );
     const words = row.name_en.split(" ");
     assert.ok(

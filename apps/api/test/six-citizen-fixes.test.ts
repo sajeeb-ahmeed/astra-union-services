@@ -4,7 +4,7 @@
  * 2. JPEG photo/attachment upload accepting `image/jpg` and JPEGs with trailing bytes after EOI.
  * 3. Trade licence (svc42) partial draft saving (with incomplete profile/no NID and pending attachment) -> submit.
  * 4. Certificate issuance without a chairman signature asset uploaded.
- * 5. Derived certificate watermark opacity (0.18 normal / 0.15 trade licence) + pre-faded watermark unchanged.
+ * 5. Derived certificate watermark opacity (0.25 normal / 0.20 trade licence) + pre-faded watermark unchanged.
  * 6. Wrong mobile number OTP change-number invalidates old challenge and enforces per-session OTP cap.
  */
 import test, { before, after } from "node:test";
@@ -367,7 +367,7 @@ test("Issue #3 + #4: fresh citizen without NID saves svc42 partial draft (with p
   assert.equal(pdfBuf.subarray(0, 5).toString(), "%PDF-");
 });
 
-test("Issue #5: derived watermark opacity is 0.18 normal / 0.15 trade licence and pre-faded watermark stays full opacity", async () => {
+test("Issue #5: derived watermark opacity is 0.25 normal / 0.20 trade licence and pre-faded watermark stays full opacity", async () => {
   const sealPath = path.resolve("apps/api/assets/offices/belabo-up/seal.png");
   const sealUrl = `data:image/png;base64,${fs.readFileSync(sealPath).toString("base64")}`;
   const prevMode = process.env.ISSUANCE_MODE;
@@ -401,13 +401,13 @@ test("Issue #5: derived watermark opacity is 0.18 normal / 0.15 trade licence an
     } as PdfInput);
 
     const normalHtml = renderCertificateHtml(baseInput(12), "data:image/png;base64,AAAA");
-    assert.ok(normalHtml.includes('style="opacity:0.18"'), "normal cert derived watermark opacity is 0.18");
+    assert.ok(normalHtml.includes('style="opacity:0.25"'), "normal cert derived watermark opacity is 0.25");
     assert.ok(!normalHtml.includes('<img class="sign-img"'), "signature image omitted when not uploaded");
     assert.ok(normalHtml.includes('<div class="sign-line"></div>'), "dotted signature line renders");
     assert.ok(normalHtml.includes("মোঃ চেয়ারম্যান সাহেব"), "chairman name renders");
 
     const tradeHtml = renderCertificateHtml(baseInput(42), "data:image/png;base64,AAAA");
-    assert.ok(tradeHtml.includes('style="opacity:0.15"'), "trade licence derived watermark opacity is 0.15");
+    assert.ok(tradeHtml.includes('style="opacity:0.20"'), "trade licence derived watermark opacity is 0.20");
 
     const pdf = await generatePdf(baseInput(12));
     assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");

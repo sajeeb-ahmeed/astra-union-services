@@ -94,10 +94,12 @@ async function request<T>(
   method: string,
   body: unknown,
   retried: boolean,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch(`/api/v1${path}`, {
     method,
     credentials: "include",
+    signal,
     headers: {
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(csrfToken && method !== "GET" ? { "X-CSRF-Token": csrfToken } : {}),
@@ -121,7 +123,7 @@ async function request<T>(
     // are never retried on a 401 — a retry could double-apply them.
     if (!retried && method === "GET" && response.status === 401) {
       const outcome = await resyncSession();
-      if (outcome === "same") return request(path, method, body, true);
+      if (outcome === "same") return request(path, method, body, true, signal);
     }
     if (
       !retried &&
@@ -130,7 +132,7 @@ async function request<T>(
       data?.error?.code === "CSRF_REQUIRED"
     ) {
       const outcome = await resyncSession();
-      if (outcome === "same") return request(path, method, body, true);
+      if (outcome === "same") return request(path, method, body, true, signal);
       if (outcome === "changed" || outcome === "expired") {
         notifySessionChanged();
         if (outcome === "expired")
@@ -173,8 +175,12 @@ export async function api<T = any>(
   path: string,
   method = "GET",
   body?: unknown,
+  // R30 (BUG-6d): an optional AbortSignal so slow lookups (geography)
+  // can time out instead of hanging the UI indefinitely. The retries
+  // below carry the same signal.
+  options?: { signal?: AbortSignal },
 ): Promise<T> {
-  return request<T>(path, method, body, false);
+  return request<T>(path, method, body, false, options?.signal);
 }
 export const items = (value: any): any[] =>
   Array.isArray(value)

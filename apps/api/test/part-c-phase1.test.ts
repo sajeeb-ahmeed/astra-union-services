@@ -185,13 +185,42 @@ test("Part C Phase 1: Owner-only 47-service fee matrix blocks Chairman/Admin/Cit
   assert.equal(hist.status, 200);
   assert.ok(hist.body.items.some((h: any) => h.reason === "Phase 1 Citizenship tariff"));
 
-  // Citizen fee preview sees 4000 + 1500 + 1000 = 6500 for bn, 8000 + 1500 + 1000 = 10500 for en, 4000+8000+3000+1000 = 16000 for bilingual
+  // R30: the owner per-service schedule no longer feeds the citizen fee
+  // preview (superseded — the chairman's value is the service-fee source).
+  // The matrix above is kept for owner history only.
+  const feeSet = await req(
+    "PUT",
+    "/owner/certificate-fees",
+    { feeBnMinor: 1500, feeEnMinor: 1500, reason: "Phase 1 system fee baseline" },
+    ownerSession,
+  );
+  assert.equal(feeSet.status, 200, JSON.stringify(feeSet.body));
+  const prevUnpublished = await req("GET", "/services/12/fee-preview", undefined, citizenSession);
+  assert.equal(prevUnpublished.status, 200);
+  assert.equal(prevUnpublished.body.breakdowns.bn.published, false, "no chairman fee, no policy bridge — not published");
+  assert.equal(prevUnpublished.body.breakdowns.bn.totalMinor, null);
+  assert.equal(prevUnpublished.body.breakdowns.bn.systemFeeMinor, 1500, "the system leg is still quotable on its own");
+  // The chairman sets his union's fee from his profile; the preview then
+  // shows chairman fee + owner system fee = total.
+  const chairmanSet = await req(
+    "PUT",
+    "/chairman/services/12/fee",
+    { feeMinor: 4000, charterDays: 5, reason: "Phase 1 chairman fee" },
+    chairmanSession,
+  );
+  assert.equal(chairmanSet.status, 200, JSON.stringify(chairmanSet.body));
+  assert.equal(chairmanSet.body.stored.feeMinor, 4000);
+  assert.equal(chairmanSet.body.effective.source, "chairman");
   const prev = await req("GET", "/services/12/fee-preview", undefined, citizenSession);
   assert.equal(prev.status, 200);
-  assert.equal(prev.body.breakdowns.bn.totalMinor, 6500);
-  assert.equal(prev.body.breakdowns.bn.commissionMinor, 325);
-  assert.equal(prev.body.breakdowns.en.totalMinor, 10500);
-  assert.equal(prev.body.breakdowns.bilingual.totalMinor, 16000);
+  assert.equal(prev.body.breakdowns.bn.published, true);
+  assert.equal(prev.body.breakdowns.bn.serviceFeeMinor, 4000);
+  assert.equal(prev.body.breakdowns.bn.serviceFeeSource, "chairman");
+  assert.equal(prev.body.breakdowns.bn.charterDays, 5);
+  assert.equal(prev.body.breakdowns.bn.totalMinor, 5500, "chairman ৳40 + system ৳15");
+  assert.equal(prev.body.breakdowns.bn.commissionMinor, 0, "no schedule commission anymore");
+  assert.equal(prev.body.breakdowns.en.totalMinor, 5500);
+  assert.equal(prev.body.breakdowns.bilingual.totalMinor, 7000, "chairman ৳40 + system ৳15 + ৳15");
 });
 
 test("Part C Phase 1: Citizen manual pay -> SUBMITTED (never auto-issued) -> Chairman approve -> ISSUED + wallet debit", async () => {
@@ -214,8 +243,13 @@ test("Part C Phase 1: Citizen manual pay -> SUBMITTED (never auto-issued) -> Cha
   assert.equal(paymentsList.status, 200);
   const payRow = paymentsList.body.items.find((p: any) => p.applicationId === app1Id);
   assert.ok(payRow, "Apply payment row missing");
-  assert.equal(Number(payRow.totalMinor), 6500);
-  assert.equal(Number(payRow.commissionMinor), 325);
+  // R30: the submit still charges only the owner system leg (৳15, Bangla)
+  // plus the policy-based order snapshot — there is no order policy for
+  // svc 12 in this office, so the snapshot is ৳0. The chairman's ৳40 fee
+  // is NOT yet charged at submit; wiring it into the apply flow is the
+  // named follow-up (the signed-in apply flow is out of this PR).
+  assert.equal(Number(payRow.totalMinor), 1500);
+  assert.equal(Number(payRow.commissionMinor), 0, "no schedule commission anymore");
   assert.equal(payRow.paymentMode, "OFFLINE_MANUAL");
 
   // Chairman approves -> ISSUED
@@ -253,5 +287,8 @@ test("Part C Phase 1: Citizen manual pay -> SUBMITTED (never auto-issued) -> Cha
   assert.equal(sub2.body.state, "SUBMITTED");
 
   const w = await req("GET", "/wallet/points", undefined, chairmanSession);
-  assert.equal(Number(w.body.balanceMinor), 10000 - 6500);
+  // R30: the wallet is debited the system leg only (৳15) — same reason as
+  // the manual-pay row above: no order policy for svc 12, and the
+  // chairman fee is not yet charged at submit.
+  assert.equal(Number(w.body.balanceMinor), 10000 - 1500);
 });

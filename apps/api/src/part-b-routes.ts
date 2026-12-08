@@ -18,8 +18,7 @@ import {
 } from "./pdf.js";
 import { resolveCertificateAssets } from "./certificate-assets.js";
 import { certificateFeeSettings } from "./certificate-fees.js";
-import { resolveServiceFeeSchedule } from "./part-c-phase1-routes.js";
-import { quotePlatformFee, type PlatformFeeQuote } from "./platform-fee.js";
+import { quoteTotalFee, type TotalFeeQuote } from "./fee-resolver.js";
 import { chargeSettings, resolveOfficeCredit } from "./charge-settings.js";
 import {
   citizenDataAvailable,
@@ -140,7 +139,10 @@ function printableDocHtml(titleBn: string, titleEn: string, unionBn: string, uni
 
 export const partBRouter = express.Router();
 
-/** Part B #1/#2: Fee + wallet preview for any service (keeps /order-options schema strict). */
+/** Part B #1/#2: Fee + wallet preview for any service (keeps /order-options schema strict).
+ * R30 (2026-12-08): the preview reads the ONE fee resolver (fee-resolver.ts) —
+ * chairman service fee + owner system fee = total, with the breakdown. The
+ * superseded owner per-service schedule no longer feeds any figure here. */
 partBRouter.get(
   "/services/:no/fee-preview",
   wrap(async (req, res) => {
@@ -149,25 +151,35 @@ partBRouter.get(
     const code = typeof req.query.code === "string" ? req.query.code.slice(0, 40) : null;
     const data = await transaction(a.tenantId, async (db) => {
       const feeSettings = await certificateFeeSettings(db);
-      const schedule = await resolveServiceFeeSchedule(db, no);
-      // Part B: the platform fee the submit will charge, per language choice.
+      // The total quote per language choice: chairman service fee + owner
+      // system fee (minus an owner code discount on the system leg only).
+      // q.system is the system leg on its own, for the fee step's
+      // system-fee line; q.totalMinor is what the citizen actually pays
+      // (null + published:false when the chairman has published no fee).
       const quotes = {
-        bn: await quotePlatformFee(db, { tenantId: a.tenantId, serviceNo: no, languages: "bn", code }),
-        en: await quotePlatformFee(db, { tenantId: a.tenantId, serviceNo: no, languages: "en", code }),
-        bilingual: await quotePlatformFee(db, { tenantId: a.tenantId, serviceNo: no, languages: "bilingual", code }),
+        bn: await quoteTotalFee(db, { tenantId: a.tenantId, serviceNo: no, languages: "bn", code }),
+        en: await quoteTotalFee(db, { tenantId: a.tenantId, serviceNo: no, languages: "en", code }),
+        bilingual: await quoteTotalFee(db, { tenantId: a.tenantId, serviceNo: no, languages: "bilingual", code }),
       };
-      const asBreakdown = (q: PlatformFeeQuote) => ({
+      const asBreakdown = (q: TotalFeeQuote) => ({
         languages: q.languages,
         langCount: q.langCount,
-        baseFeeMinor: q.baseMinor - q.extraMinor,
-        facilitationPerLangMinor: 0,
-        facilitationTotalMinor: 0,
-        extraMinor: q.extraMinor,
+        published: q.published,
+        scope: q.scope,
+        serviceFeeMinor: q.serviceFeeMinor,
+        serviceFeeSource: q.serviceFeeSource,
+        charterDays: q.charterDays,
+        systemFeeMinor: q.systemBaseMinor,
+        systemFeeSource: q.systemFee.source,
+        baseFeeMinor: q.published ? q.serviceFeeMinor! + q.systemBaseMinor : null,
+        extraMinor: q.system.extraMinor,
         discountMinor: q.discountMinor,
         totalMinor: q.totalMinor,
         commissionBps: q.commissionBps,
-        commissionMinor: Math.round((q.totalMinor * q.commissionBps) / 10000),
-        source: q.source,
+        commissionMinor: q.commissionMinor,
+        source: q.systemFee.source,
+        code: q.code,
+        codeError: q.codeError,
       });
       const policy = (
         await db.query(
@@ -182,13 +194,18 @@ partBRouter.get(
       return {
         serviceNo: no,
         certificateFee: feeSettings,
-        serviceFeeSchedule: schedule,
         breakdowns: {
           bn: asBreakdown(quotes.bn),
           en: asBreakdown(quotes.en),
           bilingual: asBreakdown(quotes.bilingual),
         },
-        platformFee: quotes,
+        // The system leg on its own (what the submit charges as the
+        // platform fee, on top of the office fee in the order snapshot).
+        platformFee: {
+          bn: quotes.bn.system,
+          en: quotes.en.system,
+          bilingual: quotes.bilingual.system,
+        },
         // Add-on 3: both charges, each with the owner's own label.
         labels: await (async () => {
           const s = await chargeSettings(db);

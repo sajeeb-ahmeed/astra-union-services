@@ -377,11 +377,11 @@ test("certassets: template renders the signature but no logo, and the profile se
     assert.ok(!html.includes('<img class="office-logo"'), "no logo in the header");
     assert.ok(html.includes(`<img class="sign-img" alt="" src="${dataUrlOf(signaturePng)}"`), "signature above the line");
     // Per-UP seal, profile first (Md 12:12): the profile seal IS the
-    // centre watermark, derived (full-strength seal faded to .08 by the
+    // centre watermark, derived (full-strength seal faded to .25 by the
     // HTML engine). Never the Government emblem.
     assert.ok(html.includes('class="seal-wm"'), "seal watermark element present");
     assert.ok(html.includes(dataUrlOf(belaboSealPng)), "the profile seal is the watermark source");
-    assert.ok(html.includes('style="opacity:0.18"'), "full-strength profile seal is faded by the engine to 0.18");
+    assert.ok(html.includes('style="opacity:0.25"'), "full-strength profile seal is faded by the engine to 0.25");
     assert.ok(!html.includes("emblem-wm"), "no emblem watermark — CERTNO-01 superseded");
   } finally {
     delete process.env.ISSUANCE_MODE;

@@ -6,7 +6,7 @@ import type {
 } from "./types.js";
 import { deepFreeze } from "./engine.js";
 import { buildRefMatchVersion, refMatchServices } from "./refmatch.js";
-import { buildSameToSameVersion, buildSvc42VersionBVersion, buildSvc42TaxZonePlacementVersion, sameToSameServices } from "./same-to-same.js";
+import { buildSameToSameVersion, buildSvc42VersionBVersion, buildSvc42TaxZonePlacementVersion, buildSvc42HouseFieldsVersion, sameToSameServices } from "./same-to-same.js";
 import {
   createSyntheticPayload,
   expandedOperationalSchemas,
@@ -602,9 +602,23 @@ const latestWithSvc42TaxZonePlacement = (schema: FormSchema) =>
   svc42TaxZonePlacementSchemas.find((item) => item.serviceNo === schema.serviceNo) ??
   latestWithSvc42VersionB(schema);
 
+/** Service 42 বাড়ি fields (BUG-11, owner product decision, 8 Dec 2026):
+ * আপনার বাড়ি + বাড়ি কি নামে পরিচিত join Tab 3 (v11 → v12) — a
+ * deliberate deviation from Prottoyon, which has neither field; v11
+ * stays published for pinned applications. */
+export const svc42HouseFieldsSupersededSchemas: readonly FormSchema[] = deepFreeze(
+  svc42TaxZonePlacementSchemas.filter((schema) => schema.serviceNo === 42),
+);
+export const svc42HouseFieldsSchemas: readonly FormSchema[] = deepFreeze(
+  svc42HouseFieldsSupersededSchemas.map(buildSvc42HouseFieldsVersion),
+);
+const latestWithSvc42HouseFields = (schema: FormSchema) =>
+  svc42HouseFieldsSchemas.find((item) => item.serviceNo === schema.serviceNo) ??
+  latestWithSvc42TaxZonePlacement(schema);
+
 export const operationalSchemas: readonly FormSchema[] = deepFreeze(
   [permanentResidentV1, familyV2, tradeLicenseV2, ...expandedOperationalSchemas].map(
-    latestWithSvc42TaxZonePlacement,
+    latestWithSvc42HouseFields,
   ),
 );
 

@@ -60,6 +60,14 @@ const presentValue = (value: unknown): boolean =>
 const isDeclarationField = (field: FieldDefinition): boolean =>
   field.type === "checkbox" && field.constraints?.mustBeTrue === true;
 
+/**
+ * BUG-12 Defect 5: a missing value renders an honest row instead of
+ * vanishing — a failed profile prefill must be distinguishable from
+ * "not applicable" on the review/read view.
+ */
+const missingDetailText = (): string =>
+  choose({ bn: "দেওয়া হয়নি", en: "Not provided" });
+
 /** Human-readable rendering of one entered value, for the review step. */
 function detailText(
   field: FieldDefinition,
@@ -77,9 +85,9 @@ function detailText(
           .filter((child) => !isDeclarationField(child))
           .map((child) => {
             const childText = detailText(child, row?.[child.id], formatDate);
-            return childText ? `${choose(child.label)}: ${childText}` : null;
-          })
-          .filter(Boolean);
+            // BUG-12 Defect 5: missing child values stay visible too.
+            return `${choose(child.label)}: ${childText ?? missingDetailText()}`;
+          });
         return parts.length ? `${index + 1}. ${parts.join(", ")}` : null;
       })
       .filter(Boolean);
@@ -90,17 +98,25 @@ function detailText(
   if (!presentValue(value)) return null;
   switch (field.type) {
     case "checkbox":
-      // Only an actively ticked box is a detail worth reviewing.
-      return value === true ? choose({ bn: "হ্যাঁ", en: "Yes" }) : null;
+      // BUG-12 Defect 5: an unticked plain checkbox is a stated fact
+      // ("না"), not a missing value — render it, never as দেওয়া হয়নি.
+      // (Declaration/group-controller boxes are filtered by the caller.)
+      if (value === true) return choose({ bn: "হ্যাঁ", en: "Yes" });
+      if (value === false) return choose({ bn: "না", en: "No" });
+      return null;
     case "select": {
       const option = field.options?.find((item) => item.value === value);
-      // R10LIVE-WSB (service 27): a select whose resolved display text is
-      // empty must never render as a blank review row — skip it instead.
-      // (Live r10 reported a blank "উদ্দেশ্যের ভাষা" row; the current
-      // schema maps "bn" to "বাংলা" and the probe could not reproduce a
-      // blank, so this is a guard, not a reproduction fix.)
-      const resolved = option ? choose(option.label) : String(value);
-      return resolved.trim() ? resolved : null;
+      // BUG-12 Defect 6: a stored value matching no current option
+      // (stale pinned data) must never leak as the raw stored string —
+      // render an honest unknown-value label instead. The same covers
+      // R10LIVE-WSB's empty-label guard (service 27): never a blank row.
+      const resolved = option ? choose(option.label) : "";
+      return resolved.trim()
+        ? resolved
+        : choose({
+            bn: "অজানা মান (বর্তমান তালিকায় নেই)",
+            en: "Unknown value (not in the current list)",
+          });
     }
     case "attachment":
       return typeof value?.byteLength === "number"
@@ -123,25 +139,57 @@ function detailText(
  * to place names (বেলাবো, নরসিংদী…) — the raw dataset codes citizens saw
  * before (div-01 / dis-10 / upa-047) never render.
  */
+/**
+ * BUG-12 Defect 7: resolved geography names are cached per value +
+ * language (a read view re-render must not re-fetch or flash
+ * "লোড হচ্ছে…"), and a resolution that has not answered within
+ * GEOGRAPHY_DETAIL_TIMEOUT_MS falls back to the honest could-not-load
+ * text instead of loading forever. A late resolution still replaces
+ * the fallback with the real names.
+ */
+const GEOGRAPHY_DETAIL_TIMEOUT_MS = 8000;
+const geographyDetailCache = new Map<string, string[]>();
+
 function GeographyDetailText({ value }: { value: any }) {
-  useLanguage();
-  const [names, setNames] = useState<string[] | null>(null);
+  const [language] = useLanguage();
+  const cacheKey = `${language}:${JSON.stringify(value ?? null)}`;
+  const [names, setNames] = useState<string[] | null>(
+    () => geographyDetailCache.get(cacheKey) ?? null,
+  );
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    const cached = geographyDetailCache.get(cacheKey);
+    if (cached) {
+      setNames(cached);
+      setFailed(false);
+      return;
+    }
     let active = true;
     setNames(null);
     setFailed(false);
+    const timer = setTimeout(() => {
+      if (active) setFailed(true);
+    }, GEOGRAPHY_DETAIL_TIMEOUT_MS);
     geographyNames(value)
       .then((resolved) => {
-        if (active) setNames(resolved);
+        geographyDetailCache.set(cacheKey, resolved);
+        if (active) {
+          setNames(resolved);
+          setFailed(false);
+        }
       })
       .catch(() => {
         if (active) setFailed(true);
-      });
+      })
+      .finally(() => clearTimeout(timer));
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [JSON.stringify(value ?? null)]);
+    // cacheKey already encodes language + value.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey]);
+  if (names) return <>{names.join(" / ")}</>;
   if (failed)
     return (
       <>
@@ -151,9 +199,7 @@ function GeographyDetailText({ value }: { value: any }) {
         })}
       </>
     );
-  if (!names)
-    return <>{choose({ bn: "লোড হচ্ছে…", en: "Loading…" })}</>;
-  return <>{names.join(" / ")}</>;
+  return <>{choose({ bn: "লোড হচ্ছে…", en: "Loading…" })}</>;
 }
 
 /**
@@ -215,14 +261,18 @@ export function PayloadDetails({
         )
         .map((field) => ({
           field,
+          // BUG-12 Defect 5: every visible field renders a row; a
+          // missing value reads দেওয়া হয়নি instead of vanishing, so a
+          // failed prefill is visible on the review/read view.
           text:
             field.type === "geography"
-              ? presentValue(payload[field.id])
+              ? presentValue(payload[field.id]) &&
+                Object.values(payload[field.id] ?? {}).some(Boolean)
                 ? "geography"
-                : null
-              : detailText(field, payload[field.id], formatDate),
-        }))
-        .filter((row) => row.text !== null),
+                : missingDetailText()
+              : (detailText(field, payload[field.id], formatDate) ??
+                missingDetailText()),
+        })),
     }))
     .filter((entry) => entry.rows.length);
   if (!sections.length) return null;
@@ -251,7 +301,7 @@ export function PayloadDetails({
                         .join(" ") || undefined
                     }
                   >
-                    {row.field.type === "geography" ? (
+                    {row.field.type === "geography" && row.text === "geography" ? (
                       <GeographyDetailText value={payload[row.field.id]} />
                     ) : (
                       row.text

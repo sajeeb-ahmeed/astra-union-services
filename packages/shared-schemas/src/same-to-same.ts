@@ -12,7 +12,7 @@ import {
 import { transforms as transforms0112 } from "./same-to-same-svc-01-12.js";
 import { transforms as transforms1324 } from "./same-to-same-svc-13-24.js";
 import { transforms as transforms2535 } from "./same-to-same-svc-25-35.js";
-import { transforms as transforms3647, svc42VersionB } from "./same-to-same-svc-36-47.js";
+import { transforms as transforms3647, svc42VersionB, svc42HouseFields, SVC42_HOUSE_FIELD_IDS } from "./same-to-same-svc-36-47.js";
 
 /**
  * SAME-TO-SAME (owner order, 30 Nov 2026): every service form is made 100%
@@ -222,6 +222,46 @@ export function buildSvc42TaxZonePlacementVersion(previous: FormSchema): FormSch
       source: SVC42_VERSION_B_SOURCE,
       limitation:
         "Placement correction only: কর অঞ্চল (বাংলায়), কর অঞ্চল (ইংরেজিতে) and কর অঞ্চল এর ওয়ার্ড sit in Tab 2 (প্রতিষ্ঠানের তথ্য) after প্রমাণাদির সংযুক্তি, as in the owner's 30 Nov 2026 screenshots; v10 placed them in Tab 3 and stays published for pinned applications. Field ids, types, required marks and labels are unchanged.",
+    },
+  };
+}
+
+/**
+ * Service 42 বাড়ি fields (BUG-11, owner product decision, 8 Dec 2026):
+ * Md ordered "আপনার বাড়ি" + "বাড়ি কি নামে পরিচিত" on the Trade Licence
+ * form. This is a DELIBERATE DEVIATION from Prottoyon — the Prottoyon
+ * capture has neither field — overriding the same-to-same freeze for
+ * these two fields only; it does not restore parity. v12 adds the two
+ * optional text fields to Tab 3 (address_info); every other field,
+ * label, option and required mark is unchanged from v11, and v11 stays
+ * published for applications pinned to it. The two new fields carry
+ * owner-decision evidence, never a Prottoyon-capture claim.
+ */
+export const SVC42_HOUSE_FIELDS_SOURCE =
+  "Owner product decision, 8 Dec 2026 (BUG-11) — deliberate deviation from Prottoyon, which has neither বাড়ি field";
+
+export function buildSvc42HouseFieldsVersion(previous: FormSchema): FormSchema {
+  if (previous.serviceNo !== 42)
+    throw new Error(`SVC42-HOUSE-FIELDS: service ${previous.serviceNo} is not 42.`);
+  const transformed = mapAllFields(svc42HouseFields(previous), (field) =>
+    SVC42_HOUSE_FIELD_IDS.includes(field.id)
+      ? {
+          ...field,
+          evidence: { status: "proposed" as const, source: SVC42_HOUSE_FIELDS_SOURCE },
+        }
+      : field,
+  );
+  return {
+    ...transformed,
+    serviceNo: 42,
+    version: previous.version + 1,
+    title: previous.title,
+    stage: previous.stage,
+    evidence: {
+      status: "proposed",
+      source: SVC42_HOUSE_FIELDS_SOURCE,
+      limitation:
+        "Deliberate deviation from Prottoyon per the owner's 8 Dec 2026 product decision (BUG-11): আপনার বাড়ি (house_name) and বাড়ি কি নামে পরিচিত (house_known_as) are optional text fields in Tab 3 (প্রতিষ্ঠানের ঠিকানার তথ্য); Prottoyon's trade-licence form has neither field. All other fields follow the owner's 30 Nov 2026 screenshots (Version B, কর অঞ্চল in Tab 2); v11 stays published for pinned applications. কর অর্থবছর / সম্পত্তির বিবরণ were never asked by v11, so nothing was removed.",
     },
   };
 }

@@ -564,7 +564,15 @@ test("B10/B11/B13/B2/B3/B5/B6/A5 + PT-L03/L05/L08 + COMB-W012", async () => {
   assert.ok(eLink.includes(`/verify-email#token=${"a".repeat(64)}`));
   assert.ok(!eLink.includes("?token="));
 
-  // A5: findMatchingOfficesCard searches beyond 30 newest offices
+  // A5: findMatchingOfficesCard searches beyond 30 newest offices.
+  // Flake fix (CI #469): the query tokens include "a5" and the matcher
+  // ILIKEs slug %a5% with LIMIT 4 ordered by name — when the random
+  // run id itself contained "a5" (~2.7%/run), all 32 "Newer Filler"
+  // slugs matched and filled LIMIT 4 before "Oldest…". Filler slugs
+  // therefore use a run id that can never contain "a5" (a→b, 5→6);
+  // the old office keeps the original run. Production matching is
+  // intentional and untouched.
+  const fillerRun = run.replace(/a/g, "b").replace(/5/g, "6");
   const oldSlug = `a5-old-${run}`;
   const insertedOld = await admin.query(
     `INSERT INTO tenants(slug, name_bn, name_en, division, district, upazila, office_type, status, verification_status, demo, created_at)
@@ -577,7 +585,7 @@ test("B10/B11/B13/B2/B3/B5/B6/A5 + PT-L03/L05/L08 + COMB-W012", async () => {
     await admin.query(
       `INSERT INTO tenants(slug, name_bn, name_en, division, district, upazila, office_type, status, verification_status, demo, created_at)
        VALUES($1, $2, $3, 'Dhaka', 'Dhaka', 'Other', 'UNION', 'ACTIVE', 'VERIFIED', false, now() + make_interval(mins => $4))`,
-      [`filler-new-${run}-${i}`, `নতুন ${i}`, `Newer Filler ${i}`, i],
+      [`filler-new-${fillerRun}-${i}`, `নতুন ${i}`, `Newer Filler ${i}`, i],
     );
   }
   const officeCard = await findMatchingOfficesCard("Oldest Unique Office A5");

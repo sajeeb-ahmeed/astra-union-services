@@ -1,7 +1,7 @@
 import { serviceCatalog } from "@astra/shared-schemas";
 import type { AiUserMemoryState } from "./ai-crypto.js";
 import { maskPersonName, normalizeBanglaDigits } from "./ai-security.js";
-import { quotePlatformFee } from "./platform-fee.js";
+import { resolveSoleVerifiedOffice, resolveTotalFee } from "./fee-resolver.js";
 import { chargeSettings, resolveOfficeCredit } from "./charge-settings.js";
 import { pool, transaction } from "./db.js";
 import type { Auth } from "./app.js";
@@ -36,11 +36,12 @@ export type AiReplyCard =
       serviceEn: string;
       officeBn?: string;
       officeEn?: string;
-      bnTotalBdt: number;
-      enTotalBdt: number;
-      bilingualTotalBdt: number;
-      statutoryBdt: number;
-      processingBdt: number;
+      /** R30: totals are null when the chairman has published no fee (never a platform-only total passed off as the total). */
+      bnTotalBdt: number | null;
+      enTotalBdt: number | null;
+      bilingualTotalBdt: number | null;
+      statutoryBdt: number | null;
+      processingBdt: number | null;
       emergencySurchargeBdt: number;
       digitalCopyFeeBdt: number;
       officeCollectionFeeBdt: number;
@@ -49,8 +50,19 @@ export type AiReplyCard =
       platformBnBdt: number;
       platformEnBdt: number;
       platformBilingualBdt: number;
-      /** Union office fee (statutory + processing); 0 when no office is known (guests). */
-      officeFeeBdt: number;
+      /** Chairman service fee (statutory + processing); null when not published. */
+      officeFeeBdt: number | null;
+      /** False when the chairman has published no fee for this service — totals are null then. */
+      published: boolean;
+      /** Chairman service fee in minor units; null when not published. */
+      serviceFeeMinor: number | null;
+      /** "chairman" | "policy_bridge" | null — where the service fee came from. */
+      serviceFeeSource: string | null;
+      /** Owner system-fee source ("union_override" | "global" | "global_default" | "disabled"). */
+      systemFeeSource: string;
+      /** "office" when resolved for one union; "cross-office" when no office could be determined. */
+      scope: "office" | "cross-office";
+      officeSlug: string | null;
       feeSource: string;
       /** Add-on 3: the owner's labels and the office credit charge, from the same resolvers. */
       platformLabelBn: string;
@@ -609,14 +621,19 @@ export async function buildFeeCardForService(
     await pool.query("SELECT * FROM public_service_office_info($1)", [serviceNo])
   ).rows.filter((r) => !process.env.ISSUANCE_MODE || process.env.ISSUANCE_MODE !== "official" || !r.demo);
 
-  // Part A #8: a guest has no union, so no office fee is shown (it used to be
-  // the first office in the directory — another union's fees). Signed-in
-  // users see their own office.
+  // R30 (2026-12-08): the fee card reads the ONE resolver — chairman
+  // service fee + owner system fee = total. A guest has no union, so the
+  // card answers from the single VERIFIED office when there is exactly
+  // one (Belabo in production); with zero or several, no office's fee is
+  // attributed to the guest and the card says not published.
+  let tenantId: string | null = auth?.tenantId ?? null;
+  let officeSlug: string | null = null;
   let selected: any = null;
   let unionConfigRow: { union_fee_bn_minor?: number; union_fee_en_minor?: number; union_charter_days?: number } | null = null;
   if (auth?.tenantId) {
     const slugRow = (await pool.query("SELECT slug, name_bn, name_en FROM tenants WHERE id = $1", [auth.tenantId])).rows[0];
     if (slugRow) {
+      officeSlug = slugRow.slug;
       selected = infoRows.find((r) => r.slug === slugRow.slug) ?? { name_bn: slugRow.name_bn, name_en: slugRow.name_en };
     }
     unionConfigRow =
@@ -627,24 +644,46 @@ export async function buildFeeCardForService(
           [auth.tenantId, serviceNo],
         )
       ).rows[0] ?? null;
+  } else {
+    const sole = await resolveSoleVerifiedOffice(pool);
+    if (sole) {
+      tenantId = sole.id;
+      officeSlug = sole.slug;
+      selected = infoRows.find((r) => r.slug === sole.slug) ?? { name_bn: sole.nameBn, name_en: sole.nameEn };
+    }
   }
 
-  // Part A #2 + Part B: the same resolver the fee step and the submit use.
-  const tenantId = auth?.tenantId ?? null;
+  const resolution = tenantId
+    ? // RLS: chairman_service_fees and service_order_policies are FORCE
+      // RLS with a tenant_scope policy (tenant_id = astra.tenant_id).
+      // The raw pool carries no tenant context, so the bridge reads as
+      // "no row" and the fee would wrongly report NOT_PUBLISHED. Resolve
+      // inside the tenant's transaction whenever a tenant is known.
+      await transaction(tenantId, (db) => resolveTotalFee(db, { tenantId, serviceNo, officeSlug }))
+    : await resolveTotalFee(pool, { tenantId, serviceNo, officeSlug });
   const charges = await chargeSettings(pool);
   const officeCredit = await resolveOfficeCredit(pool, tenantId, serviceNo);
-  const [qBn, qEn, qBoth] = await Promise.all(
-    (["bn", "en", "bilingual"] as const).map((languages) =>
-      quotePlatformFee(pool, { tenantId, serviceNo, languages }),
-    ),
-  );
   const calc = computeFeeTotalsFromRow(
     {
       ...(selected ?? {}),
+      // The resolver's service fee is the office fee now (chairman row,
+      // else the policy bridge); the per-union config days still win for
+      // the day count, exactly as the C-2 rule ordered them.
+      statutory_fee_minor: resolution.serviceFeeMinor ?? 0,
+      processing_fee_minor: 0,
+      charter_days: resolution.charterDays,
       ...(unionConfigRow ?? {}),
     },
-    { bnMinor: qBn.totalMinor, enMinor: qEn.totalMinor, bilingualMinor: qBoth.totalMinor },
+    {
+      bnMinor: resolution.systemFee.bnMinor,
+      enMinor: resolution.systemFee.enMinor,
+      bilingualMinor: resolution.systemFee.bnMinor + resolution.systemFee.enMinor,
+    },
   );
+  // Unpublished chairman fee: no total may be shown at all — not even the
+  // system fee on its own. The service-fee-derived figures are null; the
+  // system-fee figures stay, labelled by their source.
+  const published = resolution.published;
   return {
     type: "fee",
     serviceNo,
@@ -653,10 +692,22 @@ export async function buildFeeCardForService(
     officeBn: selected?.name_bn,
     officeEn: selected?.name_en,
     ...calc,
-    feeSource: qBn.source,
+    bnTotalBdt: published ? calc.bnTotalBdt : null,
+    enTotalBdt: published ? calc.enTotalBdt : null,
+    bilingualTotalBdt: published ? calc.bilingualTotalBdt : null,
+    statutoryBdt: published ? calc.statutoryBdt : null,
+    processingBdt: published ? calc.processingBdt : null,
+    officeFeeBdt: published ? calc.officeFeeBdt : null,
+    published,
+    serviceFeeMinor: resolution.serviceFeeMinor,
+    serviceFeeSource: resolution.serviceFeeSource,
+    systemFeeSource: resolution.systemFee.source,
+    scope: resolution.scope,
+    officeSlug,
+    feeSource: resolution.systemFee.source,
     platformLabelBn: charges.platform.labelBn,
     platformLabelEn: charges.platform.labelEn,
-    platformEnabled: qBn.source !== "disabled",
+    platformEnabled: resolution.systemFee.source !== "disabled",
     officeCreditLabelBn: charges.office.labelBn,
     officeCreditLabelEn: charges.office.labelEn,
     officeCredits: officeCredit.price,

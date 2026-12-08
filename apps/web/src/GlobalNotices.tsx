@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
-import { localDigits } from "./ui/fmt.js";
+import { formatDate, localDigits } from "./ui/fmt.js";
 import "./global-notices.css";
 
 /**
@@ -96,7 +96,7 @@ export function GlobalNoticeBanner() {
 }
 
 export function PublicOffers() {
-  useLanguage();
+  const [language] = useLanguage();
   const [offers, setOffers] = useState<PublicCoupon[]>([]);
   useEffect(() => {
     let active = true;
@@ -133,7 +133,9 @@ export function PublicOffers() {
             {o.validUntil && (
               <span>
                 {choose({ bn: "মেয়াদ", en: "Valid until" })}:{" "}
-                {new Date(o.validUntil).toLocaleDateString()}
+                {/* R30 (MINOR 7h): long month name in the reader's locale
+                    — "৫ জানুয়ারি ২০২৭", never the ambiguous ০৫/০১/২০২৭. */}
+                {formatDate(o.validUntil, language)}
               </span>
             )}
           </article>

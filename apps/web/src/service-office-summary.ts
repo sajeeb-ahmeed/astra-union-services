@@ -21,6 +21,23 @@ export interface ServiceOfficeSummary {
   daysMax: number | null;
   /** Offices that published a policy for this service. */
   offices: number;
+  /**
+   * R30 live-QA bugfix (BUG-1): the aggregate is a CROSS-OFFICE range —
+   * the chairman SERVICE fee only. The payable total adds the owner's
+   * platform-wide SYSTEM fee on top, from the same resolver every other
+   * fee surface reads. The totals below are service + system, so no card
+   * may show the service leg alone as if it were the total.
+   */
+  scope: "cross-office";
+  systemFeeBnMinor: number;
+  systemFeeEnMinor: number;
+  systemFeeSource: string | null;
+  totalFeeBnMinMinor: number;
+  totalFeeBnMaxMinor: number;
+  totalFeeEnMinMinor: number;
+  totalFeeEnMaxMinor: number;
+  totalFeeBilingualMinMinor: number;
+  totalFeeBilingualMaxMinor: number;
 }
 
 let cache: Promise<Map<number, ServiceOfficeSummary>> | null = null;
@@ -41,6 +58,33 @@ export function loadServiceOfficeSummaries(): Promise<
             daysMin: row.daysMin ?? null,
             daysMax: row.daysMax ?? null,
             offices: row.offices,
+            // R30 (BUG-1): the system leg + totals ride the same resolver
+            // response. The system fee is platform-wide, so when the API
+            // omits it (older response shape) the card falls back to the
+            // service-only range rather than inventing a system fee — the
+            // breakdown lines in kit.tsx then stay silent about a total.
+            scope: "cross-office",
+            systemFeeBnMinor: Number(row.systemFeeBnMinor ?? 0),
+            systemFeeEnMinor: Number(row.systemFeeEnMinor ?? 0),
+            systemFeeSource: row.systemFeeSource ?? null,
+            totalFeeBnMinMinor: Number(
+              row.totalFeeBnMinMinor ?? row.feeMinMinor,
+            ),
+            totalFeeBnMaxMinor: Number(
+              row.totalFeeBnMaxMinor ?? row.feeMaxMinor,
+            ),
+            totalFeeEnMinMinor: Number(
+              row.totalFeeEnMinMinor ?? row.feeMinMinor,
+            ),
+            totalFeeEnMaxMinor: Number(
+              row.totalFeeEnMaxMinor ?? row.feeMaxMinor,
+            ),
+            totalFeeBilingualMinMinor: Number(
+              row.totalFeeBilingualMinMinor ?? row.feeMinMinor,
+            ),
+            totalFeeBilingualMaxMinor: Number(
+              row.totalFeeBilingualMaxMinor ?? row.feeMaxMinor,
+            ),
           });
         }
       } catch {

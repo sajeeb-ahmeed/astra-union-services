@@ -1986,6 +1986,9 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
   if (serviceNo === 31) {
     // CERTNO-01 catalog §31: the applicant (the citizen) is identified with
     // their relation to the deceased.
+    // I3/BUG-9: the applicant sentence moves to the FRONT of the paragraph
+    // (before the death/place/reason sentences) so the applicant name is
+    // first among the personal details.
     const applicant = bn ? input.citizen.full_name_bn : input.citizen.full_name_en;
     const relation = selectLabel(
       input.schema ?? getServiceSchema(31),
@@ -1994,7 +1997,7 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
       p.dead_info_relation,
       bn,
     );
-    sentences.push(
+    sentences.unshift(
       bn
         ? `আবেদনকারী ${escape(text(applicant))}${present(relation) ? ` মৃতের ${escape(relation)}` : ""}।`
         : `The applicant, ${escape(text(applicant))}, is the ${escape(relation || "relative")} of the deceased.`,
@@ -2071,7 +2074,15 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
       after = `<p class="body-para">${escape(totalLine)}</p><p class="body-para">${escape(closingLine)}</p><p class="body-para">${escape(caveat)}</p>`;
     }
   }
-  return `<p class="body-para">${intro}${sentences.length ? ` ${sentences.join(" ")}` : ""}</p>${table}${after}`;
+  // I3/BUG-9 (svc 3/4/7): the applicant name was MISSING from these
+  // certificates — the deceased is the subject, but the applicant must
+  // appear first, as one labelled line before the deceased intro
+  // paragraph. No relation is invented (no schema field carries it).
+  const applicantLine =
+    serviceNo === 3 || serviceNo === 4 || serviceNo === 7
+      ? `<p class="body-para">${bn ? "আবেদনকারীঃ" : "Applicant:"} <strong>${escape(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en))}</strong></p>`
+      : "";
+  return `${applicantLine}<p class="body-para">${intro}${sentences.length ? ` ${sentences.join(" ")}` : ""}</p>${table}${after}`;
 }
 
 /** Spouse sentence for the services whose format carries it (15, 34) — resolved from the citizen record. */
@@ -2294,8 +2305,13 @@ function marriageBody(ctx: DocContext, serviceNo: number): string {
         ["National ID No:", text(p.marriage_info_spouse_nid ?? "")],
       ];
   const citizenIsGroom = c.gender !== "female";
-  const groom = citizenIsGroom ? citizenLines : spouseLines;
-  const bride = citizenIsGroom ? spouseLines : citizenLines;
+  // I3/BUG-9 (svc 25/26): the party blocks render CITIZEN-FIRST,
+  // spouse-second regardless of gender — a female applicant was second
+  // (bride block) before this. NOTE: this may break Prottoyon parity if
+  // the reference orders groom-first; flagged as a parity question for
+  // the merge decision, not assumed.
+  const citizenTitle = citizenIsGroom ? (bn ? "বর" : "Groom") : bn ? "কনে" : "Bride";
+  const spouseTitle = citizenIsGroom ? (bn ? "কনে" : "Bride") : bn ? "বর" : "Groom";
   const jointDate = present(p.marriage_info_date)
     ? bn
       ? bnDateIso(p.marriage_info_date)
@@ -2311,7 +2327,7 @@ function marriageBody(ctx: DocContext, serviceNo: number): string {
         ? " উক্ত বিবাহ যৌতুক বিহীনভাবে সম্পন্ন হয়েছে।"
         : " The said marriage was completed without dowry."
       : "";
-  return `<p class="body-para">${escape(intro)}</p>${block(bn ? "বর" : "Groom", groom)}${block(bn ? "কনে" : "Bride", bride)}<p class="marriage-closing">${joint}${dowry}</p>`;
+  return `<p class="body-para">${escape(intro)}</p>${block(citizenTitle, citizenLines)}${block(spouseTitle, spouseLines)}<p class="marriage-closing">${joint}${dowry}</p>`;
 }
 
 /** CERT-REFINE-01 §39: same-person declaration — the variant names print in the clause. */
@@ -2593,6 +2609,21 @@ function tradeLicenceBody(ctx: DocContext, emblem: string, qrDataUrl: string, em
         total: "Total",
         nums: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"],
       };
+  // I3/BUG-9 (svc 42): the proprietor/mother/father names fall back to the
+  // citizen record when the payload does not carry them — mirroring the
+  // React engine's fallback (pdf-react.tsx tradeLicenceBody). The
+  // Prottoyon field order itself is NOT changed (business name stays
+  // field 1); the applicant line below the licence number (see the
+  // return) puts the applicant name first before the table.
+  const proprietorName =
+    text(bn ? p.proprietor_name_bn : p.proprietor_name_en) ||
+    text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en);
+  const proprietorMotherName =
+    text(bn ? p.proprietor_mother_name_bn : p.proprietor_mother_name) ||
+    text(bn ? input.citizen.mother_name_bn : input.citizen.mother_name_en);
+  const proprietorFatherName =
+    text(bn ? p.proprietor_father_name_bn : p.proprietor_father_name) ||
+    text(bn ? input.citizen.father_name_bn : input.citizen.father_name_en);
   const n = labels.nums;
   const businessType = selectLabel(input.schema ?? getServiceSchema(42), "business_type", undefined, p.business_type, bn);
   // TRADE-42 (Prottoyon match): all eight fee rows print, with 0.00 for
@@ -2650,13 +2681,14 @@ function tradeLicenceBody(ctx: DocContext, emblem: string, qrDataUrl: string, em
     </div>
   </div>
   <div class="tl-no">${escape(labels.noLabel)}: ${plainNumberHtml(input.number, bn)}</div>
+  <div class="tl-applicant">${bn ? "আবেদনকারী/মালিকঃ" : "Applicant/Proprietor:"} ${escape(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en))}</div>
   <div class="tl-form-box">
   <div class="statute">${escape(labels.statute)}</div>
   <table class="fields">
     ${field(n[0]!, labels.fields[0]!, bn ? p.business_name_bn : p.business_name_en)}
-    ${field(n[1]!, labels.fields[1]!, bn ? p.proprietor_name_bn : p.proprietor_name_en)}
-    ${field(n[2]!, labels.fields[2]!, bn ? p.proprietor_mother_name_bn : p.proprietor_mother_name)}
-    ${field(n[3]!, labels.fields[3]!, bn ? p.proprietor_father_name_bn : p.proprietor_father_name)}
+    ${field(n[1]!, labels.fields[1]!, proprietorName)}
+    ${field(n[2]!, labels.fields[2]!, proprietorMotherName)}
+    ${field(n[3]!, labels.fields[3]!, proprietorFatherName)}
     ${field(n[4]!, labels.fields[4]!, bn ? p.proprietor_spouse_name_bn : p.proprietor_spouse_name)}
     ${field(n[5]!, labels.fields[5]!, orgTypeLabel(p, bn))}
     ${field(n[6]!, labels.fields[6]!, businessType)}
@@ -2824,7 +2856,7 @@ function premisesLicenceBody(ctx: DocContext): string {
   return `<div class="tl-doc">
     ${formMetaLine(ctx)}
     <table class="fields premises">
-      ${field(bn ? "লাইসেন্সধারী" : "Licensee", bn ? p.primises_license_proprietor_bn : p.primises_license_proprietor)}
+      ${field(bn ? "লাইসেন্সধারী" : "Licensee", text(bn ? p.primises_license_proprietor_bn : p.primises_license_proprietor) || text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en))}
       ${field(bn ? "প্রতিষ্ঠানের নাম" : "Establishment", bn ? p.primises_license_org_name_bn : p.primises_license_org_name)}
       ${field(bn ? "প্রতিষ্ঠানের ধরণ" : "Business type", bn ? p.primises_license_org_type_bn : p.primises_license_org_type)}
       ${field(bn ? "প্রাঙ্গণের ঠিকানা" : "Premises address", bn ? p.primises_license_org_area_holding_bn : p.primises_license_org_area_holding)}
@@ -2865,11 +2897,11 @@ function transportCardBody(ctx: DocContext, qrDataUrl: string, emblemUrl: string
     <div class="tcard-main">
       <div class="tcard-office">${escape(ctx.officeName)}</div>
       <div class="tcard-title">${escape(bn ? input.service.name_bn : input.service.name_en)}</div>
+      ${line(bn ? "মালিক" : "Proprietor", text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en))}
       ${line(bn ? "লাইসেন্স নং" : "Licence No", text(p.transport_license_no))}
       ${vehicleName && vehicleName !== vehicleClass ? line(bn ? "যানবাহন" : "Vehicle", vehicleName) : ""}
       ${line(bn ? "যানবাহনের ধরণ" : "Vehicle type", vehicleClass !== text(p.transport_vehicle_class) || present(p.transport_vehicle_class) ? vehicleClass : "")}
       ${line(bn ? "ইঞ্জিন নং" : "Engine No", text(p.transport_license_engine_no))}
-      ${line(bn ? "মালিক" : "Proprietor", text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en))}
       ${line(bn ? "ইস্যুর তারিখ" : "Issue date", bn ? bnDate(issued) : enDate(issued))}
       <div class="tcard-line"><span>${bn ? "মেয়াদ" : "Validity"}</span><span>: ${escape(bn ? bnDigits(`${fy.start}-${fy.end} অর্থবছর`) : `FY ${fy.start}-${fy.end}`)}</span></div>
       <div class="tcard-no">${plainNumberHtml(input.number, bn)}</div>
@@ -3077,7 +3109,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
   // with the QR — NOT beside the body text. The header row mirrors the
   // trade licence's three-column header — QR left, centred header,
   // photo right — with EQUAL-WIDTH side columns (35mm) so the header
-  // stays page-centred; the 21mm QR hugs the left edge of its column.
+  // stays page-centred; the 25mm QR hugs the left edge of its column.
   // The body then flows full-width under the header. The footer keeps
   // only the verify line, left-aligned at the bottom-left (Md's order
   // 25 Nov 2026 15:21).
@@ -3167,12 +3199,13 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
   // office's own UP SEAL (bundle.watermark — profile SEAL first per
   // tenant, then the deployment drop-in). The pre-faded drop-in
   // (seal-watermark.png) prints at full opacity; a full-strength seal
-  // (watermarkDerived) is faded to 0.18 (0.15 on trade licences) so the
+  // (watermarkDerived) is faded to 0.25 (0.20 on trade licences) so the
   // watermark stays behind the text while remaining clearly visible on print.
+  // I3/BUG-10: raised from 0.18 / 0.15 — the watermark was too light.
   // With no seal asset there is NO watermark — never the Government emblem,
   // never the platform logo.
   const sealImg = official && bundle.watermark
-    ? `<img class="seal-wm" alt="" src="${bundle.watermark}"${bundle.watermarkDerived ? ` style="opacity:${isTrade ? "0.15" : "0.18"}"` : ""}>`
+    ? `<img class="seal-wm" alt="" src="${bundle.watermark}"${bundle.watermarkDerived ? ` style="opacity:${isTrade ? "0.20" : "0.25"}"` : ""}>`
     : "";
   const pageSize = format.size.includes("mm")
     ? format.size
@@ -3199,17 +3232,17 @@ ${certificateBengaliFontFace()}body{font-family:${certificateBengaliFont().name 
 .frame-inner{position:fixed;inset:4px;border:2.2px solid #1a1a1a;z-index:2;pointer-events:none}
 .seal-wm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:72mm;z-index:0}
 .numline-no{display:flex;align-items:center;gap:2mm}
-.citizen-photo{float:right;width:35mm;height:31mm;object-fit:cover;border:.6px solid #555;margin:1mm 0 3mm 4mm}
+.citizen-photo{float:right;width:35mm;height:31mm;object-fit:contain;background:#FCF9EC;border:.6px solid #555;margin:1mm 0 3mm 4mm}
 .citizen-photo.tl-photo{float:none;flex:none;margin:0}
 .tcard{display:flex;gap:3mm;align-items:flex-start;padding:1mm}
-.qr-tcard{width:17mm;height:17mm;flex:none}
+.qr-tcard{width:21mm;height:21mm;flex:none}
 .tcard-main{flex:1;font-size:9.5px;line-height:1.45}
 .tcard-office{font-weight:700;font-size:10.5px}
 .tcard-title{font-weight:700}
 .tcard-line{display:flex;gap:1.5mm}
 .tcard-line span:first-child{flex:none;font-weight:600}
 .tcard-no{margin-top:1mm}
-.citizen-photo.tcard-photo{float:none;flex:none;width:16mm;height:20mm;margin:0}
+.citizen-photo.tcard-photo{float:none;flex:none;width:16mm;height:20mm;object-fit:contain;margin:0}
 .group-head{font-weight:700;background:#f0f0f0;padding:1mm 2mm}
 .addr-block{margin:1mm 0}
 .addr-head{font-weight:700;margin-bottom:.5mm}
@@ -3254,11 +3287,10 @@ main{position:relative;z-index:1;padding:5mm 6mm 0;display:flex;flex-direction:c
 .foot-wrap{margin-top:auto}
 .draft-banner{border:2px solid #b3261e;color:#b3261e;padding:6px;text-align:center;font-weight:700;font-size:14px;margin-bottom:4mm}
 /* QR-MOVE (Md's order 25 Nov 2026 15:00) + PHOTO-CORNER (15:20):
- * three-column header row — QR top-left (21mm, same size as the old
- * footer QR), centred header, citizen photo top-right corner (35mm,
+ * three-column header row — QR top-left (25mm), centred header, citizen photo top-right corner (35mm,
  * the reference size) — mirroring the trade licence's header. The side
  * columns are EQUAL width (35mm) so the header stays page-centred; the
- * QR hugs its column's left edge. The QR span is blockified so the 21mm
+ * QR hugs its column's left edge. The QR span is blockified so the 25mm
  * rule applies (the trade gate-fix lesson: an inline span ignores
  * width/height). */
 .head-row{display:flex;align-items:flex-start}
@@ -3299,20 +3331,21 @@ table.data th,table.data td{border:1px solid #5b6b60;padding:.5mm 2mm;text-align
  * below the signature on the reference; 2mm keeps it there and frees the
  * ~5mm the long bodies need. */
 .doc-foot{display:flex;align-items:flex-end;gap:6mm;margin-top:2mm}
-.qr{width:21mm;height:21mm;flex:none}
-.qr-wrap{position:relative;width:21mm;height:21mm;flex:none}
+.qr{width:25mm;height:25mm;flex:none}
+.qr-wrap{position:relative;width:25mm;height:25mm;flex:none}
 .qr-wrap .qr,.qr-wrap .qr-tl,.qr-wrap .qr-tcard{width:100%;height:100%}
-.qr-wrap-tl{width:19mm;height:19mm}
-.qr-wrap-tcard{width:17mm;height:17mm}
+.qr-wrap-tl{width:24mm;height:24mm}
+.qr-wrap-tcard{width:21mm;height:21mm}
 .qr-emblem{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:20%;height:20%;border-radius:50%;background:${CERT_PAPER_BG};object-fit:contain}
 .verify-line{flex:1;text-align:left;font-size:11.5px;overflow-wrap:anywhere}
 .honesty{font-size:10px;text-align:center;color:#444;margin-top:3mm}
 .tl-top{display:flex;align-items:flex-start;gap:4mm}
-.qr-tl{width:19mm;height:19mm;flex:none}
+.qr-tl{width:24mm;height:24mm;flex:none}
 .tl-head{flex:1;text-align:center}
 .tl-head h1{font-size:19.5px}
 .tl-spacer{width:19mm;flex:none}
 .tl-no{font-weight:700;margin-top:1.5mm;text-align:center}
+.tl-applicant{font-weight:700;margin-top:1mm;text-align:center}
 .tl-issue{font-size:12px;line-height:1.5;margin-top:1mm}
 .statute{text-align:left;font-weight:700;padding:0;margin:3mm 0;font-size:13.5px}
 table.fields{width:100%;border-collapse:collapse;font-size:12.8px;line-height:1.5}
@@ -3366,9 +3399,9 @@ td.subpair>div span:last-child{flex:1;min-width:16mm;overflow-wrap:normal}
  * block .tl-left, so its width/height were ignored and the QR rendered at
  * its intrinsic 180px (~48mm) — the ~8mm that spilled the trade licence to
  * 2 pages (the paragraph certs' QR sits in the flex .doc-foot, where the
- * span is blockified and the 21mm rule applies). Blockify it here so the
- * 19mm .qr-wrap-tl rule takes effect; trade-only, no other layout touched. */
-.tl-left .qr-wrap{display:block;width:19mm;height:19mm}
+ * span is blockified and the 25mm rule applies). Blockify it here so the
+ * 24mm .qr-wrap-tl rule takes effect; trade-only, no other layout touched. */
+.tl-left .qr-wrap{display:block;width:24mm;height:24mm}
 .tl-right{flex:none;width:58mm;display:flex;justify-content:flex-end}
 .tl-left .tl-issue{margin-top:2mm}
 .tl-form-box{border:1.6px solid #1a1a1a;padding:1mm 3mm}

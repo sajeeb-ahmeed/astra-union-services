@@ -26787,6 +26787,211 @@
           "404:FACT_NOT_FOUND"
         ]
       }
+    },
+    "/api/v1/chairman/services/fees": {
+      "get": {
+        "summary": "List the chairman's per-service fees for his own union",
+        "description": "R30 fee model: the Union Parishad Chairman (role approver) reads all 47 services with his own stored fee (chairman_service_fees) and the effective citizen-visible fee (chairman's row, else the latest order policy as a migration bridge, else not published). Guarded by role approver + the caller's own tenantId only; the owner/admin fee paths are separate and untouched.",
+        "tags": [
+          "Fees"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/chairman-fees.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "approver"
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/chairman-fees.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED",
+          "403:ROLE_DENIED",
+          "403:TENANT_REQUIRED"
+        ]
+      }
+    },
+    "/api/v1/chairman/services/{no}/fee": {
+      "get": {
+        "summary": "Read the chairman's fee for one service in his own union",
+        "description": "R30 fee model: the chairman's stored fee and the effective citizen-visible fee for one service (1-47) in his own union. Guarded by role approver + the caller's own tenantId only.",
+        "tags": [
+          "Fees"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/chairman-fees.ts",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-roles": [
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/chairman-fees.ts)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/chairman-fees.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED",
+          "403:ROLE_DENIED",
+          "403:TENANT_REQUIRED",
+          "404:SERVICE_NOT_FOUND"
+        ]
+      },
+      "put": {
+        "summary": "Set the chairman's fee for one service in his own union",
+        "description": "R30 fee model: the Union Parishad Chairman (role approver) sets or replaces his union's per-service fee (feeMinor 0-10000000 poisha, 0 = a chairman-set free service; charterDays 1-365 or null) with a reason (8-500 chars). Upserts chairman_service_fees, writes audit event CHAIRMAN_SERVICE_FEE_SET, and invalidates the AI grounding index. The service must be enabled for the union. Guarded by role approver + the caller's own tenantId only; it does not loosen canManageOrderPolicies (admin-only).",
+        "tags": [
+          "Fees"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/chairman-fees.ts",
+        "security": [
+          {
+            "session": [],
+            "csrf": []
+          }
+        ],
+        "x-roles": [
+          "approver"
+        ],
+        "parameters": [
+          {
+            "name": "no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Path identifier (see apps/api/src/chairman-fees.ts)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "feeMinor": {
+                    "description": "See handler source; zod type could not be reduced mechanically: z.number().int().min(0).max(10000000)"
+                  },
+                  "charterDays": {
+                    "description": "See handler source; zod type could not be reduced mechanically: z.number().int().min(1).max(365).nullable()"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "z.string().trim().min(8).max(500)"
+                  }
+                },
+                "required": [
+                  "feeMinor",
+                  "charterDays",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/chairman-fees.ts for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "404": {
+            "description": "Record unavailable in this scope."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          }
+        },
+        "x-error-codes": [
+          "401:LOGIN_REQUIRED",
+          "403:ROLE_DENIED",
+          "403:TENANT_REQUIRED",
+          "404:SERVICE_NOT_FOUND",
+          "422:SERVICE_NOT_ENABLED"
+        ]
+      }
     }
   },
   "tags": [
@@ -26877,8 +27082,8 @@
     "All other authenticated mutations": "session + CSRF required; no additional global limiter (per-route limiters are listed on the operation)"
   },
   "x-coverage": {
-    "documentedOperations": 376,
-    "documentedPaths": 325,
+    "documentedOperations": 379,
+    "documentedPaths": 327,
     "generatedBy": "scripts/update-batch-c-openapi.mjs (Batch C / A-001)",
     "note": "Counts are spec-side only; live coverage is enforced by scripts/check-openapi-coverage.mjs against the running Express route table."
   }

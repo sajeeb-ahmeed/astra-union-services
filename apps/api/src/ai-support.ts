@@ -644,6 +644,20 @@ function buildHumanizedSystemPrompt(input: {
   return personaLines.filter(Boolean).join("\n\n");
 }
 
+/** R30: the one honest sentence for an unpublished fee, in the user's language mode. */
+function feeNotPublishedSentence(
+  service: { name_bn: string; name_en: string },
+  lang: Lang,
+  languageMode: AiLanguageMode,
+): string {
+  if (languageMode === "en")
+    return `The fee for ${service.name_en} hasn't been published by the office yet — please confirm the fee with the office before applying.`;
+  if (languageMode === "banglish")
+    return `${service.name_en}-er fee office ekhono publish koreni — abedon korar age office theke fee jene nin.`;
+  const svcName = lang === "bn" ? service.name_bn : service.name_en;
+  return `${svcName}-এর ফি অফিস এখনো প্রকাশ করেনি — আবেদন করার আগে অফিস থেকে ফি জেনে নিন।`;
+}
+
 function buildDeterministicFactReply(input: {
   message: string;
   lang: Lang;
@@ -821,6 +835,15 @@ function buildDeterministicFactReply(input: {
     return { reply: `${base}${conflictSuffix}${eligSuffix}`.trim(), kind: "service_fee_fact" };
   }
 
+  // R30 (2026-12-08): the fee was asked but no chairman fee is published
+  // for this service — answer that deterministically, without an LLM call
+  // and without inventing a figure. (The days-only branch below already
+  // did the same for unpublished days via daysSentence(null).)
+  if (feeAskedOnly && !input.feeFacts) {
+    const base = feeNotPublishedSentence(primaryService, lang, languageMode);
+    return { reply: `${base}${eligSuffix}`.trim(), kind: "service_fee_not_published" };
+  }
+
   if (daysAskedOnly) {
     const base = daysSentence(input.processingDays, svcName, lang);
     return { reply: `${base}${eligSuffix}`.trim(), kind: "service_days_fact" };
@@ -837,8 +860,18 @@ function buildDeterministicFactReply(input: {
 
   if (combinedFeeDocsDays) {
     const parts: string[] = [];
-    if (input.feeFacts && (intents.isFeeCalc || input.bothAsked)) {
-      parts.push(feeSentence(input.feeFacts, lang, input.bothAsked));
+    if (intents.isFeeCalc || input.bothAsked) {
+      if (input.feeFacts) {
+        parts.push(feeSentence(input.feeFacts, lang, input.bothAsked));
+      } else {
+        // R30: fee asked alongside docs/days but unpublished — say so
+        // instead of silently dropping the fee half of the question.
+        parts.push(
+          lang === "en"
+            ? `The fee for ${primaryService.name_en} hasn't been published by the office yet.`
+            : `${svcName}-এর ফি অফিস এখনো প্রকাশ করেনি।`,
+        );
+      }
     }
     if (input.daysAsked) {
       parts.push(daysSentence(input.processingDays, svcName, lang));
@@ -1364,25 +1397,36 @@ async function handleChatTurn(input: {
     const feeCard = await buildFeeCardForService(primaryService.service_no, auth);
     if (feeCard) {
       processingDays = feeCard.charterDays ?? null;
-      feeFacts = {
-        serviceBn: primaryService.name_bn,
-        serviceEn: primaryService.name_en,
-        bn: feeCard.bnTotalBdt,
-        en: feeCard.enTotalBdt,
-        both: feeCard.bilingualTotalBdt,
-        officeCredits: feeCard.officeCredits,
-      };
-      feeConflict = detectFeeConflicts({
-        serviceNo: primaryService.service_no,
-        serviceBn: primaryService.name_bn,
-        serviceEn: primaryService.name_en,
-        bnTotalBdt: feeCard.bnTotalBdt,
-        feeSource: feeCard.feeSource,
-        platformEnabled: feeCard.platformEnabled,
-        hasSchedule: snapshot.feeSchedules.has(primaryService.service_no),
-        notices: snapshot.notices,
-        verifiedFacts: snapshot.verifiedFacts,
-      });
+      // R30 (2026-12-08): fee facts exist only when the chairman has
+      // published a fee — a platform-fee-only figure is never presented
+      // as the fee. Unpublished → feeFacts stays null and the
+      // deterministic path answers "not published yet" without an LLM call.
+      if (
+        feeCard.published &&
+        feeCard.bnTotalBdt != null &&
+        feeCard.enTotalBdt != null &&
+        feeCard.bilingualTotalBdt != null
+      ) {
+        feeFacts = {
+          serviceBn: primaryService.name_bn,
+          serviceEn: primaryService.name_en,
+          bn: feeCard.bnTotalBdt,
+          en: feeCard.enTotalBdt,
+          both: feeCard.bilingualTotalBdt,
+          officeCredits: feeCard.officeCredits,
+        };
+        feeConflict = detectFeeConflicts({
+          serviceNo: primaryService.service_no,
+          serviceBn: primaryService.name_bn,
+          serviceEn: primaryService.name_en,
+          bnTotalBdt: feeCard.bnTotalBdt,
+          feeSource: feeCard.feeSource,
+          platformEnabled: feeCard.platformEnabled,
+          hasSchedule: snapshot.feeSchedules.has(primaryService.service_no),
+          notices: snapshot.notices,
+          verifiedFacts: snapshot.verifiedFacts,
+        });
+      }
     }
     const fresh = (key: string) => !lastCardKeys.has(key);
     const wantsFee =
@@ -1647,6 +1691,18 @@ async function handleChatTurn(input: {
       );
     }
     finalReply = ensureFeeAnswered(finalReply, feeFacts, lang, intents.isFeeCalc || bothAsked, bothAsked);
+    // R30: the fee was asked but no chairman fee is published — the LLM
+    // reply gets the same honest sentence the deterministic branch uses,
+    // so a multi-part fee question (fee + rules/steps) is never left
+    // without a fee answer.
+    if (
+      !feeFacts &&
+      primaryService &&
+      (intents.isFeeCalc || bothAsked) &&
+      !/প্রকাশ করেনি|publish koreni|hasn't been published/i.test(finalReply)
+    ) {
+      finalReply = `${finalReply}\n${feeNotPublishedSentence(primaryService, lang, languageMode)}`.trim();
+    }
 
     // H2: Whole-schema field guard + required/photo/doc answers
     if (primaryService) {

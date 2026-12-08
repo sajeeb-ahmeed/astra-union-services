@@ -89,6 +89,9 @@ import {
 } from "./GeographyFields.js";
 const AdminWorkspace = lazyWithRetry(() => import("./AdminWorkspace.js"), (m) => m.AdminWorkspace);
 const OrderPolicySettings = lazyWithRetry(() => import("./OrderPolicySettings.js"), (m) => m.OrderPolicySettings);
+// R30 (BUG-1 fee model): the chairman's own per-service fee page —
+// separate from the admin fee-policies page (order policies), chairman-only.
+const ChairmanServiceFees = lazyWithRetry(() => import("./ChairmanServiceFees.js"), (m) => m.ChairmanServiceFees);
 // UIUX-FIX-01 #15: owner-only and finance-only panels are lazy chunks, so
 // citizens/chairmen never download platform-management or finance code.
 const OwnerOperations = lazyWithRetry(() => import("./OwnerOperations.js"), (m) => m.OwnerOperations);
@@ -182,6 +185,7 @@ const labels: Record<string, string> = {
   owner: "Platform management",
   admin: "Office administration",
   "fee-policies": "Application fee policies",
+  "chairman-fees": "Service fees (Chairman)",
   wallet: "Proshashonik wallet",
   certificates: "Certificates & downloads",
   "trade-licenses": "Trade license info",
@@ -209,6 +213,7 @@ const localized: Record<string, string> = {
   owner: "প্ল্যাটফর্ম ব্যবস্থাপনা",
   admin: "অফিস ব্যবস্থাপনা",
   "fee-policies": "আবেদন ফি নীতি",
+  "chairman-fees": "সেবার ফি (চেয়ারম্যান)",
   wallet: "প্রশাসনিক ওয়ালেট",
   certificates: "সনদ ডাউনলোড ও বাতিল",
   "trade-licenses": "ট্রেড লাইসেন্স তথ্য প্রদান",
@@ -241,7 +246,7 @@ const NAV_GROUPS: { title: { bn: string; en: string }; pages: string[] }[] = [
   },
   {
     title: { bn: "অফিস", en: "Office" },
-    pages: ["citizens", "prints", "payments", "billing", "wallet", "trade-licenses", "certificates", "user-approvals", "reports", "admin", "fee-policies"],
+    pages: ["citizens", "prints", "payments", "billing", "wallet", "trade-licenses", "certificates", "user-approvals", "reports", "admin", "fee-policies", "chairman-fees"],
   },
   {
     title: { bn: "অ্যাকাউন্ট", en: "Account" },
@@ -1350,6 +1355,7 @@ export function WorkspaceApp({
           (p !== "citizens" || role !== "citizen") &&
           (p !== "admin" || role === "admin") &&
           (p !== "fee-policies" || role === "admin") &&
+          (p !== "chairman-fees" || role === "approver") &&
           (p !== "pending" ||
             ["staff", "admin", "reviewer", "approver"].includes(role)) &&
           (p !== "reports" || finance || approver) &&
@@ -5498,6 +5504,11 @@ export function WorkspaceApp({
           {tx(page === "admin" && role === "admin" && <AdminWorkspace />)}
           {page === "fee-policies" && role === "admin" && (
             <OrderPolicySettings services={catalog} />
+          )}
+          {/* R30 (BUG-1 fee model): the chairman sets his union's service
+              fees here — NOT the admin fee-policies page above. */}
+          {page === "chairman-fees" && role === "approver" && (
+            <ChairmanServiceFees />
           )}
           {page === "wallet" && ["staff", "admin", "approver", "finance"].includes(role) && (
             <AsyncPanel>

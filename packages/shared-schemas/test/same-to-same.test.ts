@@ -89,9 +89,9 @@ test("SAME-TO-SAME: licence forms are stepped tabs (36/42 three tabs, 46 two), 4
   );
 });
 
-test("SAME-TO-SAME: service 42 follows Version B (owner's screenshots, v11 কর অঞ্চল in Tab 2) — citizen-route v9 and Version B v10 retained", () => {
+test("SAME-TO-SAME: service 42 follows Version B (owner's screenshots, v11 কর অঞ্চল in Tab 2) + BUG-11 বাড়ি fields (v12, owner deviation) — citizen-route v9, Version B v10 and v11 retained", () => {
   const s = getServiceSchema(42);
-  assert.equal(s.version, 11);
+  assert.equal(s.version, 12);
   const tab1 = s.sections[0].fields.map((f) => f.id);
   assert.deepEqual(tab1, [
     "proprietor_name_bn",
@@ -134,6 +134,11 @@ test("SAME-TO-SAME: service 42 follows Version B (owner's screenshots, v11 ক�
   assert.deepEqual(tab3, [
     "business_village_bn",
     "business_village_en",
+    // BUG-11 (owner product decision, 8 Dec 2026): বাড়ি fields in Tab 3
+    // after প্রতিষ্ঠানের গ্রাম/হোল্ডিং/এলাকা — deliberate deviation from
+    // Prottoyon, which has neither field.
+    "house_name",
+    "house_known_as",
     "trade_license_capital",
     "business_address_type",
     "org_location",
@@ -163,6 +168,21 @@ test("SAME-TO-SAME: service 42 follows Version B (owner's screenshots, v11 ক�
   const zoneWard = map.get("trade_license_org_zone_ward")!;
   assert.equal(zoneWard.type, "text");
   assert.equal(zoneWard.constraints?.required, false);
+  // BUG-11 বাড়ি fields: Md's BN labels verbatim, optional text (assumed
+  // spec from labels only — ids/EN labels/optional/tab need Md's
+  // confirmation), owner-decision evidence, never a Prottoyon claim.
+  const houseName = map.get("house_name")!;
+  assert.equal(houseName.type, "text");
+  assert.equal(houseName.label.bn, "আপনার বাড়ি");
+  assert.equal(houseName.label.en, "Your house");
+  assert.equal(houseName.constraints?.required, false);
+  assert.match(houseName.evidence?.source ?? "", /BUG-11/);
+  const houseKnownAs = map.get("house_known_as")!;
+  assert.equal(houseKnownAs.type, "text");
+  assert.equal(houseKnownAs.label.bn, "বাড়ি কি নামে পরিচিত");
+  assert.equal(houseKnownAs.label.en, "What is the house known as");
+  assert.equal(houseKnownAs.constraints?.required, false);
+  assert.match(houseKnownAs.evidence?.source ?? "", /BUG-11/);
   // Summary block fields are read-only.
   for (const id of ["summary_name_bn", "summary_name_en", "nid_number", "summary_present_address_bn", "summary_present_address_en", "summary_permanent_address_bn", "summary_permanent_address_en"])
     assert.equal(map.get(id)!.readOnly, true, id);
@@ -187,6 +207,20 @@ test("SAME-TO-SAME: service 42 follows Version B (owner's screenshots, v11 ক�
     v10.sections[1].fields.some((f) => f.id === "trade_license_org_zone_bn"),
     false,
   );
+  // v11 (Version B + কর অঞ্চল in Tab 2, no বাড়ি fields) stays published
+  // for pinned applications; v12 only adds the two বাড়ি fields to Tab 3.
+  const v11 = getServiceSchema(42, 11);
+  assert.deepEqual(v11.sections[2].fields.map((f) => f.id), [
+    "business_village_bn",
+    "business_village_en",
+    "trade_license_capital",
+    "business_address_type",
+    "org_location",
+    "business_thana",
+    "post_office_id",
+  ]);
+  assert.equal(byId(v11).has("house_name"), false);
+  assert.equal(byId(v11).has("house_known_as"), false);
 });
 
 test("SAME-TO-SAME: service 20 asks nothing as required (second-pass correction)", () => {
