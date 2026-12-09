@@ -14,17 +14,100 @@ const nfc = (s: string) => s.normalize("NFC");
 /* H14 / H21: Language & script mode detection                        */
 /* ------------------------------------------------------------------ */
 
-const BANGLISH_WORDS =
-  /\b(ami|amar|apni|apnar|koto|taka|lagbe|lage|kivabe|kibhabe|sonod|sonoder|abedon|abedoner|ki|keno|kothay|kobe|dorkar|ache|nai|hobe|korbo|korte|chai|dite|parbo|warish|oyarish|nagorik|nagarik|kemon|acho|achen|office|kagoj|bistarito|details|bole|bolen|din|somoy|nibo|nile|duto|dutoi|thikana|jachai|korun|kora)\b/i;
+/**
+ * Banglish vocabulary — service words AND everyday/casual words. The casual
+ * half is what Md's 2026-12-08 live chat exposed: "valo achi", "mane?",
+ * "bujhi na" and "accha" matched nothing here, so all four were classified
+ * English and answered in English. English-ambiguous loanwords (office,
+ * details, fee, certificate) are deliberately absent from both sets: they
+ * occur in Banglish sentences too, so they carry no language signal.
+ */
+const BANGLISH_WORDS = new Set(
+  (
+    // pronouns / grammar / question words
+    "ami amar amake amader apni apnar apnake apnader tumi tomar tomake tini tar tader " +
+    "ki keno kothay kobe kivabe kibhabe kemne koto kotodin kotokhon konta kon kar kake " +
+    "er te theke diye jonno sathe chara porjonto moddhe upor niche age pore ekhon tokhon " +
+    "ajke kalke gotokal ekhane sekhane okhane jekhane " +
+    // verbs / auxiliaries
+    "ache achi acho achen chilam chilo hobe hoyeche hoy nai nei na parbo pari paren " +
+    "korbo korte kori koren korun kora kore korle lagbe lage lagche chai chao chan " +
+    "dite dao den dibo diben nibo nite nao nen jabo jete asbo aste bolbo bole bolen " +
+    "bolo bolun bujhi bujhlam bujhen bujhiye dekhi dekhen dekhao jani janen janbo " +
+    "pabo pete pai pan holo hole thakbe thaki thako rakhen rakho " +
+    // casual / everyday
+    "valo bhalo kharap accha acha thik mane ji hae ha dhonnobad salam assalamu " +
+    "alaikum walaikum alhamdulillah inshallah mashallah subhanallah kemon khobor " +
+    "bhai vai apa apu dada didi chacha mama khala fupu nana nani " +
+    // service domain
+    "sonod sonoder abedon abedoner taka poysa kagoj kagojpotro bistarito thikana " +
+    "jachai warish oyarish nagorik nagarik somoy dorkar proyojon nibo nile duto dutoi " +
+    "jonmo mrittu bibaho biye talak uttoradhikar prottayon charpotro " +
+    "kor khajna gram jelar upazila"
+  ).split(/\s+/),
+);
 
-export function detectLanguageMode(message: string, uiLang: Lang): AiLanguageMode {
+/** English signal words: function words + plain-English verbs/adjectives.
+ *  Content nouns shared with Banglish (fee/office/certificate) excluded. */
+const ENGLISH_WORDS = new Set(
+  (
+    "the is are was were what how when where why which who whom can could would should " +
+    "please i you your yours my mine me we our they them this that these those for with " +
+    "from have has had do does did want wants need needs get gets give gives tell tells " +
+    "thank thanks hello hi hey good morning evening afternoon night fine well understand " +
+    "mean means sorry yes no not and or but if then than too very much many any some all " +
+    "about into over under again once here there their its it as at on in of to a an am " +
+    "be been being will shall may might must let know help helps"
+  ).split(/\s+/),
+);
+
+function languageSignals(message: string): { bangla: number; latin: number; banglish: number; english: number } {
   const m = nfc(message);
   const bangla = (m.match(/[ঀ-৿]/g) ?? []).length;
   const latin = (m.match(/[A-Za-z]/g) ?? []).length;
-  if (bangla > 0 && bangla >= latin / 3) return "bn";
-  if (latin >= 3 && BANGLISH_WORDS.test(m)) return "banglish";
-  if (latin >= 3) return "en";
+  let banglish = 0;
+  let english = 0;
+  for (const token of m.toLowerCase().match(/[a-z]+/g) ?? []) {
+    if (BANGLISH_WORDS.has(token)) banglish += 1;
+    else if (ENGLISH_WORDS.has(token)) english += 1;
+  }
+  return { bangla, latin, banglish, english };
+}
+
+/** True when the message itself carries a clear language signal. Short
+ *  acknowledgements ("ok", "hmm", a bare number) carry none. */
+export function hasLanguageSignal(message: string): boolean {
+  const s = languageSignals(message);
+  return s.bangla > 0 || s.banglish > 0 || s.english > 0;
+}
+
+export function detectLanguageMode(message: string, uiLang: Lang): AiLanguageMode {
+  const s = languageSignals(message);
+  if (s.bangla > 0 && s.bangla >= s.latin / 3) return "bn";
+  // Banglish wins ties: "fee koto?" / "office kothay?" are Banglish even
+  // though they contain English loanwords.
+  if (s.banglish > 0 && s.banglish >= s.english) return "banglish";
+  if (s.english > 0) return "en";
+  if (s.latin >= 3) return "en";
   return uiLang === "en" ? "en" : "bn";
+}
+
+/**
+ * Md's rule (2026-12-08): Bangla → Bangla, Banglish → Banglish, English →
+ * English. A short signal-free follow-up ("accha", "hmm", "ok") continues in
+ * the language the user was already speaking instead of flipping to the UI
+ * language or English.
+ */
+export function resolveLanguageMode(
+  message: string,
+  uiLang: Lang,
+  previousUserMessages: string[],
+): AiLanguageMode {
+  if (hasLanguageSignal(message)) return detectLanguageMode(message, uiLang);
+  for (let i = previousUserMessages.length - 1; i >= 0; i -= 1) {
+    if (hasLanguageSignal(previousUserMessages[i])) return detectLanguageMode(previousUserMessages[i], uiLang);
+  }
+  return detectLanguageMode(message, uiLang);
 }
 
 export function wireLanguageOf(mode: AiLanguageMode): Lang {

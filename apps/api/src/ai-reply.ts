@@ -36,6 +36,9 @@ export function cleanModelOutput(raw: string): string {
     .filter((line) => !/^\s*(GROUNDED_CONTEXT|USER_MEMORY|ROLE|PROACTIVE_NOTIFICATIONS|PENDING_UNANSWERED|REPLY_LANGUAGE)\s*[=:]/i.test(line))
     .join("\n");
   s = s.replace(/GROUNDED_CONTEXT|USER_MEMORY/g, "");
+  // Refined organized replies (Md 2026-12-09): no markdown star/hash clutter.
+  s = s.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|\s)\*([^\n*]+)\*/g, "$1$2");
+  s = s.split(/\r?\n/).map((l) => l.replace(/^\s*#{1,6}\s+/, "")).join("\n");
   return s.replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -65,8 +68,8 @@ export function isPureGreeting(message: string): boolean {
   if (m.length > 40) return false;
   const greet = /^(আসসালামু আলাইকুম|আসসালামুয়ালাইকুম|সালাম|হ্যালো|হাই|হেলো|নমস্কার|শুভ সকাল|শুভ সন্ধ্যা|শুভ রাত্রি|শুভ দুপুর|hello|hi|hey|salam|assalamu alaikum|good morning|good evening|নমস্তে)(?=$|\s|,)/;
   const rest = m.replace(greet, "").trim();
-  const smallTalk = /^(কেমন আছো|কেমন আছেন|কেমন আছ|ভালো আছেন|how are you|kemon acho|kemon achen|কি খবর|কী খবর|ধন্যবাদ|thanks|thank you)?\s*$/;
-  return greet.test(m) ? smallTalk.test(rest) : /^(কেমন আছো|কেমন আছেন|how are you|kemon acho|kemon achen|ধন্যবাদ|thanks|thank you)\s*$/.test(m);
+  const smallTalk = /^(কেমন আছো|কেমন আছেন|কেমন আছ|ভালো আছেন|how are you|kemon acho|kemon achen|কি খবর|কী খবর|ধন্যবাদ|dhonnobad|thanks|thank you)?\s*$/;
+  return greet.test(m) ? smallTalk.test(rest) : /^(কেমন আছো|কেমন আছেন|how are you|kemon acho|kemon achen|ধন্যবাদ|dhonnobad|thanks|thank you)\s*$/.test(m);
 }
 
 export function isIdentityQuestion(message: string): boolean {
@@ -77,12 +80,30 @@ export function isIdentityQuestion(message: string): boolean {
 
 const pick = <T>(list: T[], seed: number) => list[Math.abs(seed) % list.length];
 
+/** Md's language rule (2026-12-08): reply in the language/script the user
+ *  used — Bangla script → bn, Banglish → banglish, English → en. */
+export type ReplyMode = "bn" | "en" | "banglish";
+
 /** G15/G23: answer the greeting the user actually used — a salam gets the salam reply, "how are you" gets "I'm well". */
-export function greetingReply(lang: Lang, name: string | null, seed: number, message = ""): string {
+export function greetingReply(lang: Lang, name: string | null, seed: number, message = "", mode?: ReplyMode): string {
   const m = nfc(message).toLowerCase();
   const salam = /সালাম|salam|আসসালাম/.test(m);
   const askedHow = /কেমন|how are|kemon|কী খবর|কি খবর/.test(m);
-  const thanks = /ধন্যবাদ|thanks|thank you/.test(m) && !salam && !askedHow;
+  const thanks = /ধন্যবাদ|dhonnobad|thanks|thank you/.test(m) && !salam && !askedHow;
+  if (mode === "banglish") {
+    if (thanks) return `${name ? `${name}, ` : ""}apnake-o dhonnobad! Ar kichu janar thakle nirdidhay jiggesh korun.`;
+    const open = salam ? "Wa alaikum assalam!" : pick(["Hello!", "Shubhechha!", "Apnake shagotom!"], seed);
+    const how = askedHow ? " Ami valo achi, dhonnobad — asha kori apni-o valo achen." : "";
+    const ask = pick(
+      [
+        " Aj kon sonod ba service niye sahajjo korte pari?",
+        " Ami Sohayika — Union Parishad-er service, fee ba abedoner jekono proshno korte paren.",
+        " Kon service-ta niye jante chan — fee, kagojpotro, naki abedoner obostha?",
+      ],
+      seed,
+    );
+    return `${name ? `${name}, ` : ""}${open}${how}${ask}`;
+  }
   if (lang === "bn") {
     if (thanks) return `${name ? `${name}, ` : ""}আপনাকেও ধন্যবাদ! আর কিছু জানার থাকলে নির্দ্বিধায় জিজ্ঞাসা করুন।`;
     const open = salam ? "ওয়ালাইকুম আসসালাম!" : pick(["হ্যালো!", "শুভেচ্ছা!", "আপনাকে স্বাগতম!"], seed);
@@ -111,10 +132,192 @@ export function greetingReply(lang: Lang, name: string | null, seed: number, mes
   return `${name ? `${name}, ` : ""}${open}${how}${ask}`;
 }
 
-export function identityReply(lang: Lang): string {
+export function identityReply(lang: Lang, mode?: ReplyMode): string {
+  if (mode === "banglish")
+    return "Ami Sohayika, ekta AI sohokari — manush noi. Union Parishad-er service, fee, kagojpotro ar abedoner obostha janate sahajjo kori. Bolun, kon service niye jante chan?";
   return lang === "bn"
     ? "আমি সহায়িকা, একটি AI সহকারী — মানুষ নই। ইউনিয়ন পরিষদের সেবা, ফি, কাগজপত্র ও আবেদনের অবস্থা জানাতে সাহায্য করি। বলুন, কোন সেবা নিয়ে জানতে চান?"
     : "I'm Sohayika, an AI assistant — not a human. I help with Union Parishad services, fees, documents and application status. Which service would you like to know about?";
+}
+
+/* ------------------------------------------------------------------ */
+/* Casual conversation (Md, 2026-12-08): "valo achi", "mane?",        */
+/* "bujhi na", "accha" got English templates / a broken fallback.     */
+/* These short human turns are answered deterministically, warmly,    */
+/* in the user's own language — never a capability menu, never the    */
+/* same line twice in a row (seed rotates with the reply count).      */
+/* ------------------------------------------------------------------ */
+
+export type CasualKind = "wellbeing" | "confused" | "clarify" | "ack";
+
+const CASUAL_DOMAIN =
+  /fee|sonod|abedon|kagoj|certificate|document|apply|application|office|verify|nid|passport|ফি|সনদ|আবেদন|কাগজ|অফিস|যাচাই/i;
+
+/** Pure casual turn only — a real service question is never hijacked. */
+export function classifyCasual(message: string): CasualKind | null {
+  const m = nfc(message).trim().toLowerCase().replace(/[!?।,.'’]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!m || m.length > 48 || CASUAL_DOMAIN.test(m)) return null;
+  if (
+    /^(bujhi na|bujhi nai|bujhlam na|bujhte parchi na|bujhte parlam na|bujhte parini|বুঝি না|বুঝলাম না|বুঝতে পারছি না|বুঝতে পারলাম না|i don t understand|i do not understand|don t understand|not understand|i m confused|confused)$/.test(m)
+  )
+    return "confused";
+  if (/^(mane|mane ki|মানে|মানে কি|মানে কী|what do you mean|meaning|ortho ki|অর্থ কি|অর্থ কী)$/.test(m)) return "clarify";
+  if (
+    /^(valo achi|bhalo achi|ami valo achi|ami bhalo achi|valo achi alhamdulillah|alhamdulillah valo achi|ভালো আছি|আমি ভালো আছি|ভালো আছি আলহামদুলিল্লাহ|i am fine|i m fine|i am well|i m well|i am good|i m good|fine|valo|bhalo|ভালো)$/.test(m)
+  )
+    return "wellbeing";
+  if (
+    /^(accha|acha|আচ্ছা|hmm+|ok|okay|thik ache|thikache|ঠিক আছে|bujhlam|বুঝলাম|ji|জি|hae|ha|হ্যাঁ|yes|accha thik ache|accha bujhlam|oh accha|o accha|আচ্ছা ঠিক আছে|আচ্ছা বুঝলাম)$/.test(m)
+  )
+    return "ack";
+  return null;
+}
+
+export function casualReply(
+  kind: CasualKind,
+  mode: ReplyMode,
+  seed: number,
+  name: string | null,
+  serviceName?: string | null,
+): string {
+  const prefix = name ? `${name}, ` : "";
+  if (mode === "banglish") {
+    if (kind === "wellbeing")
+      return (
+        prefix +
+        pick(
+          [
+            "shune khushi holam! Ami-o valo achi. Aj kon service niye sahajjo korte pari?",
+            "Alhamdulillah, shune valo laglo. Bolun, aj ki niye help lagbe?",
+            "bah, valo! Ami-o achi valoi. Kono sonod ba fee niye janar thakle bolben.",
+          ],
+          seed,
+        )
+      );
+    if (kind === "confused")
+      return serviceName
+        ? `${prefix}sorry, shohoj kore boli — ${serviceName} niye muloto 3-ta jinish jana dorkar: fee koto, ki ki kagoj lagbe, ar kotodin somoy lagbe. Konta age shohoj kore bolbo?`
+        : prefix +
+            pick(
+              [
+                "sorry, shohoj kore boli — kon part-ta clear holo na bolun, ami aste aste bujhiye dichhi.",
+                "bujhte parchi, hoyto ami-i jotil kore bolechi. Kon jayga-ta bujhen ni bolun, shohoj vashay abar boli.",
+                "somossa nei! Bolun kon kotha-ta clear na, ami ekdom shohoj kore bujhiye dibo.",
+              ],
+              seed,
+            );
+    if (kind === "clarify")
+      return serviceName
+        ? `${prefix}mane holo — ${serviceName}-er khetre fee, kagoj ar somoy, ei 3-ta age jana dorkar. Konta diye shuru korbo bolun, shohoj kore boli.`
+        : prefix +
+            pick(
+              [
+                "mane, ager kotha-ta shohoj kore boli — kon part-ta niye confusion bolun, clear kore dichhi.",
+                "mane holo shohoj kothay — bolun kon jayga-ta clear holo na, ami udahoron diye bujhiye boli.",
+                "accha, shohoj kore boli. Kon kotha-tar mane jante chan bolun?",
+              ],
+              seed,
+            );
+    return (
+      prefix +
+      pick(
+        [
+          "accha, thik ache! Ar kichu janar thakle bolben.",
+          "thik ache. Kono service niye help lagle bollei hobe.",
+          "accha! Bolun, ar ki jante chan?",
+        ],
+        seed,
+      )
+    );
+  }
+  if (mode === "en") {
+    if (kind === "wellbeing")
+      return (
+        prefix +
+        pick(
+          [
+            "glad to hear that! I'm doing well too. Which service can I help you with today?",
+            "that's good to hear. Tell me, what can I help you with?",
+            "lovely! I'm well too. Ask me about any certificate, fee or application whenever you're ready.",
+          ],
+          seed,
+        )
+      );
+    if (kind === "confused")
+      return serviceName
+        ? `${prefix}sorry, let me put it simply — for ${serviceName} there are three things to know: the fee, the documents, and how long it takes. Which one shall I explain first?`
+        : prefix +
+            pick(
+              [
+                "sorry, let me say it more simply — tell me which part wasn't clear and I'll walk through it slowly.",
+                "that's on me for making it complicated. Which bit didn't make sense? I'll explain it in plain words.",
+                "no problem at all! Tell me what wasn't clear and I'll break it down simply.",
+              ],
+              seed,
+            );
+    if (kind === "clarify")
+      return serviceName
+        ? `${prefix}in short — for ${serviceName}, first check the fee, the documents and the processing time. Tell me which to start with and I'll keep it simple.`
+        : prefix +
+            pick(
+              [
+                "in short — tell me which part was confusing and I'll make it clear.",
+                "simply put — which bit would you like me to explain with an example?",
+                "of course, let me simplify. Which part shall I explain again?",
+              ],
+              seed,
+            );
+    return (
+      prefix +
+      pick(
+        ["alright! Ask me anything else whenever you like.", "okay. Just say the word if you need help with a service.", "got it! What else would you like to know?"],
+        seed,
+      )
+    );
+  }
+  if (kind === "wellbeing")
+    return (
+      prefix +
+      pick(
+        [
+          "শুনে খুশি হলাম! আমিও ভালো আছি। আজ কোন সেবা নিয়ে সাহায্য করতে পারি?",
+          "আলহামদুলিল্লাহ, শুনে ভালো লাগলো। বলুন, আজ কী নিয়ে সাহায্য লাগবে?",
+          "বাহ, ভালো! আমিও ভালোই আছি। কোনো সনদ বা ফি নিয়ে জানার থাকলে বলবেন।",
+        ],
+        seed,
+      )
+    );
+  if (kind === "confused")
+    return serviceName
+      ? `${prefix}দুঃখিত, সহজ করে বলি — ${serviceName} নিয়ে মূলত ৩টি জিনিস জানা দরকার: ফি কত, কী কী কাগজ লাগবে, আর কতদিন সময় লাগবে। কোনটা আগে সহজ করে বলবো?`
+      : prefix +
+          pick(
+            [
+              "দুঃখিত, সহজ করে বলি — কোন অংশটা পরিষ্কার হলো না বলুন, আমি আস্তে আস্তে বুঝিয়ে দিচ্ছি।",
+              "বুঝতে পারছি, হয়তো আমিই জটিল করে বলেছি। কোন জায়গাটা বোঝেননি বলুন, সহজ ভাষায় আবার বলি।",
+              "সমস্যা নেই! বলুন কোন কথাটা পরিষ্কার না, আমি একদম সহজ করে বুঝিয়ে দেবো।",
+            ],
+            seed,
+          );
+  if (kind === "clarify")
+    return serviceName
+      ? `${prefix}মানে হলো — ${serviceName}-এর ক্ষেত্রে ফি, কাগজ আর সময়, এই ৩টি আগে জানা দরকার। কোনটা দিয়ে শুরু করবো বলুন, সহজ করে বলি।`
+      : prefix +
+          pick(
+            [
+              "মানে, আগের কথাটা সহজ করে বলি — কোন অংশটা নিয়ে দ্বিধা বলুন, পরিষ্কার করে দিচ্ছি।",
+              "মানে হলো সহজ কথায় — বলুন কোন জায়গাটা পরিষ্কার হলো না, আমি উদাহরণ দিয়ে বুঝিয়ে বলি।",
+              "আচ্ছা, সহজ করে বলি। কোন কথাটার মানে জানতে চান বলুন?",
+            ],
+            seed,
+          );
+  return (
+    prefix +
+    pick(
+      ["আচ্ছা, ঠিক আছে! আর কিছু জানার থাকলে বলবেন।", "ঠিক আছে। কোনো সেবা নিয়ে সাহায্য লাগলে বললেই হবে।", "আচ্ছা! বলুন, আর কী জানতে চান?"],
+      seed,
+    )
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -167,11 +370,13 @@ export function detectNotOffered(message: string): NotOffered | null {
   return null;
 }
 
-export function notOfferedReply(n: NotOffered, lang: Lang): string {
+export function notOfferedReply(n: NotOffered, lang: Lang, mode?: ReplyMode): string {
   const names = n.closest
     .map((no) => serviceCatalog.find((s) => s.service_no === no))
     .filter(Boolean)
-    .map((s) => (lang === "bn" ? s!.name_bn : s!.name_en));
+    .map((s) => (lang === "bn" && mode !== "banglish" ? s!.name_bn : s!.name_en));
+  if (mode === "banglish")
+    return `Sorry, "${n.asked.en}" ei portal-er 47-ti service-er moddhe nei, tai er kagojpotro ba dhap ami bolte parchi na. Kachakachi je service-gulo ekhane ache: ${names.join(", ")}. Egulor konoti somporke jante chan?`;
   return lang === "bn"
     ? `দুঃখিত, "${n.asked.bn}" এই পোর্টালের ৪৭টি সেবার মধ্যে নেই, তাই এর কাগজপত্র বা ধাপ আমি বলতে পারছি না। কাছাকাছি যে সেবাগুলো এখানে আছে: ${names.join(", ")}। এগুলোর কোনোটি সম্পর্কে জানতে চান?`
     : `Sorry, "${n.asked.en}" is not among the 47 services offered on this portal, so I can't list documents or steps for it. Closest services available here: ${names.join(", ")}. Would you like to know about one of them?`;
@@ -189,8 +394,10 @@ export function isVerifyHowTo(message: string): boolean {
   );
 }
 
-export function verifyMethodReply(lang: Lang, origin: string | null): string {
+export function verifyMethodReply(lang: Lang, origin: string | null, mode?: ReplyMode): string {
   const url = `${origin ?? ""}/verify`;
+  if (mode === "banglish")
+    return `Sonod jachai khub shohoj: sonod-er QR code-ti mobile-e scan korun, othoba ${url} patay giye sonod-er 14 onker number-ti likhun. Sonod boidho hole sekhane ta dekhabe. Chaile number-ti ekhaneo likhte paren, ami obostha janiye debo.`;
   return lang === "bn"
     ? `সনদ যাচাই খুব সহজ: সনদের QR কোডটি মোবাইলে স্ক্যান করুন, অথবা ${url} পাতায় গিয়ে সনদের ১৪ অঙ্কের নম্বরটি লিখুন। সনদ বৈধ হলে সেখানে তা দেখাবে। চাইলে নম্বরটি এখানেও লিখতে পারেন, আমি অবস্থা জানিয়ে দেব।`
     : `Verifying a certificate is simple: scan its QR code with a phone, or open ${url} and enter the certificate's 14-digit number. A valid certificate is shown there. You can also type the number here and I'll check its status.`;
@@ -204,7 +411,9 @@ export function asksOwnData(message: string): boolean {
   return /(আমার|amar|my)\s*(আবেদন|abedon|application|সনদ|sonod|certificate|প্রোফাইল|profile|তথ্য|info|কাগজ)/i.test(nfc(message));
 }
 
-export function guestOwnDataReply(lang: Lang): string {
+export function guestOwnDataReply(lang: Lang, mode?: ReplyMode): string {
+  if (mode === "banglish")
+    return "Apni ekhon login kora obosthay nei, tai ami apnar kono abedon ba bektigoto tothyo dekhte pari na. Abedoner tracking number ekhane likhle tar obostha janate pari, othoba login kore dashboard-er \"Amar abedon\" dekhun.";
   return lang === "bn"
     ? "আপনি এখন লগইন করা অবস্থায় নেই, তাই আমি আপনার কোনো আবেদন বা ব্যক্তিগত তথ্য দেখতে পারি না। আবেদনের ট্র্যাকিং নম্বর এখানে লিখলে তার অবস্থা জানাতে পারি, অথবা লগইন করে ড্যাশবোর্ডের \"আমার আবেদন\" দেখুন।"
     : "You're not signed in, so I can't see any of your applications or personal details. Type an application's tracking number here and I'll tell you its status, or sign in and open \"My applications\" on your dashboard.";
@@ -244,7 +453,8 @@ export function feeSentence(f: FeeFacts, lang: Lang, bothAsked: boolean): string
   return `${f.serviceEn}: Bangla ৳${f.bn}, English ৳${f.en}, both ৳${f.both}.`;
 }
 
-export function daysSentence(days: number | null, serviceName: string, lang: Lang): string {
+export function daysSentence(days: number | null, serviceName: string, lang: Lang, mode?: ReplyMode): string {
+  if (mode === "banglish") return days && days > 0 ? `${serviceName} pete sadharonoto ${days} kormodibos lage (office-er nirdharito somoy).` : `${serviceName} pete koto din lagbe, office ta ekhono prokash koreni — sothik somoy office theke jene nin.`;
   if (days && days > 0)
     return lang === "bn"
       ? `${serviceName} পেতে সাধারণত ${bnDigits(days)} কর্মদিবস লাগে (অফিসের নির্ধারিত সময়)।`
@@ -320,23 +530,28 @@ export function asksFormField(message: string): boolean {
 }
 
 /** "TIN নম্বর লাগবে?" → what the service's own form says about that field (or that it has none). */
-export function fieldAnswer(message: string, fields: FormFieldFact[], serviceName: string, lang: Lang): string | null {
+export function fieldAnswer(message: string, fields: FormFieldFact[], serviceName: string, lang: Lang, mode?: ReplyMode): string | null {
   if (!fields.length) return null;
   const m = nfc(message);
   const term = FIELD_TERMS.find((t) => t.ask.test(m));
   if (!term) return null;
   const hit = fields.find((f) => term.label.test(nfc(`${f.bn} ${f.en}`)));
   if (!hit)
-    return lang === "bn"
+    return mode === "banglish"
+      ? `${serviceName}-er abedon form-e ${term.en}-er kono ghor nei.`
+      : lang === "bn"
       ? `${serviceName}-এর আবেদন ফরমে ${term.bn}-এর কোনো ঘর নেই।`
       : `The ${serviceName} application form has no field for the ${term.en}.`;
+  if (mode === "banglish")
+    return `${serviceName}-er form-e "${hit.en}" ghor-ti ${hit.required ? "aboshshok — eta dite hobe" : "oichhik — thakle din, na thakleo abedon kora jabe"}.`;
   return lang === "bn"
     ? `${serviceName}-এর ফরমে "${hit.bn}" ঘরটি ${hit.required ? "আবশ্যক — এটি দিতে হবে" : "ঐচ্ছিক — থাকলে দিন, না থাকলেও আবেদন করা যাবে"}।`
     : `On the ${serviceName} form, "${hit.en}" is ${hit.required ? "required" : "optional — give it if you have it"}.`;
 }
 
 /** "ছবি কয় কপি লাগবে?" → never a guessed number; what the form actually asks. */
-export function photoAnswer(fields: FormFieldFact[], serviceName: string, lang: Lang): string {
+export function photoAnswer(fields: FormFieldFact[], serviceName: string, lang: Lang, mode?: ReplyMode): string {
+  if (mode === "banglish") { const p = fields.find((f) => /ছবি|photo/i.test(`${f.bn} ${f.en}`)); return `Chhobir map ba koy copy lagbe, office ta alada kore prokash koreni.${p ? ` ${serviceName}-er form-e "${p.en}" ghor-ti ${p.required ? "aboshshok" : "oichhik"}.` : ` ${serviceName}-er online form-e chhobi joma deyar alada ghor nei; office proyojon hole janiye debe.`}`; }
   const photo = fields.find((f) => /ছবি|photo/i.test(`${f.bn} ${f.en}`));
   if (lang === "bn")
     return `ছবির মাপ বা কয় কপি লাগবে, অফিস তা আলাদা করে প্রকাশ করেনি।${
@@ -352,7 +567,12 @@ export function photoAnswer(fields: FormFieldFact[], serviceName: string, lang: 
 }
 
 /** Documents asked and none published → say so, and name what the form requires. */
-export function documentsAnswer(published: string[] | null, fields: FormFieldFact[], serviceName: string, lang: Lang): string {
+export function documentsAnswer(published: string[] | null, fields: FormFieldFact[], serviceName: string, lang: Lang, mode?: ReplyMode): string {
+  if (mode === "banglish") {
+    if (published && published.length) return `${serviceName}-er jonno office-er prokashito kagoj: ${published.join(", ")}.`;
+    const reqB = fields.filter((f) => f.required).map((f) => f.en);
+    return `Office alada kore kono kagojpotrer talika prokash koreni.${reqB.length ? ` ${serviceName}-er form-e aboshshok tothyo: ${reqB.slice(0, 6).join(", ")}${reqB.length > 6 ? ` ebong aro ${reqB.length - 6}-ti` : ""}.` : ""}`;
+  }
   if (published && published.length)
     return lang === "bn" ? `${serviceName}-এর জন্য অফিসের প্রকাশিত কাগজ: ${published.join(", ")}।` : `Documents the office lists for ${serviceName}: ${published.join(", ")}.`;
   const req = fields.filter((f) => f.required).map((f) => (lang === "bn" ? f.bn : f.en));
@@ -375,11 +595,13 @@ export function isRepeat(reply: string, previous: string[]): boolean {
 }
 
 /** A last-resort variation when the model repeats itself verbatim. */
-export function varyReply(reply: string, lang: Lang, seed: number): string {
+export function varyReply(reply: string, lang: Lang, seed: number, mode?: ReplyMode): string {
   const lead =
-    lang === "bn"
-      ? pick(["আবার সংক্ষেপে বলছি — ", "আরেকবার মনে করিয়ে দিই — ", "সংক্ষেপে: "], seed)
-      : pick(["To recap briefly — ", "Once more, in short — ", "In short: "], seed);
+    mode === "banglish"
+      ? pick(["abar shongkhepe bolchi — ", "arekbar mone koriye dii — ", "shongkhepe: "], seed)
+      : lang === "bn"
+        ? pick(["আবার সংক্ষেপে বলছি — ", "আরেকবার মনে করিয়ে দিই — ", "সংক্ষেপে: "], seed)
+        : pick(["To recap briefly — ", "Once more, in short — ", "In short: "], seed);
   return `${lead}${reply}`;
 }
 
@@ -401,7 +623,9 @@ export function withEmpathy(reply: string, lang: Lang): string {
 /* G21: friendly failure                                               */
 /* ------------------------------------------------------------------ */
 
-export function friendlyFailure(lang: Lang): string {
+export function friendlyFailure(lang: Lang, mode?: ReplyMode): string {
+  if (mode === "banglish")
+    return "Sorry, ekhon ektu somossa hochhe — ek minit por abar pathiye dekhun. Apnar proshno-ta rekhe diyechi, nicher button-e chaplei abar pathano jabe.";
   return lang === "bn"
     ? "দুঃখিত, এখন একটু সমস্যা হচ্ছে — এক মিনিট পর আবার পাঠিয়ে দেখুন। আপনার প্রশ্নটি রেখে দিয়েছি, নিচের বোতামে চাপলেই আবার পাঠানো যাবে।"
     : "Sorry, something went wrong just now — please try again in a minute. I've kept your question; tap the button below to resend it.";
