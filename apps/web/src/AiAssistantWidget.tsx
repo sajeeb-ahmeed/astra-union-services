@@ -134,6 +134,8 @@ interface ChatMsg {
   /** Part 1 G21: a failed turn keeps its question for a one-tap retry. */
   retry?: { message: string; ref: string | null };
   /** Part A #1: services to choose from when the question was ambiguous. */
+  /** Reply language of THIS message — card/chip labels match it, not UI. */
+  replyLanguageMode?: "bn" | "en" | "banglish";
   suggestions?: Array<{ serviceNo: number; labelBn: string; labelEn: string; message: string }>;
   clarityReport?: {
     issues?: string[];
@@ -544,6 +546,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
         sources: Array.isArray(res.sources) ? res.sources.slice(0, 3) : undefined,
         confidence: res.confidence ?? undefined,
         contactActions: Array.isArray(res.contactActions) ? res.contactActions.slice(0, 3) : undefined,
+        replyLanguageMode: res.replyLanguageMode ?? undefined,
         suggestions: Array.isArray(res.suggestions) && res.suggestions.length ? res.suggestions : undefined,
       };
       setMessages((prev) => [...prev, botMsg]);
@@ -818,7 +821,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
               </div>
             )}
 
-            {messages.map((m) => (
+            {messages.map((m) => { const mbn = m.replyLanguageMode ? m.replyLanguageMode === "bn" : bn; return (
               <div key={m.id} className={`ai-msg ${m.sender}${m.retry ? " failed" : ""}`}>
                 <div>{m.content}</div>
 
@@ -838,7 +841,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                       </div>
                     )}
                     <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
-                      {(bn ? m.clarityReport.tipsBn : m.clarityReport.tipsEn).map((t, i) => (
+                      {(mbn ? m.clarityReport.tipsBn : m.clarityReport.tipsEn).map((t, i) => (
                         <li key={i}>{t}</li>
                       ))}
                     </ul>
@@ -851,7 +854,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                             <small>{m.clarityReport.reading.answeredBy}</small>
                           </>
                         ) : (
-                          <small>{bn ? m.clarityReport.reading.reasonBn : m.clarityReport.reading.reasonEn}</small>
+                          <small>{mbn ? m.clarityReport.reading.reasonBn : m.clarityReport.reading.reasonEn}</small>
                         )}
                       </div>
                     ) : null}
@@ -872,7 +875,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                   <div className="ai-quick-replies" data-testid="ai-clarify-chips">
                     {m.suggestions.map((sg) => (
                       <button key={sg.serviceNo} type="button" className="ai-chip-btn" onClick={() => void sendMessage(sg.message)}>
-                        {bn ? sg.labelBn : sg.labelEn}
+                        {mbn ? sg.labelBn : sg.labelEn}
                       </button>
                     ))}
                   </div>
@@ -900,10 +903,10 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                               <strong>#{card.lookupNumber}</strong> ({card.kind})
                             </div>
                             {card.serviceBn && (
-                              <div>{bn ? card.serviceBn : card.serviceEn}</div>
+                              <div>{mbn ? card.serviceBn : card.serviceEn}</div>
                             )}
                             {card.officeBn && (
-                              <div>{bn ? card.officeBn : card.officeEn}</div>
+                              <div>{mbn ? card.officeBn : card.officeEn}</div>
                             )}
                             {card.maskedApplicant && (
                               <div>
@@ -964,7 +967,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                             {/* Add-on 3: both owner-managed charges, each under its own owner-set name. */}
                             {card.platformLabelBn ? (
                               <div className="ai-fee-note" data-testid="ai-fee-platform-line">
-                                {bn ? card.platformLabelBn : card.platformLabelEn}:{" "}
+                                {mbn ? card.platformLabelBn : card.platformLabelEn}:{" "}
                                 {card.platformEnabled === false
                                   ? lbl("প্রযোজ্য নয়", "not charged")
                                   : card.platformBnBdt === card.bnTotalBdt &&
@@ -979,7 +982,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                             ) : null}
                             {card.officeCreditLabelBn ? (
                               <div className="ai-fee-note" data-testid="ai-fee-office-line">
-                                {bn ? card.officeCreditLabelBn : card.officeCreditLabelEn}:{" "}
+                                {mbn ? card.officeCreditLabelBn : card.officeCreditLabelEn}:{" "}
                                 {card.officeCredits
                                   ? lbl(
                                       `${localDigits(card.officeCredits, "bn")} ক্রেডিট (অফিসের ওয়ালেট থেকে)`,
@@ -1017,7 +1020,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                         return (
                           <div key={cIdx} className="ai-card steps" data-testid="ai-card-steps">
                             <div className="ai-card-head">
-                              <span>{bn ? card.titleBn : card.titleEn}</span>
+                              <span>{mbn ? card.titleBn : card.titleEn}</span>
                               {typeof card.requiredDocsCount === "number" && (
                                 <span className="ai-docs-count" data-testid="ai-required-docs-count">
                                   {lbl(
@@ -1028,7 +1031,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                               )}
                             </div>
                             <ol style={{ margin: "4px 0 6px 18px", padding: 0 }}>
-                              {(bn ? card.stepsBn : card.stepsEn).map((stText, i) => (
+                              {(mbn ? card.stepsBn : card.stepsEn).map((stText, i) => (
                                 <li key={i}>{stText}</li>
                               ))}
                             </ol>
@@ -1045,7 +1048,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                               <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
                                 {card.requiredDocs.map((d, i) => (
                                   <li key={i}>
-                                    {bn ? d.bn : d.en}{" "}
+                                    {mbn ? d.bn : d.en}{" "}
                                     {d.uploaded ? (
                                       <span style={{ color: "#16a34a", fontWeight: 600 }}>
                                         ({lbl("আপলোড সম্পন্ন", "Uploaded")} · {d.scanState})
@@ -1063,7 +1066,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                                   data-testid="ai-card-action-btn"
                                   onClick={() => handleActionNavigation(card.action!)}
                                 >
-                                  {bn ? card.action.labelBn : card.action.labelEn} →
+                                  {mbn ? card.action.labelBn : card.action.labelEn} →
                                 </button>
                                 <button
                                   type="button"
@@ -1085,9 +1088,9 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                             </div>
                             {card.offices.map((o) => (
                               <div key={o.slug} style={{ marginBottom: 6 }}>
-                                <strong>{bn ? o.nameBn : o.nameEn}</strong> — {o.upazila}, {o.district}
+                                <strong>{mbn ? o.nameBn : o.nameEn}</strong> — {o.upazila}, {o.district}
                                 <div style={{ fontSize: 11.5, opacity: 0.85 }}>
-                                  🕒 {bn ? o.hoursBn : o.hoursEn}
+                                  🕒 {mbn ? o.hoursBn : o.hoursEn}
                                 </div>
                               </div>
                             ))}
@@ -1096,7 +1099,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                               className="ai-card-action-btn"
                               onClick={() => handleActionNavigation({ path: card.action.path })}
                             >
-                              {bn ? card.action.labelBn : card.action.labelEn} →
+                              {mbn ? card.action.labelBn : card.action.labelEn} →
                             </button>
                           </div>
                         );
@@ -1105,12 +1108,12 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                         return (
                           <div key={cIdx} className="ai-card report" data-testid="ai-card-report">
                             <div className="ai-card-head">
-                              <span>{bn ? card.titleBn : card.titleEn}</span>
+                              <span>{mbn ? card.titleBn : card.titleEn}</span>
                             </div>
                             <div className="ai-metric-grid">
                               {card.metrics.map((met, i) => (
                                 <div className="ai-metric-tile" key={i}>
-                                  <small>{bn ? met.labelBn : met.labelEn}</small>
+                                  <small>{mbn ? met.labelBn : met.labelEn}</small>
                                   <strong>{met.value}</strong>
                                 </div>
                               ))}
@@ -1130,7 +1133,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                         {m.contactActions.slice(0, 3).map((act, aIdx) =>
                           act.kind === "call" || act.kind === "email" ? (
                             <a key={aIdx} href={act.href} className="ai-chip-btn ai-contact-link">
-                              {bn ? act.labelBn : act.labelEn}
+                              {mbn ? act.labelBn : act.labelEn}
                             </a>
                           ) : (
                             <button
@@ -1139,7 +1142,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                               className="ai-chip-btn"
                               onClick={() => handleActionNavigation({ path: act.href })}
                             >
-                              {bn ? act.labelBn : act.labelEn}
+                              {mbn ? act.labelBn : act.labelEn}
                             </button>
                           ),
                         )}
@@ -1152,14 +1155,14 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                             className={`ai-confidence-badge level-${m.confidence.level}`}
                             data-testid="ai-confidence-badge"
                           >
-                            {bn ? m.confidence.labelBn : m.confidence.labelEn}
+                            {mbn ? m.confidence.labelBn : m.confidence.labelEn}
                           </span>
                         )}
                         {m.sources && m.sources.length > 0 && (
                           <div className="ai-sources-row" data-testid="ai-sources-list">
                             {m.sources.slice(0, 3).map((src, i) => (
                               <span className="ai-source-chip" key={i}>
-                                📌 {bn ? src.labelBn : src.labelEn}
+                                📌 {mbn ? src.labelBn : src.labelEn}
                               </span>
                             ))}
                           </div>
@@ -1179,7 +1182,7 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
                   </>
                 )}
               </div>
-            ))}
+            ); })}
 
             {sending && (
               <div className="ai-typing-indicator" data-testid="ai-typing-indicator" aria-label={lbl("সহায়িকা লিখছে...", "Typing...")}>

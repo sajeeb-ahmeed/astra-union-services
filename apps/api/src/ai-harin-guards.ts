@@ -31,13 +31,18 @@ const BANGLISH_WORDS = new Set(
     "ajke kalke gotokal ekhane sekhane okhane jekhane " +
     // verbs / auxiliaries
     "ache achi acho achen chilam chilo hobe hoyeche hoy nai nei na parbo pari paren " +
-    "korbo korte kori koren korun kora kore korle lagbe lage lagche chai chao chan " +
+    "korbo korte kori koren korun kora kore korle koro kro korcho korchen koros " +
+    "lagbe lage lagche chai chao chan " +
     "dite dao den dibo diben nibo nite nao nen jabo jete asbo aste bolbo bole bolen " +
     "bolo bolun bujhi bujhlam bujhen bujhiye dekhi dekhen dekhao jani janen janbo " +
     "pabo pete pai pan holo hole thakbe thaki thako rakhen rakho " +
     // casual / everyday
-    "valo bhalo kharap accha acha thik mane ji hae ha dhonnobad salam assalamu " +
-    "alaikum walaikum alhamdulillah inshallah mashallah subhanallah kemon khobor " +
+    "valo bhalo kharap accha acha thik mane ji hae ha dhonnobad dhonnobaad salam assalamu " +
+    "alaikum walaikum assalamualaikum alhamdulillah inshallah mashallah subhanallah kemon khobor " +
+    // typo / chat variants citizens actually type first-message (Md live
+    // 2026-12-09: "kim koro" classified English, "ki kro" fell to the LLM)
+    "kim aso asen achis hlw hafez kire khaicho khaico bhat biday tmr nam bujhsi parsi " +
+    "shuno suncho tarpor porichoy shorir mon " +
     "bhai vai apa apu dada didi chacha mama khala fupu nana nani " +
     // service domain
     "sonod sonoder abedon abedoner taka poysa kagoj kagojpotro bistarito thikana " +
@@ -54,7 +59,7 @@ const ENGLISH_WORDS = new Set(
     "the is are was were what how when where why which who whom can could would should " +
     "please i you your yours my mine me we our they them this that these those for with " +
     "from have has had do does did want wants need needs get gets give gives tell tells " +
-    "thank thanks hello hi hey good morning evening afternoon night fine well understand " +
+    "thank thanks hello hi hey bye goodbye good morning evening afternoon night fine well understand " +
     "mean means sorry yes no not and or but if then than too very much many any some all " +
     "about into over under again once here there their its it as at on in of to a an am " +
     "be been being will shall may might must let know help helps"
@@ -221,16 +226,48 @@ export function trimContextBudget(history: AiChatTurn[], maxChars = 4200, keepLa
 
 const TERMINAL_RE = /[.!?।…]$/;
 
+/** Cut one line's dangling unfinished clause back to its last sentence
+ *  boundary. List items / headings (no sentence punctuation) are untouched. */
+function trimLineFragment(line: string): string {
+  const s = line.trim();
+  if (!s || TERMINAL_RE.test(s)) return line;
+  if (/^(?:[-•*]|\d+[.)]|[০-৯]+[.)])\s*/.test(s)) return line;
+  let lastBoundary = -1;
+  for (let i = s.length - 1; i >= 0; i--) {
+    const ch = s[i];
+    if (ch === "।" || ch === "." || ch === "!" || ch === "?") {
+      const prev = s[i - 1] ?? "";
+      const next = s[i + 1] ?? "";
+      if (ch === "." && /\d/.test(prev)) continue; // decimals / numbered lists
+      if (next && !/\s/.test(next)) continue;
+      lastBoundary = i;
+      break;
+    }
+  }
+  if (lastBoundary >= Math.max(8, Math.floor(s.length * 0.25))) return s.slice(0, lastBoundary + 1);
+  return line;
+}
+
 export function trimTruncatedFragment(raw: string): string {
   let s = String(raw ?? "").trim();
   if (!s) return "";
+
+  // Md live 2026-12-09: a warish reply's OPENING line ended mid-sentence
+  // ("...thakla lagbe. Apni") before the service card — later deterministic
+  // lines made the whole reply end cleanly, so an end-only trim missed it.
+  // Trim every line, not just the last.
+  s = s
+    .split(/\r?\n/)
+    .map(trimLineFragment)
+    .join("\n")
+    .trim();
 
   const lines = s.split(/\r?\n/);
   // Drop an unfinished final bullet / numbered list item (e.g. "3) এনআইডি এবং" or "- জন্ম")
   if (lines.length > 1) {
     const last = lines[lines.length - 1].trim();
     const isListLine = /^(?:[-•*]|\d+[.)]|[০-৯]+[.)])\s*/.test(last);
-    if (isListLine && !TERMINAL_RE.test(last) && (last.length < 18 || /[,:\-—]$/.test(last) || /\b(?:and|or|ও|এবং|বা|এবং\s*)$/i.test(last))) {
+    if (isListLine && !TERMINAL_RE.test(last) && (/[,:\-—]$/.test(last) || /\b(?:and|or|ও|এবং|বা)$/i.test(last))) {
       lines.pop();
       s = lines.join("\n").trim();
     }
@@ -246,7 +283,7 @@ export function trimTruncatedFragment(raw: string): string {
       // Avoid cutting inside decimal numbers like 15.0 or abbreviations with single char
       const prev = s[i - 1] ?? "";
       const next = s[i + 1] ?? "";
-      if (ch === "." && /\d/.test(prev) && /\d/.test(next)) continue;
+      if (ch === "." && /\d/.test(prev)) continue; // decimals / numbered lists
       lastBoundary = i;
       break;
     }

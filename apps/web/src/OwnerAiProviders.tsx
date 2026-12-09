@@ -12,12 +12,53 @@ import { localDigits } from "./ui/fmt.js";
  * only the last 4 characters are ever shown.
  */
 const label = (bn: string, en: string) => choose({ bn, en });
-const PROVIDERS = [
-  { value: "openai_compatible", bn: "OpenAI-সামঞ্জস্যপূর্ণ (Groq, OpenRouter ইত্যাদি)", en: "OpenAI-compatible (Groq, OpenRouter …)" },
-  { value: "openai", bn: "OpenAI", en: "OpenAI" },
-  { value: "gemini", bn: "Google Gemini", en: "Google Gemini" },
-  { value: "anthropic", bn: "Anthropic", en: "Anthropic" },
+/**
+ * Provider presets (Md 2026-12-09): every provider he uses, free-first.
+ * Selecting one auto-fills base URL + a sensible default model (both stay
+ * editable). Keep in sync with AI_PROVIDER_PRESETS in the API.
+ */
+type ProviderPreset = {
+  value: string;
+  bn: string;
+  en: string;
+  baseUrl: string;
+  model: string;
+  free?: boolean;
+  localOnly?: boolean;
+  template?: boolean;
+  /** Verified suggested model ids (quick-pick only — the field stays free-text). */
+  models?: string[];
+};
+const PROVIDERS: ProviderPreset[] = [
+  { value: "gemini", bn: "Google Gemini", en: "Google Gemini", baseUrl: "", model: "gemini-2.5-flash", free: true },
+  { value: "groq", bn: "GroqCloud", en: "GroqCloud", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", free: true },
+  { value: "openrouter", bn: "OpenRouter", en: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free", free: true },
+  { value: "opencode", bn: "OpenCode Console (Zen)", en: "OpenCode Console (Zen)", baseUrl: "https://opencode.ai/zen/v1", model: "deepseek-v4.1-flash-free", free: true, models: ["deepseek-v4.1-flash-free", "deepseek-v4-flash-free", "mimo-v2.5-free", "big-pickle"] },
+  { value: "nvidia", bn: "NVIDIA NIM", en: "NVIDIA NIM", baseUrl: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", free: true },
+  { value: "cerebras", bn: "Cerebras", en: "Cerebras", baseUrl: "https://api.cerebras.ai/v1", model: "llama-3.3-70b", free: true },
+  { value: "sambanova", bn: "SambaNova Cloud", en: "SambaNova Cloud", baseUrl: "https://api.sambanova.ai/v1", model: "Meta-Llama-3.3-70B-Instruct", models: ["Meta-Llama-3.3-70B-Instruct", "gpt-oss-120b", "DeepSeek-V3.1"] },
+  { value: "mistral", bn: "Mistral AI", en: "Mistral AI", baseUrl: "https://api.mistral.ai/v1", model: "mistral-small-latest", models: ["mistral-small-latest", "mistral-large-latest"] },
+  { value: "zai", bn: "Z.AI (GLM)", en: "Z.AI (GLM)", baseUrl: "https://api.z.ai/api/paas/v4", model: "glm-4.5-flash", free: true, models: ["glm-4.5-flash", "glm-4.7-flash", "glm-4.6v-flash"] },
+  { value: "cohere", bn: "Cohere", en: "Cohere", baseUrl: "https://api.cohere.com/compatibility/v1", model: "command-r7b-12-2024", free: true, models: ["command-r7b-12-2024", "command-r-08-2024", "command-r-plus-08-2024", "command-a-03-2025"] },
+  {
+    value: "cloudflare",
+    bn: "Cloudflare Workers AI",
+    en: "Cloudflare Workers AI",
+    baseUrl: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+    model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    free: true,
+    template: true,
+    models: ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fp8"],
+  },
+  { value: "vercel", bn: "Vercel AI Gateway", en: "Vercel AI Gateway", baseUrl: "https://ai-gateway.vercel.sh/v1", model: "openai/gpt-4o-mini" },
+  { value: "alibaba", bn: "Alibaba Model Studio (DashScope)", en: "Alibaba Model Studio (DashScope)", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", model: "qwen-plus", models: ["qwen-plus", "qwen-flash", "qwen-max"] },
+  { value: "openai", bn: "OpenAI", en: "OpenAI", baseUrl: "", model: "gpt-4o-mini" },
+  { value: "anthropic", bn: "Anthropic (Claude)", en: "Anthropic (Claude)", baseUrl: "", model: "claude-3-5-haiku-latest" },
+  { value: "ollama", bn: "Ollama (শুধু লোকাল)", en: "Ollama (local only)", baseUrl: "http://localhost:11434/v1", model: "llama3.1", localOnly: true },
+  { value: "lmstudio", bn: "LM Studio (শুধু লোকাল)", en: "LM Studio (local only)", baseUrl: "http://localhost:1234/v1", model: "local-model", localOnly: true },
+  { value: "openai_compatible", bn: "Custom / Hermes / নিজের API", en: "Custom / Hermes / your own API", baseUrl: "", model: "" },
 ];
+const providerName = (value: string) => PROVIDERS.find((p) => p.value === value);
 const STATUS: Record<string, [string, string, string]> = {
   ok: ["সচল", "Working", "ok"],
   untested: ["পরীক্ষা হয়নি", "Not tested", "muted"],
@@ -34,12 +75,23 @@ export function OwnerAiProviders() {
   const [confirmRemove, setConfirmRemove] = useState<any | null>(null);
   const [form, setForm] = useState({
     label: "",
-    provider: "openai_compatible",
-    model: "",
+    provider: "gemini",
+    model: "gemini-2.5-flash",
     apiKey: "",
     baseUrl: "",
     supportsVision: false,
   });
+  const preset = providerName(form.provider);
+  const pickProvider = (value: string) => {
+    const p = providerName(value);
+    setForm((f) => ({
+      ...f,
+      provider: value,
+      baseUrl: p?.baseUrl ?? "",
+      model: p?.model ?? "",
+      label: f.label.trim() ? f.label : label(p?.bn ?? "", p?.en ?? ""),
+    }));
+  };
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -68,8 +120,13 @@ export function OwnerAiProviders() {
     return <span className={`status-pill ${tone}`}>{label(bn, en)}</span>;
   };
   const slots: any[] = data?.slots ?? [];
+  const templateUnedited = form.baseUrl.includes("{account_id}");
   const canAdd =
-    form.label.trim() && form.model.trim() && form.apiKey.trim().length >= 8 && (form.provider !== "openai_compatible" || form.baseUrl.trim());
+    form.label.trim() &&
+    form.model.trim() &&
+    form.apiKey.trim().length >= 8 &&
+    !templateUnedited &&
+    (form.provider !== "openai_compatible" || form.baseUrl.trim());
   return (
     <section className="panel" aria-labelledby="owner-ai-providers-title" data-testid="owner-ai-providers">
       <h3 id="owner-ai-providers-title">{label("AI মডেল ও ফলব্যাক চেইন", "AI models & fallback chain")}</h3>
@@ -107,6 +164,8 @@ export function OwnerAiProviders() {
                   <td>
                     {s.label}
                     {s.supportsVision ? <span className="status-pill ok">{label(" ছবি পড়ে", " vision")}</span> : null}
+                    <br />
+                    <small>{providerName(s.provider) ? label(providerName(s.provider)!.bn, providerName(s.provider)!.en) : s.provider}</small>
                   </td>
                   <td>
                     <code>{s.model}</code>
@@ -183,7 +242,7 @@ export function OwnerAiProviders() {
               apiKey: form.apiKey.trim(),
               baseUrl: form.baseUrl.trim() || null,
               supportsVision: form.supportsVision,
-            }).then(() => setForm({ ...form, label: "", model: "", apiKey: "", baseUrl: "" })),
+            }).then(() => setForm({ ...form, label: "", apiKey: "" })),
             label("মডেল যোগ হয়েছে — 'পরীক্ষা' চাপুন।", "Model added — press Test."),
           );
         }}
@@ -195,17 +254,60 @@ export function OwnerAiProviders() {
           </div>
           <div className="field">
             <label htmlFor="ai-slot-provider">{label("প্রোভাইডার", "Provider")}</label>
-            <select id="ai-slot-provider" value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}>
+            <select id="ai-slot-provider" value={form.provider} onChange={(e) => pickProvider(e.target.value)}>
               {PROVIDERS.map((p) => (
                 <option key={p.value} value={p.value}>
                   {label(p.bn, p.en)}
+                  {p.free ? label(" — ফ্রি", " — free") : ""}
+                  {p.localOnly ? label(" — সার্ভারে চলবে না", " — won't run on server") : ""}
                 </option>
               ))}
             </select>
+            {preset?.localOnly ? (
+              <p className="hint">
+                {label(
+                  "লোকাল মডেল: লাইভ সার্ভার আপনার PC-তে পৌঁছাতে পারে না, তাই প্রোডাকশনে এটি কাজ করবে না।",
+                  "Local model: the live server cannot reach your PC, so this will not work in production.",
+                )}
+              </p>
+            ) : null}
+            {preset?.template ? (
+              <p className="hint">
+                {label(
+                  "বেস URL-এ {account_id}-এর জায়গায় আপনার Cloudflare account ID বসান।",
+                  "Replace {account_id} in the base URL with your Cloudflare account ID.",
+                )}
+              </p>
+            ) : null}
+            {form.provider === "openai_compatible" ? (
+              <p className="hint">
+                {label(
+                  "নিজের যেকোনো OpenAI-সামঞ্জস্যপূর্ণ এন্ডপয়েন্ট (Hermes মডেলসহ): বেস URL ও মডেলের নাম নিজে লিখুন।",
+                  "Any OpenAI-compatible endpoint of your own (including Hermes models): enter its base URL and model name.",
+                )}
+              </p>
+            ) : null}
           </div>
           <div className="field">
-            <label htmlFor="ai-slot-model">{label("মডেলের নাম", "Model name")}</label>
-            <input id="ai-slot-model" value={form.model} maxLength={120} onChange={(e) => setForm({ ...form, model: e.target.value })} />
+            <label htmlFor="ai-slot-model">{label("মডেলের নাম (যেকোনো মডেল লেখা যাবে)", "Model name (any model, free text)")}</label>
+            <input
+              id="ai-slot-model"
+              list="ai-slot-model-suggestions"
+              value={form.model}
+              maxLength={120}
+              onChange={(e) => setForm({ ...form, model: e.target.value })}
+            />
+            <datalist id="ai-slot-model-suggestions">
+              {(preset?.models ?? (preset?.model ? [preset.model] : [])).map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+            <p className="hint">
+              {label(
+                "একই প্রোভাইডার ও একই কী দিয়ে একাধিক মডেল যোগ করা যায় — প্রতিটি মডেলের জন্য আলাদা করে যোগ করুন, উপর থেকে নিচে ক্রমে চেষ্টা হবে।",
+                "One provider + one key can carry many models — add each model separately; they are tried top to bottom.",
+              )}
+            </p>
           </div>
           <div className="field">
             <label htmlFor="ai-slot-key">{label("API কী", "API key")}</label>
@@ -218,7 +320,7 @@ export function OwnerAiProviders() {
             />
           </div>
           <div className="field">
-            <label htmlFor="ai-slot-url">{label("বেস URL (OpenAI-সামঞ্জস্যপূর্ণ হলে)", "Base URL (OpenAI-compatible)")}</label>
+            <label htmlFor="ai-slot-url">{label("বেস URL (প্রোভাইডার বাছলেই ভরে যায়, বদলানো যায়)", "Base URL (auto-filled from provider, editable)")}</label>
             <input
               id="ai-slot-url"
               placeholder="https://api.groq.com/openai/v1"
