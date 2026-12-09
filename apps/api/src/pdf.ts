@@ -197,19 +197,7 @@ export async function generatePdf(
     // the black modules stays ~19:1 — fully scannable.
     color: { dark: "#000000ff", light: `${CERT_PAPER_BG}ff` },
   });
-  // Design studio (add-on 2): an owner format renders through Chromium with a
-  // white-backed QR (the format may use any page colour; the QR stays crisp).
-  if (input.studioFormat) {
-    const { renderStudioHtml } = await import("./certificate-studio.js");
-    const studioQr = await QRCode.toDataURL(qrUrl, {
-      width: 360,
-      errorCorrectionLevel: "H",
-      margin: 2,
-      color: { dark: "#000000ff", light: "#ffffffff" },
-    });
-    return renderHtmlPdf(renderStudioHtml(input.studioFormat.design, input, studioQr));
-  }
-  if (version === DEMO_TEMPLATE_VERSION && pdfEngine() === "react-pdf") {
+  const renderReact = async () => {
     const { renderCertificatePdfReact } = await import("./pdf-react.js");
     await acquireRenderer();
     try {
@@ -217,8 +205,67 @@ export async function generatePdf(
     } finally {
       releaseRenderer();
     }
+  };
+  // Chairman-approve crash (9 Dec 2026, ref 0711bdc8b6): an assigned studio
+  // format silently bypassed PDF_ENGINE=react-pdf and always launched
+  // Chromium, so the operator's resource-limit engine choice did nothing on
+  // exactly the production path that was crashing. PDF_ENGINE is an
+  // operator decision: react-pdf renders Template v7 with no browser
+  // process, studio assignment or not. The one exception is the studio
+  // PREVIEW (formatId "preview"), whose whole purpose is showing the
+  // design being edited — that stays on Chromium.
+  const isStudioPreview = input.studioFormat?.formatId === "preview";
+  if (
+    version === DEMO_TEMPLATE_VERSION &&
+    pdfEngine() === "react-pdf" &&
+    !isStudioPreview
+  ) {
+    if (input.studioFormat)
+      console.warn(
+        `[pdf] PDF_ENGINE=react-pdf: rendering Template v7, assigned studio format ${input.studioFormat.formatId} v${input.studioFormat.version} not applied.`,
+      );
+    return renderReact();
   }
-  return renderHtmlPdf(renderCertificateHtml(input, qr, version));
+  try {
+    if (input.studioFormat) {
+      const { renderStudioHtml } = await import("./certificate-studio.js");
+      const studioQr = await QRCode.toDataURL(qrUrl, {
+        width: 360,
+        errorCorrectionLevel: "H",
+        margin: 2,
+        color: { dark: "#000000ff", light: "#ffffffff" },
+      });
+      return await renderHtmlPdf(
+        renderStudioHtml(input.studioFormat.design, input, studioQr),
+      );
+    }
+    return await renderHtmlPdf(renderCertificateHtml(input, qr, version));
+  } catch (error) {
+    // A Chromium failure must never bare-500 a chairman approval: fall back
+    // to the pure-Node v7 renderer (current template only — a v6 re-render
+    // stays byte-stable or fails loudly). Both engines down is a named
+    // 503 with a Bangla reason, never a reference-only crash.
+    console.error(
+      `[pdf-fallback] Chromium render failed (studio=${input.studioFormat?.formatId ?? "none"}, version=${version}); falling back to react-pdf:`,
+      error,
+    );
+    if (version !== DEMO_TEMPLATE_VERSION || isStudioPreview)
+      throw new ApiError(
+        503,
+        "PDF_RENDER_FAILED",
+        "সনদের PDF তৈরি করা যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন। / The certificate PDF could not be rendered. Please retry shortly.",
+      );
+    try {
+      return await renderReact();
+    } catch (fallbackError) {
+      console.error("[pdf-fallback] react-pdf fallback also failed:", fallbackError);
+      throw new ApiError(
+        503,
+        "PDF_RENDER_FAILED",
+        "সনদের PDF তৈরি করা যায়নি। কিছুক্ষণ পর আবার চেষ্টা করুন। / The certificate PDF could not be rendered. Please retry shortly.",
+      );
+    }
+  }
 }
 /** Render only escaped, application-owned HTML; remote network resources are blocked.
  * QA-03: if Chromium dies mid-render ("Target page, context or browser has been
