@@ -29,18 +29,19 @@ test("FONT-01: certificate Bangla font always has a REAL bold face (no synthetic
   assert.match(face, /font-weight:700/);
 });
 
-test("FONT-02: CERTIFICATE_BENGALI_FONT=noto switches back to Noto Sans Bengali", () => {
+test("FONT-02: default certificate font is Noto Serif Bengali (sample FreeSerif match)", () => {
   const saved = { CERTIFICATE_BENGALI_FONT: process.env.CERTIFICATE_BENGALI_FONT };
-  process.env.CERTIFICATE_BENGALI_FONT = "noto";
+  delete process.env.CERTIFICATE_BENGALI_FONT;
   try {
-    assert.equal(certificateBengaliFont().name, "Noto Sans Bengali");
+    assert.equal(certificateBengaliFont().name, "Noto Serif Bengali");
   } finally {
     restore(saved);
   }
 });
 
 test("FONT-03: a Kalpurush file in CERTIFICATE_FONT_DIR is found first", () => {
-  const saved = { CERTIFICATE_FONT_DIR: process.env.CERTIFICATE_FONT_DIR };
+  const saved = { CERTIFICATE_FONT_DIR: process.env.CERTIFICATE_FONT_DIR, CERTIFICATE_BENGALI_FONT: process.env.CERTIFICATE_BENGALI_FONT };
+  process.env.CERTIFICATE_BENGALI_FONT = "kalpurush";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kalpurush-"));
   fs.copyFileSync(certificateBengaliFont().regular, path.join(dir, "Kalpurush.ttf"));
   fs.copyFileSync(certificateBengaliFont().bold, path.join(dir, "Kalpurush-Bold.ttf"));

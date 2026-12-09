@@ -67,7 +67,7 @@ export const TEMPLATE_V7 = 7;
  * government-certificate paper colour, kept subtle and print-friendly.
  * Both engines and the QR light colour use this one value.
  */
-export const CERT_PAPER_BG = "#FCF9EC";
+export const CERT_PAPER_BG = "#FFFFFF"; // CERT-REALISTIC (Md 9 Dec): samples are white paper, supersedes cream
 
 const escape = (value: unknown) =>
   String(value ?? "").replace(
@@ -1429,19 +1429,19 @@ function identitySegments(ctx: DocContext): string {
   const c = input.citizen;
   const parts: string[] = [];
   const name = bn ? c.full_name_bn : c.full_name_en;
-  parts.push(`<strong>${escape(name)}</strong>`);
+  parts.push(`${escape(name)}`);
   const nid = input.identity?.nid;
   const birthReg = input.identity?.birthReg;
   if (bn) {
-    if (present(c.father_name_bn)) parts.push(`<strong>পিতাঃ</strong> <strong>${escape(c.father_name_bn)}</strong>`);
-    if (present(c.mother_name_bn)) parts.push(`<strong>মাতাঃ</strong> <strong>${escape(c.mother_name_bn)}</strong>`);
-    if (present(nid)) parts.push(`জাতীয় পরিচয়পত্র নম্বরঃ <strong>${bnDigits(nid)}</strong>`);
-    else if (present(birthReg)) parts.push(`জন্ম নিবন্ধন নম্বরঃ <strong>${bnDigits(birthReg)}</strong>`);
+    if (present(c.father_name_bn)) parts.push(`<strong>পিতাঃ</strong> ${escape(c.father_name_bn)}`);
+    if (present(c.mother_name_bn)) parts.push(`<strong>মাতাঃ</strong> ${escape(c.mother_name_bn)}`);
+    if (present(nid)) parts.push(`<strong>জাতীয় পরিচয়পত্র নম্বরঃ</strong> ${bnDigits(nid)}`);
+    else if (present(birthReg)) parts.push(`<strong>জন্ম নিবন্ধন নম্বরঃ</strong> ${bnDigits(birthReg)}`);
   } else {
-    if (present(c.father_name_en)) parts.push(`<strong>Father:</strong> <strong>${escape(c.father_name_en)}</strong>`);
-    if (present(c.mother_name_en)) parts.push(`<strong>Mother:</strong> <strong>${escape(c.mother_name_en)}</strong>`);
-    if (present(nid)) parts.push(`National ID No: <strong>${escape(nid)}</strong>`);
-    else if (present(birthReg)) parts.push(`Birth Registration No: <strong>${escape(birthReg)}</strong>`);
+    if (present(c.father_name_en)) parts.push(`<strong>Father:</strong> ${escape(c.father_name_en)}`);
+    if (present(c.mother_name_en)) parts.push(`<strong>Mother:</strong> ${escape(c.mother_name_en)}`);
+    if (present(nid)) parts.push(`<strong>National ID No:</strong> ${escape(nid)}`);
+    else if (present(birthReg)) parts.push(`<strong>Birth Registration No:</strong> ${escape(birthReg)}`);
   }
   return parts.join(", ");
 }
@@ -1821,28 +1821,28 @@ function wordingIdentityHtml(
 ): string {
   const { input } = ctx;
   const c = input.citizen;
-  const parts: string[] = [`<strong>${escape(c.full_name_bn)}</strong>`];
+  const parts: string[] = [`${escape(c.full_name_bn)}`];
   for (const seg of spec) {
     if (seg === "birthReg") {
       if (present(input.identity?.birthReg))
-        parts.push(`জন্ম নিবন্ধন নম্বরঃ <strong>${escape(bnDigits(input.identity!.birthReg))}</strong>`);
+        parts.push(`<strong>জন্ম নিবন্ধন নম্বরঃ</strong> ${escape(bnDigits(input.identity!.birthReg))}`);
     } else if (seg === "spouse") {
       const spouseName = opts?.spouseName ?? text(c.spouse_name_bn);
       if (present(spouseName))
-        parts.push(`${wordingSpouseLabel(c.gender)}ঃ <strong>${escape(spouseName)}</strong>`);
+        parts.push(`<strong>${wordingSpouseLabel(c.gender)}ঃ</strong> ${escape(spouseName)}`);
     } else if (seg === "father") {
       if (present(c.father_name_bn))
-        parts.push(`<strong>${opts?.fatherLabel ?? "পিতাঃ"}</strong> <strong>${escape(c.father_name_bn)}</strong>`);
+        parts.push(`<strong>${opts?.fatherLabel ?? "পিতাঃ"}</strong> ${escape(c.father_name_bn)}`);
     } else if (seg === "mother") {
       if (present(c.mother_name_bn))
-        parts.push(`<strong>মাতাঃ</strong> <strong>${escape(c.mother_name_bn)}</strong>`);
+        parts.push(`<strong>মাতাঃ</strong> ${escape(c.mother_name_bn)}`);
     }
   }
   return parts.join(", ");
 }
 /** "তাহার স্থায়ী ঠিকানাঃ- …। বর্তমান ঠিকানাঃ- …।" — present prints even when identical (D5). */
 function wordingAddressClause(ctx: DocContext): string {
-  return `তাহার <strong>স্থায়ী ঠিকানাঃ-</strong> <strong>${escape(permanentAddress(ctx))}</strong>। <strong>বর্তমান ঠিকানাঃ-</strong> <strong>${escape(presentAddress(ctx))}</strong>।`;
+  return `তাহার <strong>স্থায়ী ঠিকানাঃ-</strong> ${escape(permanentAddress(ctx))}। <strong>বর্তমান ঠিকানাঃ-</strong> ${escape(presentAddress(ctx))}।`;
 }
 /**
  * WS-WORDING bodies for 12/15/22/33/35/37 (BN). Returns the body HTML
@@ -1914,17 +1914,17 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
   const father = bn ? get("father_name_bn") : get("father_name");
   const mother = bn ? get("mother_name_bn") : get("mother_name");
   const address = permanentAddress(ctx);
-  const identity: string[] = [`<strong>${escape(name ?? "")}</strong>`];
+  const identity: string[] = [`${escape(name ?? "")}`];
   if (bn) {
-    if (present(father)) identity.push(`<strong>পিতাঃ</strong> <strong>${escape(father)}</strong>`);
-    if (present(mother)) identity.push(`<strong>মাতাঃ</strong> <strong>${escape(mother)}</strong>`);
+    if (present(father)) identity.push(`<strong>পিতাঃ</strong> ${escape(father)}`);
+    if (present(mother)) identity.push(`<strong>মাতাঃ</strong> ${escape(mother)}`);
     if ((serviceNo === 3 || serviceNo === 4) && present(get("nid")))
-      identity.push(`জাতীয় পরিচয়পত্র নম্বরঃ <strong>${escape(bnDigits(get("nid")))}</strong>`);
+      identity.push(`<strong>জাতীয় পরিচয়পত্র নম্বরঃ</strong> ${escape(bnDigits(get("nid")))}`);
   } else {
-    if (present(father)) identity.push(`<strong>Father:</strong> <strong>${escape(father)}</strong>`);
-    if (present(mother)) identity.push(`<strong>Mother:</strong> <strong>${escape(mother)}</strong>`);
+    if (present(father)) identity.push(`<strong>Father:</strong> ${escape(father)}`);
+    if (present(mother)) identity.push(`<strong>Mother:</strong> ${escape(mother)}`);
     if ((serviceNo === 3 || serviceNo === 4) && present(get("nid")))
-      identity.push(`National ID No: <strong>${escape(get("nid"))}</strong>`);
+      identity.push(`<strong>National ID No:</strong> ${escape(get("nid"))}`);
   }
   const dod = get("dod");
   const registerNo = get("register_no");
@@ -1971,18 +1971,18 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
   // stored prefix); the parents print as stored — no schema field records
   // their deceased status, so the proof fixture carries the reference's
   // printed "মৃত …" as data (see the implementation note).
-  const wIntroParts: string[] = [`<strong>${escape(deceasedName(name))}</strong>`];
+  const wIntroParts: string[] = [`${escape(deceasedName(name))}`];
   if (bn && present(father))
-    wIntroParts.push(`<strong>পিতা/স্বামীঃ</strong> <strong>${escape(text(father))}</strong>`);
+    wIntroParts.push(`<strong>পিতা/স্বামীঃ</strong> ${escape(text(father))}`);
   if (bn && present(mother))
-    wIntroParts.push(`<strong>মাতাঃ</strong> <strong>${escape(text(mother))}</strong>`);
+    wIntroParts.push(`<strong>মাতাঃ</strong> ${escape(text(mother))}`);
   const intro =
     bn && serviceNo === 3
       ? `${WORDING_INTRO_BN} ${wIntroParts.join(", ")} অত্র এলাকার একজন স্থায়ী বাসিন্দা। ${wordingAddressClause(ctx)} উল্লিখিত ব্যক্তির ওয়ারিশগণের তালিকা নিম্নরূপঃ`
       : bn
-        ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identity.join(", ")}, ঠিকানাঃ <strong>${escape(address)}</strong>।`
+        ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identity.join(", ")}, <strong>ঠিকানাঃ</strong> ${escape(address)}।`
         : // CERT-REFINE-02 (R2-15): "of address: Village/House:" → "of Village/House:".
-          `This is to certify that ${identity.join(", ")}, of <strong>${escape(address)}</strong>.`;
+          `This is to certify that ${identity.join(", ")}, of ${escape(address)}.`;
   if (serviceNo === 31) {
     // CERTNO-01 catalog §31: the applicant (the citizen) is identified with
     // their relation to the deceased.
@@ -2080,7 +2080,7 @@ function deceasedParagraph(ctx: DocContext, serviceNo: number): string {
   // paragraph. No relation is invented (no schema field carries it).
   const applicantLine =
     serviceNo === 3 || serviceNo === 4 || serviceNo === 7
-      ? `<p class="body-para">${bn ? "আবেদনকারীঃ" : "Applicant:"} <strong>${escape(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en))}</strong></p>`
+      ? `<p class="body-para"><strong>${bn ? "আবেদনকারীঃ" : "Applicant:"}</strong> ${escape(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en))}</p>`
       : "";
   return `${applicantLine}<p class="body-para">${intro}${sentences.length ? ` ${sentences.join(" ")}` : ""}</p>${table}${after}`;
 }
@@ -2158,8 +2158,8 @@ function familyBody(ctx: DocContext): string {
   // CERT-REFINE-01 (A3): service 2 is on the status-sentence list.
   const status = bn ? STATUS_SENTENCE_BN : STATUS_SENTENCE_EN;
   const intro = bn
-    ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> <strong>${escape(permanentAddress(ctx))}</strong>। ${escape(status)}`
-    : `This is to certify that ${identitySegments(ctx)}, <strong>permanent address:</strong> <strong>${escape(permanentAddress(ctx))}</strong>. ${escape(status)}`;
+    ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> ${escape(permanentAddress(ctx))}। ${escape(status)}`
+    : `This is to certify that ${identitySegments(ctx)}, <strong>permanent address:</strong> ${escape(permanentAddress(ctx))}. ${escape(status)}`;
   const closing = bn
     ? "আমি উক্ত পরিবারের সর্বাঙ্গীণ মঙ্গল কামনা করছি।"
     : "I wish the family every prosperity.";
@@ -2190,8 +2190,8 @@ function consentBody(ctx: DocContext): string {
     return `<p class="body-para">${WORDING_INTRO_BN} ${wordingIdentityHtml(ctx, ["father", "mother"])}, ${wordingAddressClause(ctx)} তিনি অত্র এলাকার একজন স্থায়ী বাসিন্দা। ${clause}</p><p class="closing">${escape(WORDING_BLESSING_BN)}</p>`;
   }
   const guardian = bn
-    ? `অভিভাবকঃ ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> <strong>${escape(permanentAddress(ctx))}</strong>।`
-    : `Guardian: ${identitySegments(ctx)}, <strong>permanent address:</strong> <strong>${escape(permanentAddress(ctx))}</strong>.`;
+    ? `<strong>অভিভাবকঃ</strong> ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> ${escape(permanentAddress(ctx))}।`
+    : `<strong>Guardian:</strong> ${identitySegments(ctx)}, <strong>permanent address:</strong> ${escape(permanentAddress(ctx))}.`;
   const childName = text(bn ? p.consent_child_name_bn : p.consent_child_name_en);
   const relation = selectLabel(schema, "consent_child_relation", undefined, p.consent_child_relation, bn);
   const subject = selectLabel(schema, "consent_subject", undefined, p.consent_subject, bn);
@@ -2215,13 +2215,13 @@ function consentBody(ctx: DocContext): string {
     .filter(([, v]) => present(v))
     .map(
       ([l, v]) =>
-        `<div class="consent-row"><span>${escape(l)}</span><strong>${escape(v)}</strong></div>`,
+        `<div class="consent-row"><strong>${escape(l)}</strong><span>${escape(v)}</span></div>`,
     )
     .join("")}</div>`;
   const guardianName = text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en);
   const clause = bn
-    ? `আমি ${escape(guardianName)}, আমার ${relation ? `${escape(relation)} ` : ""}<strong>${escape(childName)}</strong> এর ${escape(subject)} বিষয়ে সম্মতি প্রদান করিলাম।`
-    : `I, ${escape(guardianName)}, give my consent for my ${relation ? `${escape(relation)} ` : ""}<strong>${escape(childName)}</strong> in respect of ${escape(subject)}.`;
+    ? `আমি ${escape(guardianName)}, আমার ${relation ? `${escape(relation)} ` : ""}${escape(childName)} এর ${escape(subject)} বিষয়ে সম্মতি প্রদান করিলাম।`
+    : `I, ${escape(guardianName)}, give my consent for my ${relation ? `${escape(relation)} ` : ""}${escape(childName)} in respect of ${escape(subject)}.`;
   const sign = bn
     ? `<div class="guardian-sign"><div class="sign-line"></div><div>অভিভাবকের স্বাক্ষর</div><div>নামঃ ${escape(guardianName)}</div></div>`
     : `<div class="guardian-sign"><div class="sign-line"></div><div>Guardian's signature</div><div>Name: ${escape(guardianName)}</div></div>`;
@@ -2268,7 +2268,7 @@ function marriageBody(ctx: DocContext, serviceNo: number): string {
   const block = (title: string, lines: [string, string][]) =>
     `<div class="person-block"><div class="person-title">${escape(title)}</div><div class="person-rows">${lines
       .filter(([, v]) => present(v))
-      .map(([l, v]) => `<div class="person-row">${["নামঃ","পিতাঃ","মাতাঃ","ঠিকানাঃ","Name:","Father:","Mother:","Address:"].includes(l) ? `<strong>${escape(l)}</strong>` : `<span>${escape(l)}</span>`}<strong>${escape(v)}</strong></div>`)
+      .map(([l, v]) => `<div class="person-row"><strong>${escape(l)}</strong><span>${escape(v)}</span></div>`)
       .join("")}</div></div>`;
   const citizenLines: [string, string][] = bn
     ? [
@@ -2318,8 +2318,8 @@ function marriageBody(ctx: DocContext, serviceNo: number): string {
       : enDateIso(p.marriage_info_date)
     : "";
   const joint = bn
-    ? `বিবাহের তারিখঃ <strong>${escape(jointDate)}</strong>${present(p.marriage_info_spouse_place_bn) ? `, বিবাহের স্থানঃ ${escape(text(p.marriage_info_spouse_place_bn))}` : ""}।`
-    : `Date of marriage: <strong>${escape(jointDate)}</strong>${present(p.marriage_info_spouse_place) ? `, Place of marriage: ${escape(text(p.marriage_info_spouse_place))}` : ""}.`;
+    ? `<strong>বিবাহের তারিখঃ</strong> ${escape(jointDate)}${present(p.marriage_info_spouse_place_bn) ? `, বিবাহের স্থানঃ ${escape(text(p.marriage_info_spouse_place_bn))}` : ""}।`
+    : `<strong>Date of marriage:</strong> ${escape(jointDate)}${present(p.marriage_info_spouse_place) ? `, Place of marriage: ${escape(text(p.marriage_info_spouse_place))}` : ""}.`;
   const intro = bn ? "এই মর্মে প্রত্যয়ন করা যাচ্ছে যে," : "This is to certify that";
   const dowry =
     serviceNo === 26
@@ -2338,18 +2338,18 @@ function samePersonBody(ctx: DocContext): string {
   const v1 = text(bn ? p.spi_name_bn : p.spi_name_en);
   const v2 = text(bn ? p.spi_name_2_bn : p.spi_name_2_en);
   const intro = bn
-    ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> <strong>${escape(permanentAddress(ctx))}</strong>।`
-    : `This is to certify that ${identitySegments(ctx)}, <strong>permanent address:</strong> <strong>${escape(permanentAddress(ctx))}</strong>.`;
+    ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> ${escape(permanentAddress(ctx))}।`
+    : `This is to certify that ${identitySegments(ctx)}, <strong>permanent address:</strong> ${escape(permanentAddress(ctx))}.`;
   // CERT-REFINE-01 §39: the spec's declaration — correct name, the variants
   // as they appear in documents, and the same-person statement.
   const clause =
     present(v2) && v2 !== name
       ? bn
-        ? `<strong>আবেদনকারীর সঠিক নাম:</strong> <strong>${escape(name)}</strong>। বিভিন্ন নথিতে তাঁহার নাম ${escape(v1)} এবং ${escape(v2)} হিসেবে উল্লেখিত হয়েছে। উল্লিখিত সকল নাম একই ব্যক্তির।`
-        : `The applicant's correct name is <strong>${escape(name)}</strong>. The names ${escape(v1)} and ${escape(v2)} appearing in various documents all belong to one and the same person.`
+        ? `<strong>আবেদনকারীর সঠিক নাম:</strong> ${escape(name)}। বিভিন্ন নথিতে তাঁহার নাম ${escape(v1)} এবং ${escape(v2)} হিসেবে উল্লেখিত হয়েছে। উল্লিখিত সকল নাম একই ব্যক্তির।`
+        : `<strong>The applicant's correct name is</strong> ${escape(name)}. The names ${escape(v1)} and ${escape(v2)} appearing in various documents all belong to one and the same person.`
       : bn
-        ? `<strong>আবেদনকারীর সঠিক নাম:</strong> <strong>${escape(name)}</strong>। বিভিন্ন নথিতে তাঁহার নাম ${escape(v1)} হিসেবে উল্লেখিত হয়েছে। উল্লিখিত সকল নাম একই ব্যক্তির।`
-        : `The applicant's correct name is <strong>${escape(name)}</strong>. The name ${escape(v1)} appearing in various documents belongs to one and the same person.`;
+        ? `<strong>আবেদনকারীর সঠিক নাম:</strong> ${escape(name)}। বিভিন্ন নথিতে তাঁহার নাম ${escape(v1)} হিসেবে উল্লেখিত হয়েছে। উল্লিখিত সকল নাম একই ব্যক্তির।`
+        : `<strong>The applicant's correct name is</strong> ${escape(name)}. The name ${escape(v1)} appearing in various documents belongs to one and the same person.`;
   return `<p class="body-para">${intro}</p><p class="body-para">${clause}</p>`;
 }
 
@@ -2378,8 +2378,8 @@ function paragraphBody(ctx: DocContext, serviceNo: number): string {
     const footer = text(bn ? p.certificate_footer_bn : p.certificate_footer_en);
     // CERT-REFINE-01 §47: the A2 identity paragraph prints above the narrative.
     const intro = bn
-      ? `<p class="body-para">এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> <strong>${escape(permanentAddress(ctx))}</strong>।</p>`
-      : `<p class="body-para">This is to certify that ${identitySegments(ctx)}, <strong>permanent address:</strong> <strong>${escape(permanentAddress(ctx))}</strong>.</p>`;
+      ? `<p class="body-para">এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> ${escape(permanentAddress(ctx))}।</p>`
+      : `<p class="body-para">This is to certify that ${identitySegments(ctx)}, <strong>permanent address:</strong> ${escape(permanentAddress(ctx))}.</p>`;
     return `${intro}<p class="body-para">${escape(body).replace(/\n/g, "<br>")}</p>${footer ? `<p class="free-footer">${escape(footer)}</p>` : ""}`;
   }
   if (serviceNo === 27) {
@@ -2394,8 +2394,8 @@ function paragraphBody(ctx: DocContext, serviceNo: number): string {
     const purpose = passportPurposeLabel(p.passport_purpose, bn);
     const closing27 = bn ? WORDING_BLESSING_BN : WORDING_BLESSING_EN;
     const letter = bn
-      ? `<p class="letter-addr">বরাবর,<br>সহকারী পরিচালক,<br>আঞ্চলিক পাসপোর্ট অফিস।</p><p class="body-para"><strong>বিষয়ঃ পাসপোর্ট প্রদানের সুপারিশ।</strong></p><p class="body-para">এই মর্মে সুপারিশ করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> <strong>${escape(permanentAddress(ctx))}</strong>। <strong>বর্তমান ঠিকানাঃ</strong> <strong>${escape(presentAddress(ctx))}</strong>। তিনি পাসপোর্টের জন্য আবেদন করেছেন${purpose ? ` (উদ্দেশ্যঃ ${escape(purpose)})` : ""}। তাঁহার বিরুদ্ধে কোনো ফৌজদারি অভিযোগ জানা নাই। তাঁহাকে পাসপোর্ট প্রদানে এই কার্যালয়ের কোনো আপত্তি নাই।</p>`
-      : `<p class="letter-addr">To,<br>The Assistant Director,<br>Regional Passport Office.</p><p class="body-para"><strong>Subject: Recommendation for passport issuance.</strong></p><p class="body-para">This is to recommend that ${identitySegments(ctx)}, <strong>permanent address:</strong> <strong>${escape(permanentAddress(ctx))}</strong>. <strong>Present address:</strong> <strong>${escape(presentAddress(ctx))}</strong>. The person has applied for a passport${purpose ? ` (purpose: ${escape(purpose)})` : ""}. No criminal complaint is known against the person. This office has no objection to a passport being issued to the person.</p>`;
+      ? `<p class="letter-addr">বরাবর,<br>সহকারী পরিচালক,<br>আঞ্চলিক পাসপোর্ট অফিস।</p><p class="body-para"><strong>বিষয়ঃ পাসপোর্ট প্রদানের সুপারিশ।</strong></p><p class="body-para">এই মর্মে সুপারিশ করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> ${escape(permanentAddress(ctx))}। <strong>বর্তমান ঠিকানাঃ</strong> ${escape(presentAddress(ctx))}। তিনি পাসপোর্টের জন্য আবেদন করেছেন${purpose ? ` (উদ্দেশ্যঃ ${escape(purpose)})` : ""}। তাঁহার বিরুদ্ধে কোনো ফৌজদারি অভিযোগ জানা নাই। তাঁহাকে পাসপোর্ট প্রদানে এই কার্যালয়ের কোনো আপত্তি নাই।</p>`
+      : `<p class="letter-addr">To,<br>The Assistant Director,<br>Regional Passport Office.</p><p class="body-para"><strong>Subject: Recommendation for passport issuance.</strong></p><p class="body-para">This is to recommend that ${identitySegments(ctx)}, <strong>permanent address:</strong> ${escape(permanentAddress(ctx))}. <strong>Present address:</strong> ${escape(presentAddress(ctx))}. The person has applied for a passport${purpose ? ` (purpose: ${escape(purpose)})` : ""}. No criminal complaint is known against the person. This office has no objection to a passport being issued to the person.</p>`;
     return `${letter}<p class="closing">${escape(closing27)}</p>`;
   }
   if (bn && [12, 15, 22, 33, 35, 37].includes(serviceNo)) {
@@ -2426,8 +2426,8 @@ function paragraphBody(ctx: DocContext, serviceNo: number): string {
       : "";
   const extras = [status, spouse, nidLine].filter(Boolean).join(" ");
   const para = bn
-    ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> <strong>${escape(permanentAddress(ctx))}</strong>।${extras ? ` ${escape(extras)}` : ""}${attestation ? ` ${escape(attestation)}` : ""}`
-    : `This is to certify that ${identitySegments(ctx)}, <strong>permanent address:</strong> <strong>${escape(permanentAddress(ctx))}</strong>.${extras ? ` ${escape(extras)}` : ""}${attestation ? ` ${escape(attestation)}` : ""}`;
+    ? `এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, ${identitySegments(ctx)}, তাঁহার <strong>স্থায়ী ঠিকানাঃ</strong> ${escape(permanentAddress(ctx))}।${extras ? ` ${escape(extras)}` : ""}${attestation ? ` ${escape(attestation)}` : ""}`
+    : `This is to certify that ${identitySegments(ctx)}, <strong>permanent address:</strong> ${escape(permanentAddress(ctx))}.${extras ? ` ${escape(extras)}` : ""}${attestation ? ` ${escape(attestation)}` : ""}`;
   // CERT-REFINE-01 §20: the service narrative prints as its own paragraph,
   // under the spec's label.
   const narrative =
@@ -2681,7 +2681,7 @@ function tradeLicenceBody(ctx: DocContext, emblem: string, qrDataUrl: string, em
     </div>
   </div>
   <div class="tl-no">${escape(labels.noLabel)}: ${plainNumberHtml(input.number, bn)}</div>
-  <div class="tl-applicant">${bn ? "আবেদনকারী/মালিকঃ" : "Applicant/Proprietor:"} ${escape(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en))}</div>
+  <div class="tl-applicant"><strong>${bn ? "আবেদনকারী/মালিকঃ" : "Applicant/Proprietor:"}</strong> ${escape(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en))}</div>
   <div class="tl-form-box">
   <div class="statute">${escape(labels.statute)}</div>
   <table class="fields">
@@ -2796,7 +2796,7 @@ function taxReceiptBody(ctx: DocContext): string {
   const row = (label: string, value: string, highlight = false) =>
     present(value)
       ? highlight
-        ? `<div class="gf-field"><strong>${escape(label)}</strong><span>: <strong>${escape(value)}</strong></span></div>`
+        ? `<div class="gf-field"><strong>${escape(label)}</strong><span>: ${escape(value)}</span></div>`
         : `<div class="gf-field"><span>${escape(label)}</span><span>: ${escape(value)}</span></div>`
       : "";
   const taxYearRaw = text(p.tax_year);
@@ -2993,7 +2993,7 @@ function renderSelectedTemplateFields(selectedFields: readonly string[], ctx: Do
       const label = labelObj ? (bn ? labelObj.bn : labelObj.en) : key;
       const hl = ["applicantName","fatherName","motherName","address","presentAddress"].includes(key);
       return hl
-        ? `<tr><td class="fl"><strong>${escape(label)}</strong></td><td class="fv">: <strong>${escape(value)}</strong></td></tr>`
+        ? `<tr><td class="fl"><strong>${escape(label)}</strong></td><td class="fv">: ${escape(value)}</td></tr>`
         : `<tr><td class="fl">${escape(label)}</td><td class="fv">: ${escape(value)}</td></tr>`;
     })
     .filter(Boolean)
@@ -3118,7 +3118,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
   // The body then flows full-width under the header. The footer keeps
   // only the verify line, left-aligned at the bottom-left (Md's order
   // 25 Nov 2026 15:21).
-  const headerQr = qrDataUrl ? qrWithEmblem(qrDataUrl, emblemUrl, "qr") : "";
+  const headerQr = ""; // CERT-REALISTIC: QR bottom-left like samples, header left column stays empty spacer
   const formHeader = `<div class="head-row"><div class="head-side">${headerQr}</div><header class="up-head">${emblem}<h1>${escape(ctx.officeName)}</h1><div class="office-address">${escape(ctx.officeAddressLine)}</div><h2 class="doc-title">${escape(title)}</h2></header><div class="head-side head-side-r">${citizenPhotoHtml(input)}</div></div>`;
   const customBodyText = text(bn ? tpl?.bodyBn : tpl?.bodyEn);
   const customFooterText = text(bn ? tpl?.footerBn : tpl?.footerEn);
@@ -3188,7 +3188,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
           // top-left header corner; the foot carries only the verify
           // line — left-aligned at the bottom-left (Md's order 25 Nov
           // 2026 15:21; was centred since QR-MOVE).
-          `${signature}<footer class="doc-foot"><div class="verify-line">${escape(verifyLine)}</div></footer>`;
+          `<div class="foot-row">${qrDataUrl ? qrWithEmblem(qrDataUrl, emblemUrl, "qr") : ""}${signature}</div><footer class="doc-foot"><div class="verify-line">${escape(verifyLine)}</div></footer>`;
   // W-001 (Phase 4, integrated): a demo document says so on its face, in
   // both languages. Official mode stays clean (owner instruction 16 Nov 2026:
   // production output carries no demo content of any kind).
@@ -3221,7 +3221,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
 @page{size:${pageSize};margin:${serviceNo === 46 ? "3mm" : isTrade ? "8mm" : "11mm"};background:${CERT_PAPER_BG}}
 *{box-sizing:border-box}
 html,body{background:${CERT_PAPER_BG}}
-${certificateBengaliFontFace()}body{font-family:${certificateBengaliFont().name === "Kalpurush" ? "'Kalpurush'," : ""}'Nirmala UI','Noto Sans Bengali',sans-serif;color:#101418;margin:0;font-size:14.5px;line-height:1.75;font-synthesis:none}
+${certificateBengaliFontFace()}body{font-family:'PT Serif',${certificateBengaliFont().name === "Kalpurush" ? "'Kalpurush'," : "'Noto Serif Bengali',"}serif;color:#000;margin:0;font-size:16px;line-height:1.65;font-synthesis:none}
 .frame{position:fixed;inset:0;border:2.2px solid #1a1a1a;z-index:2;pointer-events:none}
 /* GATE FIX (25 Nov 2026): the second frame line used to be an outline
  * (outline-offset 2.6px outward) — but with inset:0 the outline falls
@@ -3235,9 +3235,9 @@ ${certificateBengaliFontFace()}body{font-family:${certificateBengaliFont().name 
  * visibly thinner (0.38/0.25mm at 200 DPI). 2.2px lines + the 4px inset
  * give a ~0.48mm gap. */
 .frame-inner{position:fixed;inset:4px;border:2.2px solid #1a1a1a;z-index:2;pointer-events:none}
-.seal-wm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:72mm;z-index:0}
+.seal-wm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:110mm;z-index:0}
 .numline-no{display:flex;align-items:center;gap:2mm}
-.citizen-photo{float:right;width:35mm;height:31mm;object-fit:contain;background:#FCF9EC;border:none;margin:1mm 0 3mm 4mm}
+.citizen-photo{float:right;width:35mm;height:31mm;object-fit:contain;background:#FFFFFF;border:none;margin:1mm 0 3mm 4mm}
 .citizen-photo.tl-photo{float:none;flex:none;margin:0}
 .tcard{display:flex;gap:3mm;align-items:flex-start;padding:1mm}
 .qr-tcard{width:21mm;height:21mm;flex:none}
@@ -3257,7 +3257,7 @@ ${certificateBengaliFontFace()}body{font-family:${certificateBengaliFont().name 
 .person-rows{padding:6pt}
 .person-row{display:flex;padding:2.5pt 0}
 .person-row span{width:118pt;flex:none;font-size:10.5pt}
-.person-row strong{font-size:11.5pt}
+.person-row{font-size:11.5pt}
 .consent-grid{margin:1mm 0}
 .consent-row{display:flex;padding:4pt 0}
 .consent-row span{width:132pt;flex:none}
@@ -3305,11 +3305,11 @@ main{position:relative;z-index:1;padding:5mm 6mm 0;display:flex;flex-direction:c
 .head-side .citizen-photo{float:none;margin:0}
 .head-row .qr-wrap{display:block}
 .up-head{text-align:center}
-.emblem{width:22mm;height:22mm;object-fit:contain;display:block;margin:0 auto 1.5mm;border-radius:50%}
+.emblem{width:24mm;height:24mm;object-fit:contain;display:block;margin:0 auto 1.5mm;border-radius:50%}
 .emblem-l{width:27mm;height:27mm}
-h1{font-size:21px;margin:0;line-height:1.4}
-.office-address{font-size:13.5px}
-.doc-title{font-size:19px;margin:3.5mm 0 0;line-height:1.4}
+h1{font-size:23px;margin:0;line-height:1.4}
+.office-address{font-size:15px}
+.doc-title{font-size:22px;margin:2.5mm 0 0;line-height:1.4}
 .numline{display:flex;flex-wrap:wrap;column-gap:9mm;row-gap:1.5mm;justify-content:space-between;font-weight:700;margin:4.5mm 0 2.5mm}
 .numline>span:last-child{margin-left:auto}
 .body-para{text-align:justify;margin:0}
@@ -3321,10 +3321,10 @@ h1{font-size:21px;margin:0;line-height:1.4}
  * was (pixel-measured on 78620469944: 732px table in a 768px text
  * width; 21px row pitch at 110 DPI). 11px/1.4 + .5mm padding lands
  * rows at ~5.1mm. */
-table.data{width:95%;border-collapse:collapse;margin-top:4mm;font-size:11px;line-height:1.4}
-table.data th,table.data td{border:1px solid #5b6b60;padding:.5mm 2mm;text-align:left}
-.sign-block{margin:11mm 0 0 auto;width:64mm;text-align:center;font-size:13px;line-height:1.55}
-.sign-name{font-weight:700;font-size:14.5px}
+table.data{width:100%;border-collapse:collapse;margin-top:4mm;font-size:13.5px;line-height:1.45}
+table.data th,table.data td{border:1px solid #333;padding:.7mm 2mm;text-align:left}
+.sign-block{margin:11mm 0 0 auto;width:64mm;text-align:center;font-size:14.5px;line-height:1.5}
+.sign-name{font-weight:700;font-size:16px}
 .sign-line{border-top:1.6px dotted #333;margin:1.6mm 5mm 1.6mm}
 .sign-office{font-weight:600}
 .dual-sign{display:flex;justify-content:space-between;align-items:flex-start;margin-top:11mm}
@@ -3336,13 +3336,15 @@ table.data th,table.data td{border:1px solid #5b6b60;padding:.5mm 2mm;text-align
  * below the signature on the reference; 2mm keeps it there and frees the
  * ~5mm the long bodies need. */
 .doc-foot{display:flex;align-items:flex-end;gap:6mm;margin-top:2mm}
-.qr{width:25mm;height:25mm;flex:none}
-.qr-wrap{position:relative;width:25mm;height:25mm;flex:none}
+.qr{width:28mm;height:28mm;flex:none}
+.qr-wrap{position:relative;width:28mm;height:28mm;flex:none}
 .qr-wrap .qr,.qr-wrap .qr-tl,.qr-wrap .qr-tcard{width:100%;height:100%}
 .qr-wrap-tl{width:24mm;height:24mm}
 .qr-wrap-tcard{width:21mm;height:21mm}
 .qr-emblem{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:20%;height:20%;border-radius:50%;background:${CERT_PAPER_BG};object-fit:contain}
-.verify-line{flex:1;text-align:left;font-size:11.5px;overflow-wrap:anywhere}
+.verify-line{flex:1;text-align:center;font-size:11px;color:#555;overflow-wrap:anywhere}
+.foot-row{display:flex;align-items:flex-end;justify-content:space-between;gap:6mm;margin-top:11mm}
+.foot-row .sign-block{margin-top:0}
 .honesty{font-size:10px;text-align:center;color:#444;margin-top:3mm}
 .tl-top{display:flex;align-items:flex-start;gap:4mm}
 .qr-tl{width:24mm;height:24mm;flex:none}
@@ -3350,7 +3352,7 @@ table.data th,table.data td{border:1px solid #5b6b60;padding:.5mm 2mm;text-align
 .tl-head h1{font-size:19.5px}
 .tl-spacer{width:19mm;flex:none}
 .tl-no{font-weight:700;margin-top:1.5mm;text-align:center}
-.tl-applicant{font-weight:700;margin-top:1mm;text-align:center}
+.tl-applicant{font-weight:400;margin-top:1mm;text-align:center}
 .tl-issue{font-size:12px;line-height:1.5;margin-top:1mm}
 .statute{text-align:left;font-weight:700;padding:0;margin:3mm 0;font-size:13.5px}
 table.fields{width:100%;border-collapse:collapse;font-size:12.8px;line-height:1.5}
