@@ -180,6 +180,21 @@ test("v7 QR-MOVE + PHOTO-CORNER: QR top-left, photo top-right corner, verify lin
   }
 });
 
+test("label-only bold (Md 9 Dec 2026): labels bold, names/addresses normal", () => {
+  const html = render({
+    number: "DEMO-2026-LBL01",
+    service: { service_no: 12, name_bn: "নাগরিকত্ব সনদ", name_en: "Citizenship certificate" },
+    payload: { language_bn: true, language_en: false, citizenship_basis: "জন্মসূত্রে" },
+    identity: { birthReg: "20086830720106495" },
+    schema: getServiceSchema(12, 4),
+  });
+  for (const label of ["পিতাঃ", "মাতাঃ", "স্থায়ী ঠিকানাঃ-", "বর্তমান ঠিকানাঃ-", "জন্ম নিবন্ধন নম্বরঃ"])
+    assert.ok(html.includes(`<strong>${label}</strong>`), `label bold: ${label}`);
+  for (const value of ["আফসানা আক্তার মীম", "মোঃ আসাদুজ্জামান", "মুক্তি বেগম", "২০০৮৬৮৩০৭২০১০৬৪৯৫"])
+    assert.ok(!html.includes(`<strong>${value}</strong>`), `value not bold: ${value}`);
+  assert.ok(!/<strong>গ্রাম\/বাড়ীঃ/.test(html), "address value not bold");
+});
+
 test("v7 citizenship: Prottoyon verbatim wording — যাইতেছে register, birth-reg-first identity, both addresses, তাহার blessing", () => {
   const html = render({
     number: "DEMO-2026-ABC123",
@@ -201,16 +216,16 @@ test("v7 citizenship: Prottoyon verbatim wording — যাইতেছে regis
   assert.ok(html.includes("ইস্যুর তারিখ:- ১২ই অক্টোবর ২০২৬"));
   // WS-WORDING (25 Nov 2026): older register, birth-reg number before the
   // parents (no NID slot on service 12), present address always prints.
-  assert.ok(html.includes("এই মর্মে প্রত্যয়ন করা যাইতেছে যে, <strong>আফসানা আক্তার মীম</strong>"));
-  assert.ok(html.includes("জন্ম নিবন্ধন নম্বরঃ <strong>২০০৮৬৮৩০৭২০১০৬৪৯৫</strong>"));
+  assert.ok(html.includes("এই মর্মে প্রত্যয়ন করা যাইতেছে যে, আফসানা আক্তার মীম"));
+  assert.ok(html.includes("<strong>জন্ম নিবন্ধন নম্বরঃ</strong> ২০০৮৬৮৩০৭২০১০৬৪৯৫"));
   assert.ok(!html.includes("জাতীয় পরিচয়পত্র নম্বরঃ"), "service 12 prints the birth-reg number, never the NID");
-  assert.ok(html.includes("<strong>পিতাঃ</strong> <strong>মোঃ আসাদুজ্জামান</strong>"));
-  assert.ok(html.includes("<strong>মাতাঃ</strong> <strong>মুক্তি বেগম</strong>"));
+  assert.ok(html.includes("<strong>পিতাঃ</strong> মোঃ আসাদুজ্জামান"));
+  assert.ok(html.includes("<strong>মাতাঃ</strong> মুক্তি বেগম"));
   // CERT-REFINE-01 (A2): no থানাঃ segment in the standard address block.
   assert.ok(html.includes("গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া, ওয়ার্ড নম্বরঃ ৩, বেলাবো ইউনিয়ন, উপজেলাঃ বেলাবো, জেলাঃ নরসিংদী"));
   assert.ok(!html.includes("ডাকঘর"), "post office segment omitted — no dataset (steer 7)");
-  assert.ok(html.includes("তাহার <strong>স্থায়ী ঠিকানাঃ-</strong> <strong>গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
-  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> <strong>গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"), "present address prints even when identical (D5)");
+  assert.ok(html.includes("তাহার <strong>স্থায়ী ঠিকানাঃ-</strong> গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
+  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"), "present address prints even when identical (D5)");
   assert.ok(html.includes("তিনি অত্র এলাকার একজন স্থায়ী বাসিন্দা এবং জন্মসূত্রে বাংলাদেশী নাগরিক।"));
   assert.ok(html.includes("আমি তাহার উজ্জ্বল ভবিষ্যৎ ও সর্বাঙ্গীণ মঙ্গল কামনা করছি।"), "blessing uses তাহার (no chandrabindu)");
   assert.ok(!html.includes("তাঁহার"), "no chandrabindu তাঁহার anywhere in the new wording");
@@ -426,12 +441,12 @@ test("v7 voter area transfer: Prottoyon verbatim wording — spouse in identity,
   // (female applicant → স্বামী), the present address prints, the reason
   // phrase leads the residence sentence, and the reference carries no
   // previous-area / residing-since / NID fields line (D17).
-  assert.ok(html.includes("স্বামীঃ <strong>তানজীনুর রহমান ভূইয়া পাভেল</strong>"));
+  assert.ok(html.includes("<strong>স্বামীঃ</strong> তানজীনুর রহমান ভূইয়া পাভেল"));
   assert.ok(
     html.indexOf("স্বামীঃ") < html.indexOf("পিতাঃ"),
     "spouse segment sits before the father in the identity list",
   );
-  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> <strong>গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
+  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
   assert.ok(!html.includes("জাতীয় পরিচয়পত্র"), "no NID segment when no NID is recorded");
   assert.ok(html.includes("বৈবাহিক সূত্রে তিনি অত্র এলাকায় স্থায়ীভাবে বসবাস করছেন এবং বাংলাদেশের নাগরিক।"));
   assert.ok(html.includes("তাহার পূর্বের ভোটার এলাকা পরিবর্তন করে অত্র এলাকার ভোটার হিসেবে নিবন্ধন করা যায়।"));
@@ -729,7 +744,7 @@ test("v7 deceased-subject, members table and authored attestation spot checks", 
     },
     schema: getServiceSchema(7, 5),
   });
-  assert.ok(death.includes("<strong>মৃত ব্যক্তি</strong>"));
+  assert.ok(death.includes("মৃত ব্যক্তি") && !death.includes("<strong>মৃত ব্যক্তি</strong>"), "deceased name value not bold (label-only)");
   // CERT-REFINE-01 (A4): cholito register.
   assert.ok(death.includes("মৃত্যুবরণ করেছেন"));
   assert.ok(death.includes("মৃত্যু নিবন্ধন নংঃ ১২৩৪৫।"));
@@ -1167,12 +1182,12 @@ test("ws-wording: service 12 spouse variant (12b) — birth-reg → spouse → f
     payload: { language_bn: true, language_en: false, citizenship_basis: "জন্মসূত্রে" },
     schema: getServiceSchema(12, 4),
   });
-  assert.ok(html.includes("জন্ম নিবন্ধন নম্বরঃ <strong>১৯৯৩৬৮৩০৭২০১০৯৯৯৯</strong>"));
-  assert.ok(html.includes("স্ত্রীঃ <strong>রাশিদা</strong>"), "male applicant → স্ত্রী");
+  assert.ok(html.includes("<strong>জন্ম নিবন্ধন নম্বরঃ</strong> ১৯৯৩৬৮৩০৭২০১০৯৯৯৯"));
+  assert.ok(html.includes("<strong>স্ত্রীঃ</strong> রাশিদা"), "male applicant → স্ত্রী");
   const order = ["জন্ম নিবন্ধন নম্বরঃ", "স্ত্রীঃ", "পিতাঃ", "মাতাঃ"].map((s) => html.indexOf(s));
   assert.ok(order.every((i) => i >= 0), "all four identity segments print");
   assert.ok(order[0] < order[1] && order[1] < order[2] && order[2] < order[3], "identity order is birth-reg → spouse → father → mother");
-  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> <strong>গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
+  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
   assert.ok(html.includes("আমি তাহার উজ্জ্বল ভবিষ্যৎ ও সর্বাঙ্গীণ মঙ্গল কামনা করছি।"));
 });
 
@@ -1188,7 +1203,7 @@ test("ws-wording: service 15 new voter — full recommendation text, আমা�
   assert.ok(html.includes("তিনি অত্র ইউনিয়নের স্থায়ী বাসিন্দা এবং বাংলাদেশের নাগরিক। তাহাকে অত্র ইউনিয়ন পরিষদ হইতে নাগরিক সনদ এবং ট্যাক্স রশিদ প্রদান করা হইয়াছে এবং আমার জানা মতে তিনি ইতিপূর্বে কোথাও ভোটার হন নাই। তাই তাহাকে নতুন ভোটার হিসেবে নিবন্ধন করে জাতীয় পরিচয় পত্র দেওয়া যেতে পারে মর্মে সুপারিশ করা হইলো।"));
   assert.ok(!html.includes("জানামতে"), "আমার জানা মতে is two words");
   assert.ok(!html.includes("জন্ম নিবন্ধন নম্বরঃ"), "service 15 carries no birth-reg segment on the reference");
-  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> <strong>গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
+  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
   assert.ok(html.includes("আমি তাহার উজ্জ্বল ভবিষ্যৎ ও সর্বাঙ্গীণ মঙ্গল কামনা করছি।"));
 });
 
@@ -1219,7 +1234,7 @@ test("ws-wording: service 19 guardian consent — child is the subject, guardian
     },
     schema: getServiceSchema(19, 5),
   });
-  assert.ok(html.includes("এই মর্মে প্রত্যয়ন করা যাইতেছে যে, <strong>আরাফাত</strong>, <strong>পিতাঃ</strong> <strong>মোঃ মোবারক হোসেন</strong>, <strong>মাতাঃ</strong> <strong>মোসাঃ জ্যোৎস্না বেগম</strong>, তাহার <strong>স্থায়ী ঠিকানাঃ-</strong>"));
+  assert.ok(html.includes("এই মর্মে প্রত্যয়ন করা যাইতেছে যে, আরাফাত, <strong>পিতাঃ</strong> মোঃ মোবারক হোসেন, <strong>মাতাঃ</strong> মোসাঃ জ্যোৎস্না বেগম, তাহার <strong>স্থায়ী ঠিকানাঃ-</strong>"));
   assert.ok(html.includes("তাহার অভিভাবক মোসাঃ জ্যোৎস্না বেগম স্বজ্ঞানে/স্বেচ্ছায় তাহাকে পুলিশ বাহিনীতে যোগদানে অনুমতি/সম্মতি প্রদান করিল। এ বিষয়ে তাহার অভিভাবক ও তার পরিবারের কারও কোনো আপত্তি নেই।"));
   assert.ok(!html.includes('<div class="consent-grid"'), "the child-identity grid markup is gone (D9) — the CSS rule stays, English still uses the grid");
   assert.ok(!html.includes("সন্তানের নাম:"), "no child-name field label in the new model");
@@ -1383,9 +1398,9 @@ test("ws-wording: service 33 NID correction — reference title, 3-column table,
   assert.ok(html.includes("নিজের নাম ইংরেজি</td>"), "name_en row label");
   assert.ok(html.includes("পিতার নাম ইংরেজি</td>"), "father_name_en row label");
   assert.ok(!html.includes("name_en") && !html.includes("father_name_en"), "no raw ids in the table");
-  assert.ok(html.includes("<strong>মাতাঃ</strong> <strong>সামসু নাহার বেগম</strong> অত্র এলাকার একজন স্থায়ী বাসিন্দা।"), "resident clause directly after the mother, no comma (D11)");
+  assert.ok(html.includes("<strong>মাতাঃ</strong> সামসু নাহার বেগম অত্র এলাকার একজন স্থায়ী বাসিন্দা।"), "resident clause directly after the mother, no comma (D11)");
   assert.ok(html.indexOf("অত্র এলাকার একজন স্থায়ী বাসিন্দা।") < html.indexOf("তাহার <strong>স্থায়ী ঠিকানাঃ-</strong>"), "resident clause comes BEFORE the addresses");
-  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> <strong>গ্রাম/বাড়ীঃ চর আমলাব, ডাকঘরঃ আমলাবো - ১৬৪০, ওয়ার্ড নম্বরঃ ৩, চরউজিলাব ইউনিয়ন"), "present address is genuinely different");
+  assert.ok(html.includes("<strong>বর্তমান ঠিকানাঃ-</strong> গ্রাম/বাড়ীঃ চর আমলাব, ডাকঘরঃ আমলাবো - ১৬৪০, ওয়ার্ড নম্বরঃ ৩, চরউজিলাব ইউনিয়ন"), "present address is genuinely different");
   assert.ok(html.includes("আবেদনকারীর প্রদত্ত তথ্য মতে, তাহার জাতীয় পরিচয়পত্রে নিম্নোক্ত তথ্য ভুল লিপিবদ্ধ করা হয় এবং তাহার আবেদনের প্রেক্ষিতে তা সঠিকভাবে লিপিবদ্ধ করার সুপারিশ করা হলঃ"));
   assert.ok(html.indexOf("সুপারিশকৃত সঠিক তথ্য") < html.indexOf("আমি তাহার উজ্জ্বল ভবিষ্যৎ ও সর্বাঙ্গীণ মঙ্গল কামনা করছি।"), "blessing follows the table");
 });
@@ -1441,9 +1456,9 @@ test("ws-wording: services 2/3 — older register, list endings, no total line, 
     },
     schema: getServiceSchema(3, 5),
   });
-  assert.ok(warish.includes("এই মর্মে প্রত্যয়ন করা যাইতেছে যে, <strong>মৃত মোঃ দুরুজ আলী</strong>, <strong>পিতা/স্বামীঃ</strong> <strong>মৃত রহমত আলী</strong>, <strong>মাতাঃ</strong> <strong>মৃত ময়মুন নেছা</strong> অত্র এলাকার একজন স্থায়ী বাসিন্দা।"));
-  assert.ok(warish.includes("তাহার <strong>স্থায়ী ঠিকানাঃ-</strong> <strong>গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
-  assert.ok(warish.includes("<strong>বর্তমান ঠিকানাঃ-</strong> <strong>গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
+  assert.ok(warish.includes("এই মর্মে প্রত্যয়ন করা যাইতেছে যে, মৃত মোঃ দুরুজ আলী, <strong>পিতা/স্বামীঃ</strong> মৃত রহমত আলী, <strong>মাতাঃ</strong> মৃত ময়মুন নেছা অত্র এলাকার একজন স্থায়ী বাসিন্দা।"));
+  assert.ok(warish.includes("তাহার <strong>স্থায়ী ঠিকানাঃ-</strong> গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
+  assert.ok(warish.includes("<strong>বর্তমান ঠিকানাঃ-</strong> গ্রাম/বাড়ীঃ বেলাব গাংকুল পাড়া"));
   assert.ok(warish.includes("উল্লিখিত ব্যক্তির ওয়ারিশগণের তালিকা নিম্নরূপঃ"));
   assert.ok(!warish.includes("মোট ওয়ারিশ:"), "no total line on the reference");
   assert.ok(!warish.includes("তিনি মৃত্যুবরণ করেছেন"), "no death/register sentences on the Bangla reference");
@@ -1471,7 +1486,7 @@ test("ws-wording: services 2/3 — older register, list endings, no total line, 
     },
     schema: getServiceSchema(2, 6),
   });
-  assert.ok(family.includes("এই মর্মে প্রত্যয়ন করা যাইতেছে যে, <strong>মিজান মিয়া</strong>, <strong>পিতা/স্বামীঃ</strong> <strong>মোঃ আবু তাহের</strong>, <strong>মাতাঃ</strong> <strong>মালেকা</strong> অত্র এলাকার একজন স্থায়ী বাসিন্দা।"));
+  assert.ok(family.includes("এই মর্মে প্রত্যয়ন করা যাইতেছে যে, মিজান মিয়া, <strong>পিতা/স্বামীঃ</strong> মোঃ আবু তাহের, <strong>মাতাঃ</strong> মালেকা অত্র এলাকার একজন স্থায়ী বাসিন্দা।"));
   assert.ok(family.includes("উল্লিখিত ব্যক্তির পরিবারের সদস্যগণের তালিকা নিম্নরূপঃ"));
   assert.ok(!family.includes("জন পুত্র"), "no children-counts line on the reference");
   assert.ok(!family.includes("একই পরিবারের সদস্য"), "no same-family line on the reference");
@@ -1559,7 +1574,7 @@ test("ws-wording: English chassis is unchanged — service 12 EN keeps the old m
     schema: getServiceSchema(12, 4),
   });
   assert.ok(html.includes("This is to certify that"));
-  assert.ok(html.includes("National ID No: <strong>2405134038</strong>"), "English keeps the NID segment");
+  assert.ok(html.includes("<strong>National ID No:</strong> 2405134038"), "English keeps the NID segment");
   assert.ok(html.includes("I wish the certificate holder every success and prosperity."));
 });
 

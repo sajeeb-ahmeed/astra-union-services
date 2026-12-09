@@ -679,19 +679,19 @@ function identitySegs(ctx: DocContext): Seg[] {
   const { input, bn } = ctx;
   const c = input.citizen;
   const parts: Seg[][] = [];
-  parts.push([seg(bn ? c.full_name_bn : c.full_name_en, true)]);
+  parts.push([seg(bn ? c.full_name_bn : c.full_name_en)]);
   const nid = input.identity?.nid;
   const birthReg = input.identity?.birthReg;
   if (bn) {
-    if (present(c.father_name_bn)) parts.push([seg("পিতাঃ ", true), seg(text(c.father_name_bn), true)]);
-    if (present(c.mother_name_bn)) parts.push([seg("মাতাঃ ", true), seg(text(c.mother_name_bn), true)]);
-    if (present(nid)) parts.push([seg("জাতীয় পরিচয়পত্র নম্বরঃ "), seg(bnDigits(nid), true)]);
-    else if (present(birthReg)) parts.push([seg("জন্ম নিবন্ধন নম্বরঃ "), seg(bnDigits(birthReg), true)]);
+    if (present(c.father_name_bn)) parts.push([seg("পিতাঃ ", true), seg(text(c.father_name_bn))]);
+    if (present(c.mother_name_bn)) parts.push([seg("মাতাঃ ", true), seg(text(c.mother_name_bn))]);
+    if (present(nid)) parts.push([seg("জাতীয় পরিচয়পত্র নম্বরঃ ", true), seg(bnDigits(nid))]);
+    else if (present(birthReg)) parts.push([seg("জন্ম নিবন্ধন নম্বরঃ ", true), seg(bnDigits(birthReg))]);
   } else {
-    if (present(c.father_name_en)) parts.push([seg("Father: ", true), seg(text(c.father_name_en), true)]);
-    if (present(c.mother_name_en)) parts.push([seg("Mother: ", true), seg(text(c.mother_name_en), true)]);
-    if (present(nid)) parts.push([seg("National ID No: "), seg(text(nid), true)]);
-    else if (present(birthReg)) parts.push([seg("Birth Registration No: "), seg(text(birthReg), true)]);
+    if (present(c.father_name_en)) parts.push([seg("Father: ", true), seg(text(c.father_name_en))]);
+    if (present(c.mother_name_en)) parts.push([seg("Mother: ", true), seg(text(c.mother_name_en))]);
+    if (present(nid)) parts.push([seg("National ID No: ", true), seg(text(nid))]);
+    else if (present(birthReg)) parts.push([seg("Birth Registration No: ", true), seg(text(birthReg))]);
   }
   return joinSegs(parts);
 }
@@ -717,30 +717,30 @@ function wordingIdentitySegs(
 ): Seg[] {
   const { input, bn } = ctx;
   const c = input.citizen;
-  const parts: Seg[][] = [[seg(bn ? c.full_name_bn : c.full_name_en, true)]];
+  const parts: Seg[][] = [[seg(bn ? c.full_name_bn : c.full_name_en)]];
   for (const s of spec) {
     if (s === "birthReg") {
       if (present(input.identity?.birthReg))
         parts.push([
-          seg("জন্ম নিবন্ধন নম্বরঃ "),
-          seg(bnDigits(input.identity!.birthReg), true),
+          seg("জন্ম নিবন্ধন নম্বরঃ ", true),
+          seg(bnDigits(input.identity!.birthReg)),
         ]);
     } else if (s === "spouse") {
       const spouseName =
         opts?.spouseName ?? text(bn ? c.spouse_name_bn : c.spouse_name_en);
       if (present(spouseName))
-        parts.push([seg(`${wordingSpouseLabel(c.gender)}ঃ `), seg(spouseName, true)]);
+        parts.push([seg(`${wordingSpouseLabel(c.gender)}ঃ `, true), seg(spouseName)]);
     } else if (s === "father") {
       if (present(bn ? c.father_name_bn : c.father_name_en))
         parts.push([
           seg(`${opts?.fatherLabel ?? "পিতাঃ"} `, true),
-          seg(text(bn ? c.father_name_bn : c.father_name_en), true),
+          seg(text(bn ? c.father_name_bn : c.father_name_en)),
         ]);
     } else if (s === "mother") {
       if (present(bn ? c.mother_name_bn : c.mother_name_en))
         parts.push([
           seg("মাতাঃ ", true),
-          seg(text(bn ? c.mother_name_bn : c.mother_name_en), true),
+          seg(text(bn ? c.mother_name_bn : c.mother_name_en)),
         ]);
     }
   }
@@ -751,10 +751,10 @@ function wordingAddressSegs(ctx: DocContext): Seg[] {
   return [
     seg("তাহার "),
     seg("স্থায়ী ঠিকানাঃ- ", true),
-    seg(permanentAddress(ctx), true),
+    seg(permanentAddress(ctx)),
     seg("। "),
     seg("বর্তমান ঠিকানাঃ- ", true),
-    seg(presentAddress(ctx), true),
+    seg(presentAddress(ctx)),
     seg("।"),
   ];
 }
@@ -888,18 +888,18 @@ function deceasedBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
   const father = bn ? get("father_name_bn") : get("father_name");
   const mother = bn ? get("mother_name_bn") : get("mother_name");
   const address = permanentAddress(ctx);
-  const idParts: Seg[][] = [[seg(text(name ?? ""), true)]];
+  const idParts: Seg[][] = [[seg(text(name ?? ""))]];
   if (bn) {
-    if (present(father)) idParts.push([seg("পিতাঃ ", true), seg(text(father), true)]);
-    if (present(mother)) idParts.push([seg("মাতাঃ ", true), seg(text(mother), true)]);
+    if (present(father)) idParts.push([seg("পিতাঃ ", true), seg(text(father))]);
+    if (present(mother)) idParts.push([seg("মাতাঃ ", true), seg(text(mother))]);
     // CERT-REFINE-01 §§3–4: the deceased's NID prints inside the block.
     if ((serviceNo === 3 || serviceNo === 4) && present(get("nid")))
-      idParts.push([seg("জাতীয় পরিচয়পত্র নম্বরঃ "), seg(bnDigits(get("nid")), true)]);
+      idParts.push([seg("জাতীয় পরিচয়পত্র নম্বরঃ ", true), seg(bnDigits(get("nid")))]);
   } else {
-    if (present(father)) idParts.push([seg("Father: ", true), seg(text(father), true)]);
-    if (present(mother)) idParts.push([seg("Mother: ", true), seg(text(mother), true)]);
+    if (present(father)) idParts.push([seg("Father: ", true), seg(text(father))]);
+    if (present(mother)) idParts.push([seg("Mother: ", true), seg(text(mother))]);
     if ((serviceNo === 3 || serviceNo === 4) && present(get("nid")))
-      idParts.push([seg("National ID No: "), seg(text(get("nid")), true)]);
+      idParts.push([seg("National ID No: ", true), seg(text(get("nid")))]);
   }
   const identity = joinSegs(idParts);
   const dod = get("dod");
@@ -1070,11 +1070,11 @@ function deceasedBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
   // পিতা/স্বামীঃ {father}, মাতাঃ {mother} অত্র এলাকার একজন স্থায়ী
   // বাসিন্দা।" + both addresses + the list ending (see the HTML twin for
   // the মৃত-prefix rule).
-  const wIntroParts: Seg[][] = [[seg(deceasedName(name), true)]];
+  const wIntroParts: Seg[][] = [[seg(deceasedName(name))]];
   if (bn && present(father))
-    wIntroParts.push([seg("পিতা/স্বামীঃ ", true), seg(text(father), true)]);
+    wIntroParts.push([seg("পিতা/স্বামীঃ ", true), seg(text(father))]);
   if (bn && present(mother))
-    wIntroParts.push([seg("মাতাঃ ", true), seg(text(mother), true)]);
+    wIntroParts.push([seg("মাতাঃ ", true), seg(text(mother))]);
   const intro: Seg[] =
     bn && serviceNo === 3
       ? [
@@ -1097,7 +1097,7 @@ function deceasedBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
         <Para
           segs={[
             seg(bn ? "আবেদনকারীঃ " : "Applicant: "),
-            seg(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en), true),
+            seg(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en)),
           ]}
           base={base}
           style={serviceNo === 3 ? styles.bodyParaCompact : styles.bodyPara}
@@ -1193,15 +1193,15 @@ function familyBody(ctx: DocContext, base: CertFamily) {
         ...identitySegs(ctx),
         seg(", তাঁহার "),
         seg("স্থায়ী ঠিকানাঃ", true),
-        seg(" "), seg(permanentAddress(ctx), true), seg(`। ${status}`),
+        seg(" "), seg(permanentAddress(ctx)), seg(`। ${status}`),
         ...(counts ? [seg(` ${counts}`)] : []),
       ]
     : [
         seg("This is to certify that "),
         ...identitySegs(ctx),
         seg(", "),
-        seg("permanent address:"),
-        seg(" "), seg(permanentAddress(ctx), true), seg(`. ${status}`),
+        seg("permanent address:", true),
+        seg(" "), seg(permanentAddress(ctx)), seg(`. ${status}`),
         ...(counts ? [seg(` ${counts}`)] : []),
       ];
   const closing = bn
@@ -1258,14 +1258,14 @@ function consentBody(ctx: DocContext, base: CertFamily) {
         ...identitySegs(ctx),
         seg(", তাঁহার "),
         seg("স্থায়ী ঠিকানাঃ", true),
-        seg(" "), seg(permanentAddress(ctx), true), seg("।"),
+        seg(" "), seg(permanentAddress(ctx)), seg("।"),
       ]
     : [
         seg("Guardian: "),
         ...identitySegs(ctx),
         seg(", "),
-        seg("permanent address:"),
-        seg(" "), seg(permanentAddress(ctx), true), seg("."),
+        seg("permanent address:", true),
+        seg(" "), seg(permanentAddress(ctx)), seg("."),
       ];
   const childName = text(bn ? p.consent_child_name_bn : p.consent_child_name_en);
   const relation = selectLabel(schema, "consent_child_relation", undefined, p.consent_child_relation, bn);
@@ -1289,13 +1289,13 @@ function consentBody(ctx: DocContext, base: CertFamily) {
     ? [
         seg(`আমি ${guardianName}, আমার `),
         ...(relation ? [seg(`${relation} `)] : []),
-        seg(childName, true),
+        seg(childName),
         seg(` এর ${subject} বিষয়ে সম্মতি প্রদান করিলাম।`),
       ]
     : [
         seg(`I, ${guardianName}, give my consent for my `),
         ...(relation ? [seg(`${relation} `)] : []),
-        seg(childName, true),
+        seg(childName),
         seg(` in respect of ${subject}.`),
       ];
   return (
@@ -1310,10 +1310,10 @@ function consentBody(ctx: DocContext, base: CertFamily) {
           .map(([l, v], i) => (
             <View key={i} style={{ flexDirection: "row", paddingVertical: 4 }}>
               <Text style={{ width: 132, fontSize: 12.5, lineHeight: 1.68 }}>
-                <Runs segs={[seg(l, ["নামঃ","পিতাঃ","মাতাঃ","ঠিকানাঃ","Name:","Father:","Mother:","Address:"].includes(l))]} base={base} />
+                <Runs segs={[seg(l, true)]} base={base} />
               </Text>
               <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 1.68 }}>
-                <Runs segs={[seg(v)]} base={base} bold />
+                <Runs segs={[seg(v)]} base={base} />
               </Text>
             </View>
           ))}
@@ -1395,10 +1395,10 @@ function marriageBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
           .map(([l, v], i) => (
             <View key={i} style={{ flexDirection: "row", paddingVertical: 1.5 }}>
               <Text style={{ width: 118, fontSize: 10.5, lineHeight: 1.22 }}>
-                <Runs segs={[seg(l, ["নামঃ","পিতাঃ","মাতাঃ","ঠিকানাঃ","Name:","Father:","Mother:","Address:"].includes(l))]} base={base} />
+                <Runs segs={[seg(l, true)]} base={base} />
               </Text>
               <Text style={{ flex: 1, fontSize: 11.5, lineHeight: 1.22 }}>
-                <Runs segs={[seg(v)]} base={base} bold />
+                <Runs segs={[seg(v)]} base={base} />
               </Text>
             </View>
           ))}
@@ -1453,7 +1453,7 @@ function marriageBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
   const closingSegs: Seg[] = bn
     ? [
         seg("বিবাহের তারিখঃ "),
-        seg(present(p.marriage_info_date) ? bnDateIso(p.marriage_info_date) : "", true),
+        seg(present(p.marriage_info_date) ? bnDateIso(p.marriage_info_date) : ""),
         ...(present(p.marriage_info_spouse_place_bn)
           ? [seg(`, বিবাহের স্থানঃ ${text(p.marriage_info_spouse_place_bn)}`)]
           : []),
@@ -1462,7 +1462,7 @@ function marriageBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
       ]
     : [
         seg("Date of marriage: "),
-        seg(present(p.marriage_info_date) ? enDateIso(p.marriage_info_date) : "", true),
+        seg(present(p.marriage_info_date) ? enDateIso(p.marriage_info_date) : ""),
         ...(present(p.marriage_info_spouse_place)
           ? [seg(`, Place of marriage: ${text(p.marriage_info_spouse_place)}`)]
           : []),
@@ -1500,14 +1500,14 @@ function samePersonBody(ctx: DocContext, base: CertFamily) {
         ...identitySegs(ctx),
         seg(", তাঁহার "),
         seg("স্থায়ী ঠিকানাঃ", true),
-        seg(" "), seg(permanentAddress(ctx), true), seg("।"),
+        seg(" "), seg(permanentAddress(ctx)), seg("।"),
       ]
     : [
         seg("This is to certify that "),
         ...identitySegs(ctx),
         seg(", "),
-        seg("permanent address:"),
-        seg(" "), seg(permanentAddress(ctx), true), seg("."),
+        seg("permanent address:", true),
+        seg(" "), seg(permanentAddress(ctx)), seg("."),
       ];
   // CERT-REFINE-01 §39: the spec's declaration construction.
   const clauseSegs: Seg[] =
@@ -1515,23 +1515,23 @@ function samePersonBody(ctx: DocContext, base: CertFamily) {
       ? bn
         ? [
             seg("আবেদনকারীর সঠিক নাম: ", true),
-            seg(name, true),
+            seg(name),
             seg(`। বিভিন্ন নথিতে তাঁহার নাম ${v1} এবং ${v2} হিসেবে উল্লেখিত হয়েছে। উল্লিখিত সকল নাম একই ব্যক্তির।`),
           ]
         : [
             seg("The applicant's correct name is "),
-            seg(name, true),
+            seg(name),
             seg(`. The names ${v1} and ${v2} appearing in various documents all belong to one and the same person.`),
           ]
       : bn
         ? [
             seg("আবেদনকারীর সঠিক নাম: ", true),
-            seg(name, true),
+            seg(name),
             seg(`। বিভিন্ন নথিতে তাঁহার নাম ${v1} হিসেবে উল্লেখিত হয়েছে। উল্লিখিত সকল নাম একই ব্যক্তির।`),
           ]
         : [
             seg("The applicant's correct name is "),
-            seg(name, true),
+            seg(name),
             seg(`. The name ${v1} appearing in various documents belongs to one and the same person.`),
           ];
   return (
@@ -1583,14 +1583,14 @@ function paragraphBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
           ...identitySegs(ctx),
           seg(", তাঁহার "),
           seg("স্থায়ী ঠিকানাঃ", true),
-          seg(" "), seg(permanentAddress(ctx), true), seg("।"),
+          seg(" "), seg(permanentAddress(ctx)), seg("।"),
         ]
       : [
           seg("This is to certify that "),
           ...identitySegs(ctx),
           seg(", "),
-          seg("permanent address:"),
-          seg(" "), seg(permanentAddress(ctx), true), seg("."),
+          seg("permanent address:", true),
+          seg(" "), seg(permanentAddress(ctx)), seg("."),
         ];
     return (
       <>
@@ -1614,7 +1614,7 @@ function paragraphBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
           ...identitySegs(ctx),
           seg(", তাঁহার "),
           seg("স্থায়ী ঠিকানাঃ", true),
-          seg(" "), seg(permanentAddress(ctx), true), seg("। "),
+          seg(" "), seg(permanentAddress(ctx)), seg("। "),
           seg("বর্তমান ঠিকানাঃ", true),
           seg(` ${presentAddress(ctx)}। তিনি পাসপোর্টের জন্য আবেদন করেছেন${purpose ? ` (উদ্দেশ্যঃ ${purpose})` : ""}। তাঁহার বিরুদ্ধে কোনো ফৌজদারি অভিযোগ জানা নাই। তাঁহাকে পাসপোর্ট প্রদানে এই কার্যালয়ের কোনো আপত্তি নাই।`),
         ]
@@ -1622,9 +1622,9 @@ function paragraphBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
           seg("This is to recommend that "),
           ...identitySegs(ctx),
           seg(", "),
-          seg("permanent address:"),
-          seg(" "), seg(permanentAddress(ctx), true), seg(". "),
-          seg("Present address:"),
+          seg("permanent address:", true),
+          seg(" "), seg(permanentAddress(ctx)), seg(". "),
+          seg("Present address:", true),
           seg(` ${presentAddress(ctx)}. The person has applied for a passport${purpose ? ` (purpose: ${purpose})` : ""}. No criminal complaint is known against the person. This office has no objection to a passport being issued to the person.`),
         ];
     return (
@@ -1674,7 +1674,7 @@ function paragraphBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
         ...identitySegs(ctx),
         seg(", তাঁহার "),
         seg("স্থায়ী ঠিকানাঃ", true),
-        seg(" "), seg(permanentAddress(ctx), true), seg("।"),
+        seg(" "), seg(permanentAddress(ctx)), seg("।"),
         ...(extras ? [seg(` ${extras}`)] : []),
         ...(attestation ? [seg(` ${attestation}`)] : []),
       ]
@@ -1682,8 +1682,8 @@ function paragraphBody(ctx: DocContext, serviceNo: number, base: CertFamily) {
         seg("This is to certify that "),
         ...identitySegs(ctx),
         seg(", "),
-        seg("permanent address:"),
-        seg(" "), seg(permanentAddress(ctx), true), seg("."),
+        seg("permanent address:", true),
+        seg(" "), seg(permanentAddress(ctx)), seg("."),
         ...(extras ? [seg(` ${extras}`)] : []),
         ...(attestation ? [seg(` ${attestation}`)] : []),
       ];
@@ -1995,8 +1995,8 @@ function LicenceNoLine({ ctx, base }: { ctx: DocContext; base: CertFamily }) {
       <Text style={{ marginRight: 8, fontSize: 11, fontWeight: 700 }}>
         <Runs segs={[seg(bn ? "লাইসেন্স নং:" : "Licence No:")]} base={base} bold />
       </Text>
-      <Text style={{ fontSize: 11, fontWeight: 700 }}>
-        <Runs segs={[seg(text(input.payload.transport_license_no))]} base={base} bold />
+      <Text style={{ fontSize: 11 }}>
+        <Runs segs={[seg(text(input.payload.transport_license_no))]} base={base} />
       </Text>
     </View>
   );
@@ -2540,14 +2540,10 @@ function tradeLicenceBody(ctx: DocContext, base: CertFamily) {
       >
         <Runs
           segs={[
-            seg(
-              bn
-                ? `আবেদনকারী/মালিকঃ ${text(input.citizen.full_name_bn)}`
-                : `Applicant/Proprietor: ${text(input.citizen.full_name_en)}`,
-            ),
+            seg(bn ? "আবেদনকারী/মালিকঃ " : "Applicant/Proprietor: ", true),
+            seg(text(bn ? input.citizen.full_name_bn : input.citizen.full_name_en)),
           ]}
           base={base}
-          bold
         />
       </Text>
       <Text
