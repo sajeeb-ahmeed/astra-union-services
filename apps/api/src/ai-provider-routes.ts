@@ -6,6 +6,7 @@ import { encryptAiText } from "./ai-crypto.js";
 import {
   AI_PROVIDER_KEY_SCOPE,
   AI_PROVIDER_KINDS,
+  AI_PROVIDER_PRESETS,
   aiProviderStatus,
   envProviderHealth,
   probeAiSlot,
@@ -98,6 +99,13 @@ aiProviderRouter.get(
       slots,
       answeredLast24h: answeredBy,
       maxSlots: MAX_SLOTS,
+      providers: AI_PROVIDER_KINDS.map((kind) => ({
+        kind,
+        baseUrl: AI_PROVIDER_PRESETS[kind]?.baseUrl ?? null,
+        defaultModel: AI_PROVIDER_PRESETS[kind]?.model ?? null,
+        free: Boolean(AI_PROVIDER_PRESETS[kind]?.free),
+        localOnly: Boolean(AI_PROVIDER_PRESETS[kind]?.localOnly),
+      })),
     });
   }),
 );

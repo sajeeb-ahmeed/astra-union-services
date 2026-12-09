@@ -506,6 +506,9 @@ function buildVerifiedContactActions(
   snapshot: AiGroundingSnapshot,
   mode: AiResponseMode,
 ): AiContactAction[] {
+  // Small talk gets no contact/offices chips (Md live QA 2026-12-09:
+  // irrelevant /offices chip under casual replies).
+  if (mode === "casual") return [];
   const actions: AiContactAction[] = [];
   if (snapshot.supportContact.phone) {
     const tel = snapshot.supportContact.phone.replace(/[^\d+]/g, "");
@@ -1139,6 +1142,7 @@ async function handleChatTurn(input: {
       sessionId,
       reply: blockedReply,
       replyLanguage: lang,
+      replyLanguageMode: languageMode,
       responseMode: "fact" as AiResponseMode,
       confidence: {
         level: "high",
@@ -1195,6 +1199,7 @@ async function handleChatTurn(input: {
       sessionId,
       reply,
       replyLanguage: lang,
+      replyLanguageMode: languageMode,
       responseMode: mode,
       confidence: {
         level: "high",
@@ -1213,6 +1218,14 @@ async function handleChatTurn(input: {
     };
   };
   const guide: AiSourceBadge = { kind: "service_guide", labelBn: "সহায়িকা — সাধারণ তথ্য", labelEn: "Sohayika — general information" };
+  // Md live QA 2026-12-09: after a provider-error turn, "accha" answered the
+  // failed name question late instead of acking. A pure ack/greeting/doing/
+  // farewell turn is answered as itself; confused/clarify keep the pending
+  // question so it can be re-explained.
+  if (pendingUnanswered) {
+    const k = classifyCasual(body.message);
+    if (k === "ack" || k === "farewell" || k === "doing" || isPureGreeting(body.message)) pendingUnanswered = null;
+  }
   if (!pendingUnanswered && isPureGreeting(body.message))
     return quickReply(
       greetingReply(lang, sessionMemory.preferredName ?? null, seed, body.message, languageMode),
@@ -1337,6 +1350,7 @@ async function handleChatTurn(input: {
       sessionId,
       reply: redirectReply,
       replyLanguage: lang,
+      replyLanguageMode: languageMode,
       responseMode: "casual" as AiResponseMode,
       confidence: buildConfidenceMeta({
         mode: "casual",
@@ -1583,7 +1597,9 @@ async function handleChatTurn(input: {
   const guardFlags: string[] = [];
 
   if (detResult) {
-    finalReply = empathyPrefix(detectEmotion(body.message), languageMode) + detResult.reply + proactiveNextStep(detResult.kind, languageMode);
+    finalReply = trimTruncatedFragment(
+      empathyPrefix(detectEmotion(body.message), languageMode) + detResult.reply + proactiveNextStep(detResult.kind, languageMode),
+    );
     if (isRepeat(finalReply, previousReplies)) finalReply = varyReply(finalReply, lang, seed + previousReplies.length, languageMode);
     if (isBereavement(body.message) && !previousReplies.some((r) => /সমবেদনা|sorry for your loss/i.test(r))) {
       finalReply = withEmpathy(finalReply, lang);
@@ -1614,6 +1630,7 @@ async function handleChatTurn(input: {
       referencedServices,
       responseMode,
       replyLanguage: lang,
+      replyLanguageMode: languageMode,
       processingDays: primaryService ? (processingDays ?? "NOT_PUBLISHED") : undefined,
       feeFacts: feeFacts ?? undefined,
       feeConflict: feeConflict?.hasConflict ? feeConflict : undefined,
@@ -1691,6 +1708,7 @@ async function handleChatTurn(input: {
         sessionId,
         reply: failureReply,
         replyLanguage: lang,
+      replyLanguageMode: languageMode,
         responseMode,
         confidence: buildConfidenceMeta({
           mode: responseMode,
@@ -1963,6 +1981,7 @@ async function handleChatTurn(input: {
     sessionId,
     reply: finalReply,
     replyLanguage: lang,
+      replyLanguageMode: languageMode,
     languageMode,
     responseMode,
     confidence,

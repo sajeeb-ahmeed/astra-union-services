@@ -66,14 +66,21 @@ export function replyLanguage(message: string, uiLanguage: Lang): Lang {
 export function isPureGreeting(message: string): boolean {
   const m = nfc(message).trim().toLowerCase().replace(/[!?.।,]+/g, " ").trim();
   if (m.length > 40) return false;
-  const greet = /^(আসসালামু আলাইকুম|আসসালামুয়ালাইকুম|সালাম|হ্যালো|হাই|হেলো|নমস্কার|শুভ সকাল|শুভ সন্ধ্যা|শুভ রাত্রি|শুভ দুপুর|hello|hi|hey|salam|assalamu alaikum|good morning|good evening|নমস্তে)(?=$|\s|,)/;
+  const greet = /^(আসসালামু আলাইকুম|আসসালামুয়ালাইকুম|সালাম|হ্যালো|হাই|হেলো|নমস্কার|শুভ সকাল|শুভ সন্ধ্যা|শুভ রাত্রি|শুভ দুপুর|hello|hi|hey|hlw|salam|assalamu alaikum|assalamualaikum|good morning|good evening|নমস্তে)(?=$|\s|,)/;
   const rest = m.replace(greet, "").trim();
-  const smallTalk = /^(কেমন আছো|কেমন আছেন|কেমন আছ|ভালো আছেন|how are you|kemon acho|kemon achen|কি খবর|কী খবর|ধন্যবাদ|dhonnobad|thanks|thank you)?\s*$/;
-  return greet.test(m) ? smallTalk.test(rest) : /^(কেমন আছো|কেমন আছেন|how are you|kemon acho|kemon achen|ধন্যবাদ|dhonnobad|thanks|thank you)\s*$/.test(m);
+  const smallTalk =
+    /^(কেমন আছো|কেমন আছেন|কেমন আছ|ভালো আছো|ভালো আছেন|কেমন আছিস|how are you|kemon acho|kemon achen|kemon aso|kemon asen|valo acho|valo achen|valo aso|valo asen|tumi kemon acho|apni kemon achen|kemon achen apni|apni valo achen|tumi valo acho|valo to|thik acho|vai|bhai|apa|apu|কি খবর|কী খবর|ki khobor|ধন্যবাদ|dhonnobad|dhonnobaad|thanks|thank you|thank u|tnx)?\s*$/;
+  return greet.test(m)
+    ? smallTalk.test(rest)
+    : /^(কেমন আছো|কেমন আছেন|ভালো আছো|ভালো আছেন|how are you|kemon acho|kemon achen|kemon aso|kemon asen|valo acho|valo achen|valo aso|valo asen|tumi kemon acho|apni kemon achen|kemon achen apni|apni valo achen|tumi valo acho|valo to|thik acho|কি খবর|কী খবর|ki khobor|ধন্যবাদ|dhonnobad|dhonnobaad|thanks|thank you|thank u|tnx)\s*$/.test(
+        m,
+      );
 }
 
 export function isIdentityQuestion(message: string): boolean {
-  return /তুমি কে|আপনি কে|তোমার নাম কী|আপনার নাম কী|মানুষ নাকি|রোবট|তুমি কি মানুষ|আপনি কি মানুষ|তুমি কি এআই|তুমি কি ai|are you (a )?(human|bot|robot|real person|ai)|who are you|what are you|tumi ke|apni ke|manush naki/i.test(
+  // Md live 2026-12-09: "tmr name ki" fell to a failing provider. Word
+  // boundaries matter: "tumi kemon acho" must NOT match "tumi ke".
+  return /(তুমি কে|আপনি কে|কে তুমি|তোমার নাম (কি|কী)|আপনার নাম (কি|কী)|নাম (কি|কী)|মানুষ নাকি|রোবট|তুমি কি মানুষ|আপনি কি মানুষ|তুমি কি এআই|পরিচয় দাও|আপনার পরিচয়)(?=$|[\s?।!,])|\b(tumi ke|apni ke|ke tumi|tmr name ki|tmr nam ki|tomar name ki|tomar nam ki|apnar nam ki|apnar name ki|nam ki|name ki|tumi ki manush|tumi ki ai|tumi ki robot|apnar porichoy|porichoy dao|manush naki)\b|\b(are you (a )?(human|bot|robot|real person|ai)|who are you|what are you|what is your name|whats your name|your name)\b/i.test(
     nfc(message),
   );
 }
@@ -88,8 +95,8 @@ export type ReplyMode = "bn" | "en" | "banglish";
 export function greetingReply(lang: Lang, name: string | null, seed: number, message = "", mode?: ReplyMode): string {
   const m = nfc(message).toLowerCase();
   const salam = /সালাম|salam|আসসালাম/.test(m);
-  const askedHow = /কেমন|how are|kemon|কী খবর|কি খবর/.test(m);
-  const thanks = /ধন্যবাদ|dhonnobad|thanks|thank you/.test(m) && !salam && !askedHow;
+  const askedHow = /কেমন|how are|kemon|কী খবর|কি খবর|ki khobor|valo (acho|achen|aso|asen)|ভালো (আছো|আছেন)/.test(m);
+  const thanks = /ধন্যবাদ|dhonnobad|dhonnobaad|thanks|thank you|thank u|\btnx\b/.test(m) && !salam && !askedHow;
   if (mode === "banglish") {
     if (thanks) return `${name ? `${name}, ` : ""}apnake-o dhonnobad! Ar kichu janar thakle nirdidhay jiggesh korun.`;
     const open = salam ? "Wa alaikum assalam!" : pick(["Hello!", "Shubhechha!", "Apnake shagotom!"], seed);
@@ -134,7 +141,7 @@ export function greetingReply(lang: Lang, name: string | null, seed: number, mes
 
 export function identityReply(lang: Lang, mode?: ReplyMode): string {
   if (mode === "banglish")
-    return "Ami Sohayika, ekta AI sohokari — manush noi. Union Parishad-er service, fee, kagojpotro ar abedoner obostha janate sahajjo kori. Bolun, kon service niye jante chan?";
+    return "Amar nam Sohayika AI — ami ekta AI sohokari, manush noi. Union Parishad-er service, fee, kagojpotro ar abedoner obostha janate sahajjo kori. Bolun, kon service niye jante chan?";
   return lang === "bn"
     ? "আমি সহায়িকা, একটি AI সহকারী — মানুষ নই। ইউনিয়ন পরিষদের সেবা, ফি, কাগজপত্র ও আবেদনের অবস্থা জানাতে সাহায্য করি। বলুন, কোন সেবা নিয়ে জানতে চান?"
     : "I'm Sohayika, an AI assistant — not a human. I help with Union Parishad services, fees, documents and application status. Which service would you like to know about?";
@@ -148,7 +155,7 @@ export function identityReply(lang: Lang, mode?: ReplyMode): string {
 /* same line twice in a row (seed rotates with the reply count).      */
 /* ------------------------------------------------------------------ */
 
-export type CasualKind = "wellbeing" | "confused" | "clarify" | "ack";
+export type CasualKind = "wellbeing" | "confused" | "clarify" | "ack" | "doing" | "farewell" | "continue";
 
 const CASUAL_DOMAIN =
   /fee|sonod|abedon|kagoj|certificate|document|apply|application|office|verify|nid|passport|ফি|সনদ|আবেদন|কাগজ|অফিস|যাচাই/i;
@@ -158,16 +165,24 @@ export function classifyCasual(message: string): CasualKind | null {
   const m = nfc(message).trim().toLowerCase().replace(/[!?।,.'’]+/g, " ").replace(/\s+/g, " ").trim();
   if (!m || m.length > 48 || CASUAL_DOMAIN.test(m)) return null;
   if (
-    /^(bujhi na|bujhi nai|bujhlam na|bujhte parchi na|bujhte parlam na|bujhte parini|বুঝি না|বুঝলাম না|বুঝতে পারছি না|বুঝতে পারলাম না|i don t understand|i do not understand|don t understand|not understand|i m confused|confused)$/.test(m)
+    /^(bujhi na|bujhi nai|na bujhi nai|bujhlam na|bujhte parchi na|bujhte parlam na|bujhte parini|বুঝি না|বুঝলাম না|বুঝতে পারছি না|বুঝতে পারলাম না|i don t understand|i do not understand|don t understand|not understand|i m confused|confused)$/.test(m)
   )
     return "confused";
   if (/^(mane|mane ki|মানে|মানে কি|মানে কী|what do you mean|meaning|ortho ki|অর্থ কি|অর্থ কী)$/.test(m)) return "clarify";
+  // "ki koro" family incl. typo variants (Md live 2026-12-09: "kim koro"
+  // got an English template, "ki kro" fell through to a failing provider).
   if (
-    /^(valo achi|bhalo achi|ami valo achi|ami bhalo achi|valo achi alhamdulillah|alhamdulillah valo achi|ভালো আছি|আমি ভালো আছি|ভালো আছি আলহামদুলিল্লাহ|i am fine|i m fine|i am well|i m well|i am good|i m good|fine|valo|bhalo|ভালো)$/.test(m)
+    /^(ki koro|kim koro|ki kro|ki korcho|ki koren|ki korchen|ki koros|kire ki koros|kire ki korcho|tumi ki koro|tumi ki korcho|apni ki koren|apni ki korchen|acho|asen|tumi acho|apni achen|কি করো|কী করো|কি করছো|কী করছো|কি করছেন|কী করছেন|তুমি কি করো|আপনি কি করছেন|what are you doing|what r u doing|wyd)$/.test(m)
+  )
+    return "doing";
+  if (/^(aro bolo|tarpor|ar ki|ki bolo|bolo|shuno|suncho|then|so|go on|continue|আরো বলো|তারপর|আর কি|শুনছো)$/.test(m)) return "continue";
+  if (/^(bye|goodbye|allah hafez|allah hafiz|biday|বিদায়|আল্লাহ হাফেজ|খোদা হাফেজ|khuda hafez|see you)$/.test(m)) return "farewell";
+  if (
+    /^(valo achi|bhalo achi|ami valo achi|ami bhalo achi|ami valo|valo achi tumi|valo achi alhamdulillah|alhamdulillah valo achi|kharap achi|valo nai|mon valo nai|shorir valo|ভালো আছি|আমি ভালো আছি|ভালো আছি আলহামদুলিল্লাহ|খারাপ আছি|ভালো নাই|i am fine|i m fine|i am well|i m well|i am good|i m good|fine|valo|bhalo|ভালো)$/.test(m)
   )
     return "wellbeing";
   if (
-    /^(accha|acha|আচ্ছা|hmm+|ok|okay|thik ache|thikache|ঠিক আছে|bujhlam|বুঝলাম|ji|জি|hae|ha|হ্যাঁ|yes|accha thik ache|accha bujhlam|oh accha|o accha|আচ্ছা ঠিক আছে|আচ্ছা বুঝলাম)$/.test(m)
+    /^(accha|acha|আচ্ছা|hmm+|ok|okay|thik ache|thikache|ঠিক আছে|bujhlam|বুঝলাম|ji|জি|hae|ha|হ্যাঁ|yes|accha thik ache|accha bujhlam|oh accha|o accha|আচ্ছা ঠিক আছে|আচ্ছা বুঝলাম|bujhsi|bujhte parsi|oh|ooo|clear|hmm bujhlam|accha accha|okay bujhlam|ji accha|ha bujhlam|sorry)$/.test(m)
   )
     return "ack";
   return null;
@@ -182,6 +197,42 @@ export function casualReply(
 ): string {
   const prefix = name ? `${name}, ` : "";
   if (mode === "banglish") {
+    if (kind === "continue")
+      return (
+        prefix +
+        pick(
+          [
+            "accha, bolchi — bolun kon service niye jante chan, fee naki kagojpotro?",
+            "hmm, shunchi. Kon bishoy-ta niye bolbo bolun?",
+            "bolun, ami shunchi — kon sonod ba service-er kotha bolchilen?",
+          ],
+          seed,
+        )
+      );
+    if (kind === "doing")
+      return (
+        prefix +
+        pick(
+          [
+            "ami ekhon apnar sathei kotha bolchi! Bolun, kon service niye help lagbe?",
+            "ei to, apnar jonno opekkha korchilam. Ki niye jante chan bolun?",
+            "ami Sohayika, ekhanei achi — sonod, fee ba abedon niye kichu janar thakle bolben.",
+          ],
+          seed,
+        )
+      );
+    if (kind === "farewell")
+      return (
+        prefix +
+        pick(
+          [
+            "allah hafez! Dorkar hole abar ashben, ami ekhanei thakbo.",
+            "biday! Valo thakben — kono service niye help lagle abar jiggesh korben.",
+            "accha, allah hafez. Asha kori sahajjo korte perechi!",
+          ],
+          seed,
+        )
+      );
     if (kind === "wellbeing")
       return (
         prefix +
@@ -231,6 +282,42 @@ export function casualReply(
     );
   }
   if (mode === "en") {
+    if (kind === "continue")
+      return (
+        prefix +
+        pick(
+          [
+            "sure — tell me which service you'd like to know about, its fee or its documents?",
+            "I'm listening. Which topic shall I explain?",
+            "go on, I'm listening — which certificate or service were you asking about?",
+          ],
+          seed,
+        )
+      );
+    if (kind === "doing")
+      return (
+        prefix +
+        pick(
+          [
+            "I'm right here talking with you! Which service can I help you with?",
+            "just waiting to help you, actually. What would you like to know?",
+            "I'm Sohayika, here to help with certificates, fees and applications. What do you need?",
+          ],
+          seed,
+        )
+      );
+    if (kind === "farewell")
+      return (
+        prefix +
+        pick(
+          [
+            "goodbye! Come back any time you need help — I'll be here.",
+            "bye for now, take care! Ask me again whenever you need a service.",
+            "alright, goodbye. I hope I could help!",
+          ],
+          seed,
+        )
+      );
     if (kind === "wellbeing")
       return (
         prefix +
@@ -275,6 +362,42 @@ export function casualReply(
       )
     );
   }
+  if (kind === "continue")
+    return (
+      prefix +
+      pick(
+        [
+          "আচ্ছা, বলছি — বলুন কোন সেবা নিয়ে জানতে চান, ফি নাকি কাগজপত্র?",
+          "হুম, শুনছি। কোন বিষয়টা নিয়ে বলবো বলুন?",
+          "বলুন, আমি শুনছি — কোন সনদ বা সেবার কথা বলছিলেন?",
+        ],
+        seed,
+      )
+    );
+  if (kind === "doing")
+    return (
+      prefix +
+      pick(
+        [
+          "আমি এখন আপনার সঙ্গেই কথা বলছি! বলুন, কোন সেবা নিয়ে সাহায্য লাগবে?",
+          "এই তো, আপনার জন্যই অপেক্ষা করছিলাম। কী নিয়ে জানতে চান বলুন?",
+          "আমি সহায়িকা, এখানেই আছি — সনদ, ফি বা আবেদন নিয়ে কিছু জানার থাকলে বলবেন।",
+        ],
+        seed,
+      )
+    );
+  if (kind === "farewell")
+    return (
+      prefix +
+      pick(
+        [
+          "আল্লাহ হাফেজ! দরকার হলে আবার আসবেন, আমি এখানেই থাকবো।",
+          "বিদায়! ভালো থাকবেন — কোনো সেবা নিয়ে সাহায্য লাগলে আবার জিজ্ঞাসা করবেন।",
+          "আচ্ছা, আল্লাহ হাফেজ। আশা করি সাহায্য করতে পেরেছি!",
+        ],
+        seed,
+      )
+    );
   if (kind === "wellbeing")
     return (
       prefix +

@@ -19,20 +19,82 @@
 import { pool } from "./db.js";
 import { decryptAiText } from "./ai-crypto.js";
 
-export type AiProviderKind = "gemini" | "openai" | "anthropic" | "openai_compatible" | "nvidia" | "groq";
+export type AiProviderKind =
+  | "gemini"
+  | "openai"
+  | "anthropic"
+  | "openai_compatible"
+  | "nvidia"
+  | "groq"
+  | "openrouter"
+  | "opencode"
+  | "cloudflare"
+  | "sambanova"
+  | "zai"
+  | "cohere"
+  | "mistral"
+  | "cerebras"
+  | "vercel"
+  | "alibaba"
+  | "ollama"
+  | "lmstudio";
 
 export type AiChatTurn = {
   role: "user" | "assistant";
   content: string;
 };
 
-export const AI_PROVIDER_KINDS: readonly AiProviderKind[] = ["gemini", "nvidia", "groq", "openai", "anthropic", "openai_compatible"];
+export const AI_PROVIDER_KINDS: readonly AiProviderKind[] = [
+  "gemini",
+  "groq",
+  "openrouter",
+  "opencode",
+  "nvidia",
+  "cerebras",
+  "sambanova",
+  "mistral",
+  "zai",
+  "cohere",
+  "cloudflare",
+  "vercel",
+  "alibaba",
+  "openai",
+  "anthropic",
+  "ollama",
+  "lmstudio",
+  "openai_compatible",
+];
 
-/** Named presets (Md 2026-12-09: Gemini + NVIDIA + OpenAI, multiple fallback,
- * free-first). NVIDIA NIM and Groq speak the OpenAI-compatible API. */
-export const AI_PROVIDER_PRESETS: Partial<Record<AiProviderKind, { baseUrl: string; model: string }>> = {
-  nvidia: { baseUrl: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct" },
-  groq: { baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+/**
+ * Named presets (Md 2026-12-09: the owner dashboard must offer every provider
+ * he uses, free-first, not just three). All of these speak the
+ * OpenAI-compatible chat API except gemini/anthropic (native kinds, no
+ * preset base URL). `free` = a usable free tier exists at the time of
+ * writing. Cloudflare's base URL is a template: the owner must replace
+ * {account_id} with his Cloudflare account id. Ollama/LM Studio are
+ * local-only presets — production cannot reach the owner's PC, and the
+ * SSRF guard (safeBaseUrl) rejects their localhost base URL in production,
+ * so such a slot/env target is skipped there rather than called.
+ */
+export const AI_PROVIDER_PRESETS: Partial<Record<AiProviderKind, { baseUrl: string; model: string; free?: boolean; localOnly?: boolean }>> = {
+  groq: { baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", free: true },
+  openrouter: { baseUrl: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free", free: true },
+  opencode: { baseUrl: "https://opencode.ai/zen/v1", model: "deepseek-v4.1-flash-free", free: true },
+  nvidia: { baseUrl: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", free: true },
+  cerebras: { baseUrl: "https://api.cerebras.ai/v1", model: "llama-3.3-70b", free: true },
+  sambanova: { baseUrl: "https://api.sambanova.ai/v1", model: "Meta-Llama-3.3-70B-Instruct" },
+  mistral: { baseUrl: "https://api.mistral.ai/v1", model: "mistral-small-latest" },
+  zai: { baseUrl: "https://api.z.ai/api/paas/v4", model: "glm-4.5-flash", free: true },
+  cohere: { baseUrl: "https://api.cohere.com/compatibility/v1", model: "command-r7b-12-2024", free: true },
+  cloudflare: {
+    baseUrl: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+    model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    free: true,
+  },
+  vercel: { baseUrl: "https://ai-gateway.vercel.sh/v1", model: "openai/gpt-4o-mini" },
+  alibaba: { baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", model: "qwen-plus" },
+  ollama: { baseUrl: "http://localhost:11434/v1", model: "llama3.1", localOnly: true },
+  lmstudio: { baseUrl: "http://localhost:1234/v1", model: "local-model", localOnly: true },
 };
 
 const DEFAULT_MODELS: Record<AiProviderKind, string> = {
@@ -42,6 +104,43 @@ const DEFAULT_MODELS: Record<AiProviderKind, string> = {
   openai_compatible: "gpt-4o-mini",
   nvidia: "meta/llama-3.3-70b-instruct",
   groq: "llama-3.3-70b-versatile",
+  openrouter: "meta-llama/llama-3.3-70b-instruct:free",
+  opencode: "deepseek-v4.1-flash-free",
+  cloudflare: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+  sambanova: "Meta-Llama-3.3-70B-Instruct",
+  zai: "glm-4.5-flash",
+  cohere: "command-r7b-12-2024",
+  mistral: "mistral-small-latest",
+  cerebras: "llama-3.3-70b",
+  vercel: "openai/gpt-4o-mini",
+  alibaba: "qwen-plus",
+  ollama: "llama3.1",
+  lmstudio: "local-model",
+};
+
+/** Friendly env/dashboard aliases → canonical kind (AI_PROVIDER=opencode etc.). */
+const PROVIDER_ALIASES: Record<string, AiProviderKind> = {
+  "groqcloud": "groq",
+  "opencode-zen": "opencode",
+  "opencode-console": "opencode",
+  "zen": "opencode",
+  "workers-ai": "cloudflare",
+  "cloudflare-workers-ai": "cloudflare",
+  "z.ai": "zai",
+  "zhipu": "zai",
+  "dashscope": "alibaba",
+  "alibaba-model-studio": "alibaba",
+  "qwen": "alibaba",
+  "vercel-ai-gateway": "vercel",
+  "ai-gateway": "vercel",
+  "nvidia-nim": "nvidia",
+  "nim": "nvidia",
+  "google": "gemini",
+  "google-gemini": "gemini",
+  "claude": "anthropic",
+  "custom": "openai_compatible",
+  "hermes": "openai_compatible",
+  "lm-studio": "lmstudio",
 };
 
 /** AAD scope for slot keys (encryptAiText / decryptAiText). */
@@ -66,11 +165,14 @@ function codedError(code: string, message: string, extra: Record<string, unknown
   return Object.assign(new Error(message), { code, ...extra });
 }
 
-function normalizedProvider(raw: unknown): AiProviderKind | null {
+export function normalizedProvider(raw: unknown): AiProviderKind | null {
   const v = String(raw ?? "")
     .trim()
-    .toLowerCase();
-  return (AI_PROVIDER_KINDS as readonly string[]).includes(v) ? (v as AiProviderKind) : null;
+    .toLowerCase()
+    .replace(/[_\s]+/g, "-");
+  if ((AI_PROVIDER_KINDS as readonly string[]).includes(v)) return v as AiProviderKind;
+  if ((AI_PROVIDER_KINDS as readonly string[]).includes(v.replace(/-/g, "_"))) return v.replace(/-/g, "_") as AiProviderKind;
+  return PROVIDER_ALIASES[v] ?? null;
 }
 
 function hostOf(url: string): string {
@@ -86,18 +188,30 @@ function timeoutMs(): number {
   return Number.isFinite(parsed) && parsed >= 1000 && parsed <= 60_000 ? Math.floor(parsed) : 20_000;
 }
 
+/** Loopback / private / link-local / internal-suffix host (SSRF guard). */
+function isPrivateHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return true;
+  if (h.includes(":") && (h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:"))) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 127 || a === 10 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
 /**
  * A provider base URL is accepted only as http(s); in production only https
- * and never a loopback host (no server-side request to internal services).
+ * and never a loopback/private/internal host (no server-side request to
+ * internal services — local Ollama/LM Studio presets are therefore skipped
+ * in production, where the server cannot reach the owner's PC anyway).
  */
 export function safeBaseUrl(rawInput: unknown): string | null {
   const raw = String(rawInput ?? "").trim();
   if (!raw) return null;
   try {
     const parsed = new URL(raw);
-    const isLocal = parsed.hostname === "127.0.0.1" || parsed.hostname === "::1" || parsed.hostname === "localhost";
     if (process.env.NODE_ENV === "production") {
-      if (parsed.protocol !== "https:" || isLocal) return null;
+      if (parsed.protocol !== "https:" || isPrivateHost(parsed.hostname)) return null;
     } else if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
       return null;
     }
@@ -113,7 +227,7 @@ function envTarget(suffix = ""): AiTarget | null {
   const apiKey = String(process.env[`AI_API_KEY${suffix}`] ?? "").trim();
   if (!provider || !apiKey) return null;
   const preset = AI_PROVIDER_PRESETS[provider];
-  const baseUrl = safeBaseUrl(process.env[`AI_BASE_URL${suffix}`]) ?? preset?.baseUrl ?? null;
+  const baseUrl = safeBaseUrl(process.env[`AI_BASE_URL${suffix}`]) ?? safeBaseUrl(preset?.baseUrl) ?? null;
   if ((provider === "openai_compatible" || preset) && !baseUrl) return null;
   const model = String(process.env[`AI_MODEL${suffix}`] ?? "").trim() || DEFAULT_MODELS[provider];
   return {
@@ -196,8 +310,8 @@ export async function aiProviderChain(opts: { requireVision?: boolean } = {}): P
     const provider = normalizedProvider(r.provider);
     const apiKey = decryptAiText(AI_PROVIDER_KEY_SCOPE, r.key_cipher);
     if (!provider || !apiKey) continue;
-    const baseUrl = safeBaseUrl(r.base_url) ?? AI_PROVIDER_PRESETS[provider]?.baseUrl ?? null;
-    if (provider === "openai_compatible" && !baseUrl) continue;
+    const baseUrl = safeBaseUrl(r.base_url) ?? safeBaseUrl(AI_PROVIDER_PRESETS[provider]?.baseUrl) ?? null;
+    if ((provider === "openai_compatible" || AI_PROVIDER_PRESETS[provider]) && !baseUrl) continue;
     const t: AiTarget = {
       source: "slot",
       id: r.id,
