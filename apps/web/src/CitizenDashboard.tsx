@@ -73,6 +73,14 @@ export function CitizenDashboard({
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [coverage, setCoverage] = useState<any>(null);
   const [modalService, setModalService] = useState<any | null>(null);
+  useEffect(() => {
+    if (!modalService) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModalService(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modalService]);
 
   useEffect(() => {
     if (!citizen?.id) return;

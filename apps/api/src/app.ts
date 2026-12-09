@@ -753,8 +753,23 @@ app.get(
     res.json({
       items: serviceCatalog.map((s) => {
         const ctrl = ctrlMap.get(Number(s.service_no));
+        // API-C2 (audit): capture metadata is internal reference data —
+        // never ship it (or the 91%-of-payload forms array) publicly.
+        const {
+          forms: _forms,
+          evidence_file: _evidenceFile,
+          limit: _limit,
+          evidence_limit: _evidenceLimit,
+          initial_form_path_pattern: _initialFormPath,
+          initial_form_path_family: _initialFormPathFamily,
+          initial_form_family: _initialFormFamily,
+          field_group_codes: _fieldGroupCodes,
+          service_specific_visible_field_names: _visibleFieldNames,
+          form_count: _formCount,
+          ...publicService
+        } = s as unknown as Record<string, unknown>;
         return {
-          ...s,
+          ...publicService,
           stage: "operational_demo",
           enabled: ctrl ? ctrl.enabled : true,
           // R30 (2026-12-08): no 7-day fallback — a service with no control
@@ -903,11 +918,12 @@ app.post(
     const computedSha256 = digest(bytes);
     const matchedLanguage =
       computedSha256 === holder.pdf_sha256 ? "bn" : computedSha256 === holder.pdf_en_sha256 ? "en" : null;
+    // Md, 2026-12-08: do not hand the stored hashes back publicly; the
+    // match verdict is the public answer.
     res.json({
       match: matchedLanguage !== null,
       matchedLanguage,
       computedSha256,
-      storedSha256: { bn: holder.pdf_sha256 ?? null, en: holder.pdf_en_sha256 ?? null },
     });
   }),
 );
@@ -928,10 +944,9 @@ async function verifyHolder(tokenDigest: string | null, number: string | null) {
     fatherNameEn: h?.father_name_en ?? null,
     nidMasked: h?.nid_hint ?? null,
     mobileMasked: maskMobile(h?.contact_mobile),
-    // QA Fix 3 (C-3): the stored content hashes, published so a presented
-    // copy can be compared (see POST /public/verify-pdf).
-    pdfSha256: h?.pdf_sha256 ?? null,
-    pdfEnSha256: h?.pdf_en_sha256 ?? null,
+    // Md, 2026-12-08: PDF hashes are no longer published in the public
+    // verify response or shown in the verify details. They remain stored
+    // server-side for POST /public/verify-pdf copy comparison.
   };
 }
 /** "01912342420" -> "019****2420": the first three and last four digits only. */
@@ -1111,6 +1126,9 @@ app.use("/api/v1", publicMfaRouter);
 app.use(
   "/api/v1",
   (req: Req, res: express.Response, next: express.NextFunction) => {
+    // AUDIT-A01: set when the middleware itself answered (login redirect),
+    // so the .then below does not also call next() into a sent response.
+    let answered = false;
     (async () => {
       // S-005: the cookie name is __Host-astra_session in production.
       const cookieName = sessionCookieName();
@@ -1129,6 +1147,18 @@ app.use(
         // session still 401s (the client's session-drop logic needs that).
         if (req.method === "GET" && req.path.replace(/\/+$/, "").toLowerCase() === "/auth/me")
           return;
+        // AUDIT-A01: a browser navigation (address-bar paste, bookmark, or a
+        // download link opened without the session cookie) must land on the
+        // sign-in page, never on raw 401 JSON. Fetch/XHR callers do not send
+        // Accept: text/html, so API clients keep the JSON error contract.
+        if (
+          req.method === "GET" &&
+          String(req.headers.accept || "").includes("text/html")
+        ) {
+          answered = true;
+          res.redirect(302, "/login");
+          return;
+        }
         fail(401, "LOGIN_REQUIRED", "Sign in required.");
       }
       const tokenHash = digest(token);
@@ -1183,7 +1213,9 @@ app.use(
         if (req.header("Origin") && req.header("Origin") !== publicOrigin)
           fail(403, "ORIGIN_DENIED", "Request origin is not allowed.");
       }
-    })().then(() => next(), next);
+    })().then(() => {
+      if (!answered) next();
+    }, next);
   },
 );
 app.use("/api/v1", managementRouter);
@@ -2074,12 +2106,44 @@ app.get(
           // waiting chip must never render on an issued row); the join is
           // 1:0/1 (UNIQUE tenant_id,application_id), so the count below
           // is unaffected. W-015: charter deadline columns feed the overdue chip.
-          `SELECT a.*,cert.issued_at AS certificate_issued_at,EXISTS(SELECT 1 FROM renewal_links l WHERE l.tenant_id=a.tenant_id AND l.application_id=a.id) AS is_renewal,${CHARTER_DEADLINE_COLUMNS} ${from} ORDER BY ${orderBy} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+          `SELECT a.*,c.full_name_bn AS citizen_name_bn,c.full_name_en AS citizen_name_en,cert.issued_at AS certificate_issued_at,cert.id AS certificate_id,cert.number AS certificate_number,cert.status AS certificate_status,(cert.pdf_en IS NOT NULL) AS certificate_has_pdf_en,EXISTS(SELECT 1 FROM renewal_links l WHERE l.tenant_id=a.tenant_id AND l.application_id=a.id) AS is_renewal,${CHARTER_DEADLINE_COLUMNS} ${from} ORDER BY ${orderBy} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
           [...values, pageSize, (page - 1) * pageSize],
         )
       ).rows.map((r: any) => {
-        const row = camelRow(r);
-        return { ...row, ...charterDeadline(row) };
+        const row = camelRow(r) as any;
+        // AUDIT-A02: the Certificate Download Center reads
+        // item.certificate.{id,number,status} for its Bangla/English PDF
+        // buttons and revocation state, but the list never sent a
+        // certificate object — issued rows showed no PDF buttons and a
+        // false "Revoked" label. Send the summary the UI contract expects
+        // (never the PDF bytes or verification token).
+        const certificate = row.certificateId
+          ? {
+              id: row.certificateId,
+              number: row.certificateNumber,
+              status: row.certificateStatus,
+              pdfUrl: `/api/v1/certificates/${row.certificateId}/pdf`,
+              pdfUrlEn: row.certificateHasPdfEn
+                ? `/api/v1/certificates/${row.certificateId}/pdf?lang=en`
+                : null,
+            }
+          : null;
+        delete row.certificateId;
+        delete row.certificateNumber;
+        delete row.certificateStatus;
+        delete row.certificateHasPdfEn;
+        // AUDIT-SA03/SA04: rows carry the citizen and service names
+        // directly. The web used to look the citizen up in a 100-row
+        // citizens page (older citizens rendered as "—") and the
+        // download center fell back to "Service #N".
+        const svc = serviceCatalog.find((x) => x.service_no === row.serviceNo);
+        return {
+          ...row,
+          certificate,
+          serviceNameBn: svc?.name_bn ?? null,
+          serviceNameEn: svc?.name_en ?? null,
+          ...charterDeadline(row),
+        };
       });
       const total = (
         await db.query(`SELECT count(*)::int total ${from}`, values)

@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { api, adoptSession, clearSessionToken } from "./api.js";
+import {
+  api,
+  adoptSession,
+  clearSessionToken,
+} from "./api.js";
 import { t, tx, choose, useLanguage } from "./i18n.js";
 const PublicPortal = lazyWithRetry(() => import("./PublicPortal.js"), (module) => module.PublicPortal);
 import { VERIFY_SEO } from "./seo/service-seo.js";
@@ -10,13 +14,15 @@ import { applicationStatusMeta } from "./ui/kit.js";
 import { formatDateTime, localDigits } from "./ui/fmt.js";
 import { AsyncPanel, LoadingPanel, lazyWithRetry } from "./AsyncPanel.js";
 import { installPublicLinkInterceptor } from "./navigate.js";
-import { MfaChallenge, type MfaLoginChallenge } from "./MfaChallenge.js";
+import type { MfaLoginChallenge } from "./MfaChallenge.js";
 import "./fonts.css";
 import "./style.css";
 import "./du-auth.css";
 
 // Authenticated workflows and form history are downloaded only after a valid session.
 const WorkspaceApp = lazyWithRetry(() => import("./WorkspaceApp.js"), (module) => module.WorkspaceApp);
+// AUDIT perf: MFA challenge is rare-path; keep it out of the public entry bundle.
+const MfaChallenge = lazyWithRetry(() => import("./MfaChallenge.js"), (module) => module.MfaChallenge);
 const returnedApplication =
   location.pathname === "/payments/return"
     ? new URLSearchParams(location.search).get("applicationId")
@@ -181,10 +187,10 @@ function CertificateVerification({
                         ],
                         [{ bn: "জাতীয় পরিচয়পত্র নম্বর", en: "NID number" }, verification.nidMasked ? localDigits(verification.nidMasked, language) : null],
                         [{ bn: "মোবাইল নম্বর", en: "Mobile number" }, verification.mobileMasked ? localDigits(verification.mobileMasked, language) : null],
-                        // QA Fix 3 (C-3): the stored SHA-256 of the issued PDF
-                        // bytes, so a presented copy can be compared.
-                        [{ bn: "সনদের PDF হ্যাশ (SHA-256)", en: "Certificate PDF hash (SHA-256)" }, verification.pdfSha256 ?? null],
-                        [{ bn: "ইংরেজি সনদের PDF হ্যাশ (SHA-256)", en: "English certificate PDF hash (SHA-256)" }, verification.pdfEnSha256 && verification.pdfEnSha256 !== verification.pdfSha256 ? verification.pdfEnSha256 : null],
+                        // Md, 2026-12-08: the PDF hash rows are removed
+                        // from the verify details — citizens do not need
+                        // them. The hashes stay server-side for the
+                        // presented-copy comparison endpoint.
                       ] as Array<[{ bn: string; en: string }, React.ReactNode]>
                     )
                       .filter(([, content]) => content !== null && content !== undefined && content !== "")
@@ -941,6 +947,10 @@ function App() {
   }, []);
   // L-006: plain-anchor safety net — see installPublicLinkInterceptor.
   useEffect(() => installPublicLinkInterceptor(), []);
+  // AUDIT-A01: authenticated download anchors go through fetch so an
+  // absent/expired session cookie can never strand the user on raw
+  // 401 JSON in a new tab — see installDownloadInterceptor in api.ts.
+  useEffect(() => { let off: (() => void) | undefined; void import("./download.js").then((m) => { off = m.installDownloadInterceptor(); }); return () => off?.(); }, []);
   if (barePaymentReturn)
     return (
       <AsyncPanel>

@@ -345,5 +345,10 @@
   "A correction reason is required.": "সংশোধনের কারণ লিখুন।",
   "Say when and where the applicant should come.": "কবে ও কোথায় আসতে হবে তা লিখুন।",
   "A rejection reason is required.": "প্রত্যাখ্যানের কারণ লিখুন।",
-  "A cancellation reason is required.": "বাতিলের কারণ লিখুন।"
+  "A cancellation reason is required.": "বাতিলের কারণ লিখুন।",
+  "Saving…": "সংরক্ষণ হচ্ছে…",
+  "Submitting…": "জমা হচ্ছে…",
+  "Download PDF (English)": "PDF ডাউনলোড (ইংরেজি)",
+  "Previous citizens": "আগের নাগরিকগণ",
+  "Next citizens": "পরের নাগরিকগণ"
 }

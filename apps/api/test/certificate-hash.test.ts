@@ -139,7 +139,9 @@ test("Fix 3: issuance stores the PDF SHA-256 and verify exposes + compares it", 
 
   const verified = await api("GET", `/verify/by-number/${cert.number}`);
   assert.equal(verified.status, 200, JSON.stringify(verified.body));
-  assert.equal(verified.body.pdfSha256, expected, "public verify shows the stored hash");
+  // Md, 2026-12-08: hashes are not published in the public verify response.
+  assert.equal(verified.body.pdfSha256, undefined, "public verify does not publish the PDF hash");
+  assert.equal(verified.body.pdfEnSha256, undefined, "public verify does not publish the English PDF hash");
 
   const good = await api("POST", "/public/verify-pdf", {
     number: cert.number,
@@ -147,6 +149,7 @@ test("Fix 3: issuance stores the PDF SHA-256 and verify exposes + compares it", 
   });
   assert.equal(good.status, 200, JSON.stringify(good.body));
   assert.equal(good.body.match, true, "the original PDF matches");
+  assert.equal(good.body.storedSha256, undefined, "verify-pdf does not hand back stored hashes");
 
   const tampered = Buffer.from(row.pdf);
   tampered[tampered.length - 1] = tampered[tampered.length - 1] ^ 0xff;

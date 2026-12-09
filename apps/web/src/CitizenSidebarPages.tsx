@@ -522,9 +522,9 @@ export function CitizenHoldingInformationPage({
           <table className="cp-table">
             <thead>
               <tr>
-                <th>{choose({ bn: "হোল্ডিং নং / তারিখ", en: "Holding / Date" })}</th>
-                <th>{choose({ bn: "মালিকের নাম", en: "Owner name" })}</th>
-                <th>{choose({ bn: "ঠিকানা / ভাষা", en: "Address / Language" })}</th>
+                <th>{choose({ bn: "তারিখ", en: "Date" })}</th>
+                <th>{choose({ bn: "নাগরিকের নাম", en: "Citizen name" })}</th>
+                <th>{choose({ bn: "ভাষা", en: "Language" })}</th>
                 <th>{choose({ bn: "কর্ম", en: "Action" })}</th>
               </tr>
             </thead>
@@ -551,7 +551,7 @@ export function CitizenHoldingInformationPage({
                     <td>
                       {language === "bn" ? r.citizenNameBn || "—" : r.citizenNameEn || "—"}
                     </td>
-                    <td>{r.language}</td>
+                    <td>{r.language === "en" ? choose({ bn: "ইংরেজি", en: "English" }) : r.language === "bilingual" ? choose({ bn: "দ্বিভাষিক", en: "Bilingual" }) : choose({ bn: "বাংলা", en: "Bangla" })}</td>
                     <td>
                       <a className="button secondary" href={r.pdfUrl} target="_blank" rel="noreferrer">
                         {choose({ bn: "PDF ডাউনলোড", en: "Download PDF" })}

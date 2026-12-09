@@ -826,6 +826,11 @@ export function AdditionalWorkspace({
                     REVOCATION_REQUESTED: { bn: "সনদ বাতিলের অনুরোধ জমা হয়েছে", en: "Certificate revocation requested" },
                     REVOCATION_REJECTED: { bn: "সনদ বাতিলের অনুরোধ নামঞ্জুর হয়েছে", en: "Revocation request rejected" },
                     CERTIFICATE_ISSUED: { bn: "সনদ ইস্যু হয়েছে", en: "Certificate issued" },
+                    // AUDIT-SA05: the API emits DEMO_CERTIFICATE_ISSUED and
+                    // APPLICATION_CORRECTION_LIMIT; without labels they
+                    // rendered as raw English code words in the Bangla UI.
+                    DEMO_CERTIFICATE_ISSUED: { bn: "সনদ ইস্যু হয়েছে", en: "Certificate issued" },
+                    APPLICATION_CORRECTION_LIMIT: { bn: "সংশোধনের সীমা শেষ হয়েছে", en: "Correction limit reached" },
                     TENANT_CREATED: { bn: "নতুন অফিস তৈরি হয়েছে", en: "Office created" },
                     TENANT_SELF_REGISTERED: { bn: "নতুন ইউনিয়ন নিবন্ধন অনুরোধ", en: "New union registration request" },
                     TENANT_VERIFIED: { bn: "অফিস যাচাই সম্পন্ন হয়েছে", en: "Office verified" },
