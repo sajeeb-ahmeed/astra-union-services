@@ -369,3 +369,24 @@ test("end-to-end: chairman approval under PDF_ENGINE=react-pdf issues a stored, 
   const fonts = await pdfFonts(pdf);
   assert.ok(!fonts.includes("Helvetica"), "stored PDF uses bundled fonts only");
 });
+
+test("assigned studio format respects PDF_ENGINE=react-pdf and Chromium failure falls back (chairman approve crash 9 Dec 2026)", async () => {
+  const { starterDesign } = await import("../src/certificate-studio.js");
+  const input = fixture(12, {
+    studioFormat: { formatId: "assigned-format", version: 3, design: starterDesign() },
+  } as Partial<PdfInput>);
+  const prevExe = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE = "/nonexistent/chromium";
+  try {
+    // Operator chose react-pdf: no browser launch even with a studio format.
+    const pdf1 = await withEngine("react-pdf", () => generatePdf(input));
+    assert.equal(pdf1.subarray(0, 5).toString(), "%PDF-");
+    // Chromium engine but browser dead: fallback renders, never bare-500.
+    const pdf2 = await withEngine("chromium", () => generatePdf(input));
+    assert.equal(pdf2.subarray(0, 5).toString(), "%PDF-");
+  } finally {
+    if (prevExe === undefined) delete process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+    else process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE = prevExe;
+    await closePdfBrowser().catch(() => undefined);
+  }
+});
