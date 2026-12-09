@@ -67,7 +67,7 @@ export const TEMPLATE_V7 = 7;
  * government-certificate paper colour, kept subtle and print-friendly.
  * Both engines and the QR light colour use this one value.
  */
-export const CERT_PAPER_BG = "#FCF9EC";
+export const CERT_PAPER_BG = "#FFFFFF"; // CERT-REALISTIC (Md 9 Dec): samples are white paper, supersedes cream
 
 const escape = (value: unknown) =>
   String(value ?? "").replace(
@@ -3118,7 +3118,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
   // The body then flows full-width under the header. The footer keeps
   // only the verify line, left-aligned at the bottom-left (Md's order
   // 25 Nov 2026 15:21).
-  const headerQr = qrDataUrl ? qrWithEmblem(qrDataUrl, emblemUrl, "qr") : "";
+  const headerQr = ""; // CERT-REALISTIC: QR bottom-left like samples, header left column stays empty spacer
   const formHeader = `<div class="head-row"><div class="head-side">${headerQr}</div><header class="up-head">${emblem}<h1>${escape(ctx.officeName)}</h1><div class="office-address">${escape(ctx.officeAddressLine)}</div><h2 class="doc-title">${escape(title)}</h2></header><div class="head-side head-side-r">${citizenPhotoHtml(input)}</div></div>`;
   const customBodyText = text(bn ? tpl?.bodyBn : tpl?.bodyEn);
   const customFooterText = text(bn ? tpl?.footerBn : tpl?.footerEn);
@@ -3188,7 +3188,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
           // top-left header corner; the foot carries only the verify
           // line — left-aligned at the bottom-left (Md's order 25 Nov
           // 2026 15:21; was centred since QR-MOVE).
-          `${signature}<footer class="doc-foot"><div class="verify-line">${escape(verifyLine)}</div></footer>`;
+          `<div class="foot-row">${qrDataUrl ? qrWithEmblem(qrDataUrl, emblemUrl, "qr") : ""}${signature}</div><footer class="doc-foot"><div class="verify-line">${escape(verifyLine)}</div></footer>`;
   // W-001 (Phase 4, integrated): a demo document says so on its face, in
   // both languages. Official mode stays clean (owner instruction 16 Nov 2026:
   // production output carries no demo content of any kind).
@@ -3221,7 +3221,7 @@ export function renderCertificateHtmlV7(rawInput: PdfInput, qrDataUrl: string): 
 @page{size:${pageSize};margin:${serviceNo === 46 ? "3mm" : isTrade ? "8mm" : "11mm"};background:${CERT_PAPER_BG}}
 *{box-sizing:border-box}
 html,body{background:${CERT_PAPER_BG}}
-${certificateBengaliFontFace()}body{font-family:${certificateBengaliFont().name === "Kalpurush" ? "'Kalpurush'," : ""}'Nirmala UI','Noto Sans Bengali',sans-serif;color:#101418;margin:0;font-size:14.5px;line-height:1.75;font-synthesis:none}
+${certificateBengaliFontFace()}body{font-family:'PT Serif',${certificateBengaliFont().name === "Kalpurush" ? "'Kalpurush'," : "'Noto Serif Bengali',"}serif;color:#000;margin:0;font-size:16px;line-height:1.65;font-synthesis:none}
 .frame{position:fixed;inset:0;border:2.2px solid #1a1a1a;z-index:2;pointer-events:none}
 /* GATE FIX (25 Nov 2026): the second frame line used to be an outline
  * (outline-offset 2.6px outward) — but with inset:0 the outline falls
@@ -3235,9 +3235,9 @@ ${certificateBengaliFontFace()}body{font-family:${certificateBengaliFont().name 
  * visibly thinner (0.38/0.25mm at 200 DPI). 2.2px lines + the 4px inset
  * give a ~0.48mm gap. */
 .frame-inner{position:fixed;inset:4px;border:2.2px solid #1a1a1a;z-index:2;pointer-events:none}
-.seal-wm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:72mm;z-index:0}
+.seal-wm{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:110mm;z-index:0}
 .numline-no{display:flex;align-items:center;gap:2mm}
-.citizen-photo{float:right;width:35mm;height:31mm;object-fit:contain;background:#FCF9EC;border:none;margin:1mm 0 3mm 4mm}
+.citizen-photo{float:right;width:35mm;height:31mm;object-fit:contain;background:#FFFFFF;border:none;margin:1mm 0 3mm 4mm}
 .citizen-photo.tl-photo{float:none;flex:none;margin:0}
 .tcard{display:flex;gap:3mm;align-items:flex-start;padding:1mm}
 .qr-tcard{width:21mm;height:21mm;flex:none}
@@ -3305,11 +3305,11 @@ main{position:relative;z-index:1;padding:5mm 6mm 0;display:flex;flex-direction:c
 .head-side .citizen-photo{float:none;margin:0}
 .head-row .qr-wrap{display:block}
 .up-head{text-align:center}
-.emblem{width:22mm;height:22mm;object-fit:contain;display:block;margin:0 auto 1.5mm;border-radius:50%}
+.emblem{width:24mm;height:24mm;object-fit:contain;display:block;margin:0 auto 1.5mm;border-radius:50%}
 .emblem-l{width:27mm;height:27mm}
-h1{font-size:21px;margin:0;line-height:1.4}
-.office-address{font-size:13.5px}
-.doc-title{font-size:19px;margin:3.5mm 0 0;line-height:1.4}
+h1{font-size:23px;margin:0;line-height:1.4}
+.office-address{font-size:15px}
+.doc-title{font-size:22px;margin:2.5mm 0 0;line-height:1.4}
 .numline{display:flex;flex-wrap:wrap;column-gap:9mm;row-gap:1.5mm;justify-content:space-between;font-weight:700;margin:4.5mm 0 2.5mm}
 .numline>span:last-child{margin-left:auto}
 .body-para{text-align:justify;margin:0}
@@ -3321,10 +3321,10 @@ h1{font-size:21px;margin:0;line-height:1.4}
  * was (pixel-measured on 78620469944: 732px table in a 768px text
  * width; 21px row pitch at 110 DPI). 11px/1.4 + .5mm padding lands
  * rows at ~5.1mm. */
-table.data{width:95%;border-collapse:collapse;margin-top:4mm;font-size:11px;line-height:1.4}
-table.data th,table.data td{border:1px solid #5b6b60;padding:.5mm 2mm;text-align:left}
-.sign-block{margin:11mm 0 0 auto;width:64mm;text-align:center;font-size:13px;line-height:1.55}
-.sign-name{font-weight:700;font-size:14.5px}
+table.data{width:100%;border-collapse:collapse;margin-top:4mm;font-size:13.5px;line-height:1.45}
+table.data th,table.data td{border:1px solid #333;padding:.7mm 2mm;text-align:left}
+.sign-block{margin:11mm 0 0 auto;width:64mm;text-align:center;font-size:14.5px;line-height:1.5}
+.sign-name{font-weight:700;font-size:16px}
 .sign-line{border-top:1.6px dotted #333;margin:1.6mm 5mm 1.6mm}
 .sign-office{font-weight:600}
 .dual-sign{display:flex;justify-content:space-between;align-items:flex-start;margin-top:11mm}
@@ -3336,13 +3336,15 @@ table.data th,table.data td{border:1px solid #5b6b60;padding:.5mm 2mm;text-align
  * below the signature on the reference; 2mm keeps it there and frees the
  * ~5mm the long bodies need. */
 .doc-foot{display:flex;align-items:flex-end;gap:6mm;margin-top:2mm}
-.qr{width:25mm;height:25mm;flex:none}
-.qr-wrap{position:relative;width:25mm;height:25mm;flex:none}
+.qr{width:28mm;height:28mm;flex:none}
+.qr-wrap{position:relative;width:28mm;height:28mm;flex:none}
 .qr-wrap .qr,.qr-wrap .qr-tl,.qr-wrap .qr-tcard{width:100%;height:100%}
 .qr-wrap-tl{width:24mm;height:24mm}
 .qr-wrap-tcard{width:21mm;height:21mm}
 .qr-emblem{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:20%;height:20%;border-radius:50%;background:${CERT_PAPER_BG};object-fit:contain}
-.verify-line{flex:1;text-align:left;font-size:11.5px;overflow-wrap:anywhere}
+.verify-line{flex:1;text-align:center;font-size:11px;color:#555;overflow-wrap:anywhere}
+.foot-row{display:flex;align-items:flex-end;justify-content:space-between;gap:6mm;margin-top:11mm}
+.foot-row .sign-block{margin-top:0}
 .honesty{font-size:10px;text-align:center;color:#444;margin-top:3mm}
 .tl-top{display:flex;align-items:flex-start;gap:4mm}
 .qr-tl{width:24mm;height:24mm;flex:none}

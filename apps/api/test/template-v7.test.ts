@@ -95,7 +95,7 @@ test("template 7 is the current version; page formats are per-service data", () 
   assert.deepEqual(certificatePageFormat(45), { size: "A4", orientation: "portrait" });
 });
 
-test("v7 QR-MOVE + PHOTO-CORNER: QR top-left, photo top-right corner, verify line bottom-left, no government line anywhere (Md's orders 25 Nov 2026 15:00/15:20/15:21)", () => {
+test("v7 CERT-REALISTIC + PHOTO-CORNER: QR bottom-left, photo top-right corner, verify line centred, white serif (Md sample order 9 Dec 2026)", () => {
   const PHOTO = "data:image/png;base64,AAAA";
   // Paragraph certificate (service 12): the QR sits in the header row
   // (top-left), the citizen photo sits in the header row's right column
@@ -111,12 +111,14 @@ test("v7 QR-MOVE + PHOTO-CORNER: QR top-left, photo top-right corner, verify lin
   const headRowAt = para.indexOf('<div class="head-row">');
   const qrAt = para.indexOf('class="qr"');
   const headAt = para.indexOf('<header class="up-head">');
-  assert.ok(headRowAt >= 0 && qrAt > headRowAt && qrAt < headAt, "QR renders inside the header row, before the centred header (top-left)");
+  assert.ok(headRowAt >= 0 && qrAt > headAt, "QR no longer in header row (bottom-left like samples)");
   const footAt = para.indexOf('<footer class="doc-foot">');
   assert.ok(footAt > 0, "footer present");
-  assert.ok(!para.slice(footAt).includes('class="qr"'), "footer carries no QR (it moved to the header)");
+  assert.ok(para.indexOf('class="foot-row"') > 0 && qrAt > para.indexOf('class="foot-row"') && qrAt < footAt, "QR in foot-row bottom-left, before verify footer");
   assert.ok(para.includes("যাচাইকরণ: https://belabo.astra.test/verify?searchText=DEMO-2026-QR12"), "verify line still prints");
-  assert.ok(para.includes(".verify-line{flex:1;text-align:left"), "verify line is left-aligned (bottom-left)");
+  assert.ok(para.includes(".verify-line{flex:1;text-align:center"), "verify line centred like samples");
+  assert.ok(para.includes("background:#FFFFFF"), "white paper like samples");
+  assert.ok(para.includes("Noto Serif Bengali"), "serif Bengali font like sample FreeSerif");
   const photoAt = para.indexOf('<img class="citizen-photo"');
   const numlineAt = para.indexOf('<div class="numline">');
   assert.ok(photoAt > headAt && photoAt < numlineAt, "photo renders inside the header row, after the centred header (top-right corner)");

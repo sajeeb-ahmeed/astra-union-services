@@ -33,10 +33,10 @@ export const CERT_BENGALI_FAMILY = "Astra Bengali";
 export const CERT_LATIN_FAMILY = "Astra Latin";
 
 const FONT_FILES = {
-  bengaliRegular: "NotoSansBengali-Regular.ttf",
-  bengaliBold: "NotoSansBengali-Bold.ttf",
-  latinRegular: "LiberationSans-Regular.ttf",
-  latinBold: "LiberationSans-Bold.ttf",
+  bengaliRegular: "NotoSerifBengali-Regular.ttf",
+  bengaliBold: "NotoSerifBengali-Bold.ttf",
+  latinRegular: "PTSerif-Regular.ttf",
+  latinBold: "PTSerif-Bold.ttf",
 } as const;
 
 const moduleFonts = fileURLToPath(new URL("../assets/fonts/", import.meta.url));
@@ -69,8 +69,12 @@ function findFontFile(name: string): string | null {
  * Both engines follow this: react-pdf registers the file; the HTML/Chromium
  * templates embed it through certificateBengaliFontFace().
  */
-export function certificateBengaliFont(): { name: "Kalpurush" | "Noto Sans Bengali"; regular: string; bold: string } {
-  if ((process.env.CERTIFICATE_BENGALI_FONT ?? "").toLowerCase() !== "noto") {
+export function certificateBengaliFont(): { name: "Kalpurush" | "Noto Serif Bengali"; regular: string; bold: string } {
+  // CERT-REALISTIC (Md 9 Dec 2026): sample certificates (Prottoyon mPDF,
+  // FreeSerif + FreeSerifBold embedded) are SERIF. Default is now Noto
+  // Serif Bengali (real regular+bold, no Type 3); Kalpurush only when
+  // explicitly selected AND its real Bold file is installed.
+  if ((process.env.CERTIFICATE_BENGALI_FONT ?? "").toLowerCase() === "kalpurush") {
     const regular = findFontFile("Kalpurush.ttf");
     const bold = findFontFile("Kalpurush-Bold.ttf");
     // CERT-FONT-FIX (9 Dec 2026): Kalpurush ships regular-only here. With no
@@ -81,7 +85,7 @@ export function certificateBengaliFont(): { name: "Kalpurush" | "Noto Sans Benga
     // regular + bold, clean CID TrueType embedding) renders the page.
     if (regular && bold) return { name: "Kalpurush", regular, bold };
   }
-  return { name: "Noto Sans Bengali", regular: fontFile(FONT_FILES.bengaliRegular), bold: fontFile(FONT_FILES.bengaliBold) };
+  return { name: "Noto Serif Bengali", regular: fontFile(FONT_FILES.bengaliRegular), bold: fontFile(FONT_FILES.bengaliBold) };
 }
 
 let cachedFace: string | null = null;
@@ -92,7 +96,9 @@ export function certificateBengaliFontFace(): string {
     const b64 = (file: string) => fs.readFileSync(file).toString("base64");
     cachedFace =
       `@font-face{font-family:'${font.name}';src:url(data:font/ttf;base64,${b64(font.regular)}) format('truetype');font-weight:400}` +
-      `@font-face{font-family:'${font.name}';src:url(data:font/ttf;base64,${b64(font.bold)}) format('truetype');font-weight:700}`;
+      `@font-face{font-family:'${font.name}';src:url(data:font/ttf;base64,${b64(font.bold)}) format('truetype');font-weight:700}` +
+      `@font-face{font-family:'PT Serif';src:url(data:font/ttf;base64,${b64(fontFile(FONT_FILES.latinRegular))}) format('truetype');font-weight:400}` +
+      `@font-face{font-family:'PT Serif';src:url(data:font/ttf;base64,${b64(fontFile(FONT_FILES.latinBold))}) format('truetype');font-weight:700}`;
   }
   return cachedFace;
 }
