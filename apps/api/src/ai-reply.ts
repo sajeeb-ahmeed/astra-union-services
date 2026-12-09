@@ -36,6 +36,9 @@ export function cleanModelOutput(raw: string): string {
     .filter((line) => !/^\s*(GROUNDED_CONTEXT|USER_MEMORY|ROLE|PROACTIVE_NOTIFICATIONS|PENDING_UNANSWERED|REPLY_LANGUAGE)\s*[=:]/i.test(line))
     .join("\n");
   s = s.replace(/GROUNDED_CONTEXT|USER_MEMORY/g, "");
+  // Refined organized replies (Md 2026-12-09): no markdown star/hash clutter.
+  s = s.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|\s)\*([^\n*]+)\*/g, "$1$2");
+  s = s.split(/\r?\n/).map((l) => l.replace(/^\s*#{1,6}\s+/, "")).join("\n");
   return s.replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -450,7 +453,8 @@ export function feeSentence(f: FeeFacts, lang: Lang, bothAsked: boolean): string
   return `${f.serviceEn}: Bangla ৳${f.bn}, English ৳${f.en}, both ৳${f.both}.`;
 }
 
-export function daysSentence(days: number | null, serviceName: string, lang: Lang): string {
+export function daysSentence(days: number | null, serviceName: string, lang: Lang, mode?: ReplyMode): string {
+  if (mode === "banglish") return days && days > 0 ? `${serviceName} pete sadharonoto ${days} kormodibos lage (office-er nirdharito somoy).` : `${serviceName} pete koto din lagbe, office ta ekhono prokash koreni — sothik somoy office theke jene nin.`;
   if (days && days > 0)
     return lang === "bn"
       ? `${serviceName} পেতে সাধারণত ${bnDigits(days)} কর্মদিবস লাগে (অফিসের নির্ধারিত সময়)।`
@@ -526,23 +530,28 @@ export function asksFormField(message: string): boolean {
 }
 
 /** "TIN নম্বর লাগবে?" → what the service's own form says about that field (or that it has none). */
-export function fieldAnswer(message: string, fields: FormFieldFact[], serviceName: string, lang: Lang): string | null {
+export function fieldAnswer(message: string, fields: FormFieldFact[], serviceName: string, lang: Lang, mode?: ReplyMode): string | null {
   if (!fields.length) return null;
   const m = nfc(message);
   const term = FIELD_TERMS.find((t) => t.ask.test(m));
   if (!term) return null;
   const hit = fields.find((f) => term.label.test(nfc(`${f.bn} ${f.en}`)));
   if (!hit)
-    return lang === "bn"
+    return mode === "banglish"
+      ? `${serviceName}-er abedon form-e ${term.en}-er kono ghor nei.`
+      : lang === "bn"
       ? `${serviceName}-এর আবেদন ফরমে ${term.bn}-এর কোনো ঘর নেই।`
       : `The ${serviceName} application form has no field for the ${term.en}.`;
+  if (mode === "banglish")
+    return `${serviceName}-er form-e "${hit.en}" ghor-ti ${hit.required ? "aboshshok — eta dite hobe" : "oichhik — thakle din, na thakleo abedon kora jabe"}.`;
   return lang === "bn"
     ? `${serviceName}-এর ফরমে "${hit.bn}" ঘরটি ${hit.required ? "আবশ্যক — এটি দিতে হবে" : "ঐচ্ছিক — থাকলে দিন, না থাকলেও আবেদন করা যাবে"}।`
     : `On the ${serviceName} form, "${hit.en}" is ${hit.required ? "required" : "optional — give it if you have it"}.`;
 }
 
 /** "ছবি কয় কপি লাগবে?" → never a guessed number; what the form actually asks. */
-export function photoAnswer(fields: FormFieldFact[], serviceName: string, lang: Lang): string {
+export function photoAnswer(fields: FormFieldFact[], serviceName: string, lang: Lang, mode?: ReplyMode): string {
+  if (mode === "banglish") { const p = fields.find((f) => /ছবি|photo/i.test(`${f.bn} ${f.en}`)); return `Chhobir map ba koy copy lagbe, office ta alada kore prokash koreni.${p ? ` ${serviceName}-er form-e "${p.en}" ghor-ti ${p.required ? "aboshshok" : "oichhik"}.` : ` ${serviceName}-er online form-e chhobi joma deyar alada ghor nei; office proyojon hole janiye debe.`}`; }
   const photo = fields.find((f) => /ছবি|photo/i.test(`${f.bn} ${f.en}`));
   if (lang === "bn")
     return `ছবির মাপ বা কয় কপি লাগবে, অফিস তা আলাদা করে প্রকাশ করেনি।${
@@ -558,7 +567,12 @@ export function photoAnswer(fields: FormFieldFact[], serviceName: string, lang: 
 }
 
 /** Documents asked and none published → say so, and name what the form requires. */
-export function documentsAnswer(published: string[] | null, fields: FormFieldFact[], serviceName: string, lang: Lang): string {
+export function documentsAnswer(published: string[] | null, fields: FormFieldFact[], serviceName: string, lang: Lang, mode?: ReplyMode): string {
+  if (mode === "banglish") {
+    if (published && published.length) return `${serviceName}-er jonno office-er prokashito kagoj: ${published.join(", ")}.`;
+    const reqB = fields.filter((f) => f.required).map((f) => f.en);
+    return `Office alada kore kono kagojpotrer talika prokash koreni.${reqB.length ? ` ${serviceName}-er form-e aboshshok tothyo: ${reqB.slice(0, 6).join(", ")}${reqB.length > 6 ? ` ebong aro ${reqB.length - 6}-ti` : ""}.` : ""}`;
+  }
   if (published && published.length)
     return lang === "bn" ? `${serviceName}-এর জন্য অফিসের প্রকাশিত কাগজ: ${published.join(", ")}।` : `Documents the office lists for ${serviceName}: ${published.join(", ")}.`;
   const req = fields.filter((f) => f.required).map((f) => (lang === "bn" ? f.bn : f.en));

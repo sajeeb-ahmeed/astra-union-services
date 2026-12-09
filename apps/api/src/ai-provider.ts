@@ -19,20 +19,29 @@
 import { pool } from "./db.js";
 import { decryptAiText } from "./ai-crypto.js";
 
-export type AiProviderKind = "gemini" | "openai" | "anthropic" | "openai_compatible";
+export type AiProviderKind = "gemini" | "openai" | "anthropic" | "openai_compatible" | "nvidia" | "groq";
 
 export type AiChatTurn = {
   role: "user" | "assistant";
   content: string;
 };
 
-export const AI_PROVIDER_KINDS: readonly AiProviderKind[] = ["gemini", "openai", "anthropic", "openai_compatible"];
+export const AI_PROVIDER_KINDS: readonly AiProviderKind[] = ["gemini", "nvidia", "groq", "openai", "anthropic", "openai_compatible"];
+
+/** Named presets (Md 2026-12-09: Gemini + NVIDIA + OpenAI, multiple fallback,
+ * free-first). NVIDIA NIM and Groq speak the OpenAI-compatible API. */
+export const AI_PROVIDER_PRESETS: Partial<Record<AiProviderKind, { baseUrl: string; model: string }>> = {
+  nvidia: { baseUrl: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct" },
+  groq: { baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+};
 
 const DEFAULT_MODELS: Record<AiProviderKind, string> = {
   gemini: "gemini-2.5-flash",
   openai: "gpt-4o-mini",
   anthropic: "claude-3-5-haiku-latest",
   openai_compatible: "gpt-4o-mini",
+  nvidia: "meta/llama-3.3-70b-instruct",
+  groq: "llama-3.3-70b-versatile",
 };
 
 /** AAD scope for slot keys (encryptAiText / decryptAiText). */
@@ -99,23 +108,29 @@ export function safeBaseUrl(rawInput: unknown): string | null {
 }
 
 /** The server .env provider, when one is fully configured. */
-function envTarget(): AiTarget | null {
-  const provider = normalizedProvider(process.env.AI_PROVIDER);
-  const apiKey = String(process.env.AI_API_KEY ?? "").trim();
+function envTarget(suffix = ""): AiTarget | null {
+  const provider = normalizedProvider(process.env[`AI_PROVIDER${suffix}`]);
+  const apiKey = String(process.env[`AI_API_KEY${suffix}`] ?? "").trim();
   if (!provider || !apiKey) return null;
-  const baseUrl = safeBaseUrl(process.env.AI_BASE_URL);
-  if (provider === "openai_compatible" && !baseUrl) return null;
-  const model = String(process.env.AI_MODEL ?? "").trim() || DEFAULT_MODELS[provider];
+  const preset = AI_PROVIDER_PRESETS[provider];
+  const baseUrl = safeBaseUrl(process.env[`AI_BASE_URL${suffix}`]) ?? preset?.baseUrl ?? null;
+  if ((provider === "openai_compatible" || preset) && !baseUrl) return null;
+  const model = String(process.env[`AI_MODEL${suffix}`] ?? "").trim() || DEFAULT_MODELS[provider];
   return {
     source: "env",
-    id: "env",
-    label: "Server (.env)",
+    id: suffix ? `env${suffix}` : "env",
+    label: suffix ? `Server (.env fallback ${suffix.slice(1)})` : "Server (.env)",
     provider,
     baseUrl,
     model,
     apiKey,
-    supportsVision: /^(1|true|yes)$/i.test(String(process.env.AI_VISION ?? "")),
+    supportsVision: /^(1|true|yes)$/i.test(String(process.env[`AI_VISION${suffix}`] ?? "")),
   };
+}
+
+/** Ordered env chain: primary, then AI_*_2, AI_*_3 (free-first by Md's order). */
+export function envTargets(): AiTarget[] {
+  return ["", "_2", "_3"].map((sfx) => envTarget(sfx)).filter((t): t is AiTarget => Boolean(t));
 }
 
 /** Sync status of the server .env provider (kept for existing callers). */
@@ -176,13 +191,12 @@ export async function aiProviderChain(opts: { requireVision?: boolean } = {}): P
   const now = Date.now();
   const fresh: AiTarget[] = [];
   const cooling: AiTarget[] = [];
-  const env = envTarget();
-  if (env) (envHealth.cooldownUntil > now ? cooling : fresh).push(env);
+  for (const env of envTargets()) (envHealth.cooldownUntil > now && env.id === "env" ? cooling : fresh).push(env);
   for (const r of await slotRows()) {
     const provider = normalizedProvider(r.provider);
     const apiKey = decryptAiText(AI_PROVIDER_KEY_SCOPE, r.key_cipher);
     if (!provider || !apiKey) continue;
-    const baseUrl = safeBaseUrl(r.base_url);
+    const baseUrl = safeBaseUrl(r.base_url) ?? AI_PROVIDER_PRESETS[provider]?.baseUrl ?? null;
     if (provider === "openai_compatible" && !baseUrl) continue;
     const t: AiTarget = {
       source: "slot",
