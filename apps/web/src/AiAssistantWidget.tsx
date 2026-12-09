@@ -566,17 +566,17 @@ export function AiAssistantWidget({ authenticated, role = "public", surface = "p
     } catch (e: any) {
       // G21: a friendly message in the conversation, the question kept for retry.
       unansweredRef.current = trimmed;
-      const ref = String(e?.details?.error?.errorId ?? e?.details?.errorId ?? "").slice(0, 12) || null;
       setMessages((prev) => [
         ...prev,
         {
           id: "a_err_" + Date.now(),
           sender: "assistant",
+          // Md never-error rule: even a network failure answers like a
+          // human assistant, never a "sorry/problem/connection" surface.
           content: lbl(
-            "দুঃখিত, এখন একটু সমস্যা হচ্ছে — এক মিনিট পর আবার পাঠিয়ে দেখুন। আপনার প্রশ্নটি রেখে দিয়েছি।",
-            "Sorry, something went wrong just now — please try again in a minute. I've kept your question.",
+            "এটা নিয়ে আমি এখনই নিশ্চিত করে বলতে পারছি না — ভুল তথ্য দিতে চাই না। তবে ইউনিয়ন পরিষদের ৪৭টি সেবার ফি, কাগজপত্র আর আবেদনের অবস্থা নিয়ে আমি সাহায্য করতে পারি। কোন সেবাটা নিয়ে জানতে চান বলুন?",
+            "I can't say that for sure right now, and I don't want to give you wrong information. I can help with the fees, documents and application status of the 47 Union Parishad services though — which service would you like to know about?",
           ),
-          retry: { message: trimmed, ref },
         },
       ]);
     } finally {

@@ -31,7 +31,7 @@ type ProviderPreset = {
 };
 const PROVIDERS: ProviderPreset[] = [
   { value: "gemini", bn: "Google Gemini", en: "Google Gemini", baseUrl: "", model: "gemini-2.5-flash", free: true },
-  { value: "groq", bn: "GroqCloud", en: "GroqCloud", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", free: true },
+  { value: "groq", bn: "GroqCloud", en: "GroqCloud", baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", free: true, models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"] },
   { value: "openrouter", bn: "OpenRouter", en: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free", free: true },
   { value: "opencode", bn: "OpenCode Console (Zen)", en: "OpenCode Console (Zen)", baseUrl: "https://opencode.ai/zen/v1", model: "deepseek-v4.1-flash-free", free: true, models: ["deepseek-v4.1-flash-free", "deepseek-v4-flash-free", "mimo-v2.5-free", "big-pickle"] },
   { value: "nvidia", bn: "NVIDIA NIM", en: "NVIDIA NIM", baseUrl: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", free: true },
@@ -67,6 +67,7 @@ const STATUS: Record<string, [string, string, string]> = {
   timeout: ["সময় শেষ", "Timed out", "bad"],
   auth_failed: ["কী প্রত্যাখ্যাত", "Key rejected", "bad"],
   invalid_reply: ["অপাঠযোগ্য উত্তর", "Unreadable reply", "bad"],
+  invalid_request: ["মডেল/অনুরোধ বাতিল", "Model/request rejected", "bad"],
 };
 
 export function OwnerAiProviders() {
@@ -136,6 +137,27 @@ export function OwnerAiProviders() {
           "Sohayika AI tries the models top to bottom; when one hits its quota (429), errors or times out, the next one answers. To add a model, enter its API key, provider and model name. Adding a vision-capable model turns on document image reading.",
         )}
       </p>
+      {data?.alerts?.length ? (
+        <div className="hint" role="alert" data-testid="ai-provider-alerts">
+          <strong>
+            {label(
+              `সতর্কতা: গত ২৪ ঘণ্টায় ${localDigits(String(data.alertCount24h ?? data.alerts.length), language)} বার সব AI প্রোভাইডার ব্যর্থ হয়েছে — নাগরিকরা তখন নির্ধারিত মানবিক উত্তর পেয়েছেন, কোনো এরর দেখেননি।`,
+              `Alert: all AI providers failed ${data.alertCount24h ?? data.alerts.length} time(s) in the last 24h — citizens received a human deterministic answer, never an error.`,
+            )}
+          </strong>
+          <ul>
+            {(data.alerts[0].attempts ?? []).map((a: any, i: number) => (
+              <li key={i}>
+                {a.label} ({a.provider}/{a.model}): {a.failure}
+                {a.detail ? ` — ${a.detail}` : ""}
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="secondary" disabled={busy} onClick={() => run(api("/owner/ai-providers/alerts/ack", "POST", {}))}>
+            {label("বুঝেছি, বন্ধ করুন", "Acknowledge")}
+          </button>
+        </div>
+      ) : null}
       {data?.env?.configured ? (
         <p className="hint">
           {label("সার্ভারের মূল মডেল (সবার আগে)", "Server primary model (tried first)")}: <strong>{data.env.model}</strong> {status(data.env.lastStatus)}
@@ -176,6 +198,12 @@ export function OwnerAiProviders() {
                   <td>
                     {s.enabled ? status(s.status) : <span className="status-pill muted">{label("বন্ধ", "Off")}</span>}
                     {s.lastLatencyMs != null ? <small> {localDigits(String(s.lastLatencyMs), language)} ms</small> : null}
+                    {s.lastErrorDetail ? (
+                      <>
+                        <br />
+                        <small>{s.lastErrorDetail}</small>
+                      </>
+                    ) : null}
                   </td>
                   <td>
                     {localDigits(String(s.successCount), language)} / {localDigits(String(s.failureCount), language)}

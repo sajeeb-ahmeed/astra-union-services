@@ -217,24 +217,23 @@ after(async () => {
   await db.end();
 });
 
-test("AI Assistant fail-closed when AI_PROVIDER / AI_API_KEY unset", async () => {
+test("AI Assistant never-error when AI_PROVIDER / AI_API_KEY unset (chat answers deterministically)", async () => {
   delete process.env.AI_PROVIDER;
   delete process.env.AI_API_KEY;
   delete process.env.AI_BASE_URL;
 
   const st = await req("GET", "/ai/status");
   assert.equal(st.status, 200);
-  assert.equal(st.body.available, false);
-  assert.equal(st.body.reasonCode, "AI_NOT_CONFIGURED");
+  assert.equal(st.body.available, true);
+  assert.equal(st.body.reasonCode, null);
 
   const pubChat = await req("POST", "/ai/public/chat", null, { message: "হ্যালো" });
-  assert.equal(pubChat.status, 503);
-  assert.equal(pubChat.body.error.code, "AI_NOT_CONFIGURED");
+  assert.equal(pubChat.status, 200, JSON.stringify(pubChat.body));
+  assert.ok(pubChat.body.reply.length > 0);
 
   const citizenSession = await login(`ai-citizen-${run}@synthetic.test`, "citizen");
   const privChat = await req("POST", "/ai/chat", citizenSession, { message: "হ্যালো" });
-  assert.equal(privChat.status, 503);
-  assert.equal(privChat.body.error.code, "AI_NOT_CONFIGURED");
+  assert.equal(privChat.status, 200, JSON.stringify(privChat.body));
 
   const auto = await req("POST", "/ai/autofill-suggest", citizenSession, { serviceNo: 12 });
   assert.equal(auto.status, 503);

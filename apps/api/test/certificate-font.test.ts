@@ -15,13 +15,18 @@ const restore = (saved: Record<string, string | undefined>) => {
   else process.env[k] = v;
 };
 
-test("FONT-01: the bundled Kalpurush.ttf is the certificate Bangla font for both engines", () => {
+test("FONT-01: certificate Bangla font always has a REAL bold face (no synthetic bold)", () => {
+  // CERT-FONT-FIX (9 Dec 2026): regular-only Kalpurush made Chromium
+  // synthesise bold as Type 3 fonts; printed Bangla strokes broke.
   const font = certificateBengaliFont();
-  assert.equal(font.name, "Kalpurush");
-  assert.equal(path.basename(font.regular), "Kalpurush.ttf");
-  const head = fs.readFileSync(font.regular).subarray(0, 4).toString("hex");
-  assert.equal(head, "00010000", "a real TrueType file");
-  assert.match(certificateBengaliFontFace(), /@font-face\{font-family:'Kalpurush'/);
+  assert.notEqual(font.bold, font.regular, "bold must be its own file");
+  for (const file of [font.regular, font.bold]) {
+    const head = fs.readFileSync(file).subarray(0, 4).toString("hex");
+    assert.equal(head, "00010000", "a real TrueType file");
+  }
+  const face = certificateBengaliFontFace();
+  assert.match(face, /font-weight:400/);
+  assert.match(face, /font-weight:700/);
 });
 
 test("FONT-02: CERTIFICATE_BENGALI_FONT=noto switches back to Noto Sans Bengali", () => {
@@ -38,6 +43,7 @@ test("FONT-03: a Kalpurush file in CERTIFICATE_FONT_DIR is found first", () => {
   const saved = { CERTIFICATE_FONT_DIR: process.env.CERTIFICATE_FONT_DIR };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kalpurush-"));
   fs.copyFileSync(certificateBengaliFont().regular, path.join(dir, "Kalpurush.ttf"));
+  fs.copyFileSync(certificateBengaliFont().bold, path.join(dir, "Kalpurush-Bold.ttf"));
   process.env.CERTIFICATE_FONT_DIR = dir;
   try {
     assert.equal(path.dirname(certificateBengaliFont().regular), dir);

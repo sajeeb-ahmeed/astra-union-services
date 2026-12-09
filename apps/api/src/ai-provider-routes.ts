@@ -67,6 +67,7 @@ const slotView = (r: any) => ({
   enabled: r.enabled,
   status: r.last_status,
   lastErrorCode: r.last_error_code ?? null,
+  lastErrorDetail: r.last_error_detail ?? null,
   lastLatencyMs: r.last_latency_ms ?? null,
   lastCheckedAt: r.last_checked_at ?? null,
   lastSuccessAt: r.last_success_at ?? null,
@@ -92,7 +93,20 @@ aiProviderRouter.get(
          GROUP BY answered_by ORDER BY n DESC LIMIT 20`,
       )
     ).rows.map((r) => ({ answeredBy: r.answered_by, count: r.n }));
+    const alerts = await pool
+      .query(
+        `SELECT id, attempts_json, created_at FROM ai_provider_alerts
+         WHERE acknowledged_at IS NULL ORDER BY created_at DESC LIMIT 5`,
+      )
+      .then((r) => r.rows)
+      .catch(() => []);
+    const alertCount24h = await pool
+      .query(`SELECT count(*)::int AS n FROM ai_provider_alerts WHERE created_at > now() - interval '24 hours'`)
+      .then((r) => Number(r.rows[0]?.n ?? 0))
+      .catch(() => 0);
     res.json({
+      alerts: alerts.map((a: any) => ({ id: a.id, attempts: a.attempts_json, createdAt: a.created_at })),
+      alertCount24h,
       env: env.configured
         ? { configured: true, provider: env.provider, model: env.model, ...envProviderHealth() }
         : { configured: false },
@@ -239,5 +253,17 @@ aiProviderRouter.post(
     } catch (e: any) {
       fail(409, e?.code ?? "AI_SLOT_NOT_USABLE", e?.message ?? "This provider cannot be tested.");
     }
+  }),
+);
+
+/** Owner acknowledges all-provider-failure alerts (banner clears). */
+aiProviderRouter.post(
+  "/owner/ai-providers/alerts/ack",
+  wrap(async (req, res) => {
+    owner(req);
+    const r = await pool
+      .query(`UPDATE ai_provider_alerts SET acknowledged_at = now() WHERE acknowledged_at IS NULL`)
+      .catch(() => ({ rowCount: 0 }));
+    res.json({ acknowledged: r.rowCount ?? 0 });
   }),
 );

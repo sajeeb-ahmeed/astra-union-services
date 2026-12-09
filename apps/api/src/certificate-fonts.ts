@@ -72,7 +72,14 @@ function findFontFile(name: string): string | null {
 export function certificateBengaliFont(): { name: "Kalpurush" | "Noto Sans Bengali"; regular: string; bold: string } {
   if ((process.env.CERTIFICATE_BENGALI_FONT ?? "").toLowerCase() !== "noto") {
     const regular = findFontFile("Kalpurush.ttf");
-    if (regular) return { name: "Kalpurush", regular, bold: findFontFile("Kalpurush-Bold.ttf") ?? regular };
+    const bold = findFontFile("Kalpurush-Bold.ttf");
+    // CERT-FONT-FIX (9 Dec 2026): Kalpurush ships regular-only here. With no
+    // real bold face Chromium synthesises bold and embeds it as Type 3
+    // fonts — printed certificates showed broken/smeared Bangla strokes
+    // (Md's printed photo, 9 Dec). Kalpurush is used only when its real
+    // Bold file is installed; otherwise Noto Sans Bengali (bundled
+    // regular + bold, clean CID TrueType embedding) renders the page.
+    if (regular && bold) return { name: "Kalpurush", regular, bold };
   }
   return { name: "Noto Sans Bengali", regular: fontFile(FONT_FILES.bengaliRegular), bold: fontFile(FONT_FILES.bengaliBold) };
 }
@@ -80,15 +87,12 @@ export function certificateBengaliFont(): { name: "Kalpurush" | "Noto Sans Benga
 let cachedFace: string | null = null;
 /** CSS @font-face for the HTML certificate templates (empty when Kalpurush is absent). */
 export function certificateBengaliFontFace(): string {
-  const font = certificateBengaliFont();
-  if (font.name !== "Kalpurush") return "";
   if (cachedFace === null) {
+    const font = certificateBengaliFont();
     const b64 = (file: string) => fs.readFileSync(file).toString("base64");
     cachedFace =
-      `@font-face{font-family:'Kalpurush';src:url(data:font/ttf;base64,${b64(font.regular)}) format('truetype');font-weight:400}` +
-      (font.bold !== font.regular
-        ? `@font-face{font-family:'Kalpurush';src:url(data:font/ttf;base64,${b64(font.bold)}) format('truetype');font-weight:700}`
-        : "");
+      `@font-face{font-family:'${font.name}';src:url(data:font/ttf;base64,${b64(font.regular)}) format('truetype');font-weight:400}` +
+      `@font-face{font-family:'${font.name}';src:url(data:font/ttf;base64,${b64(font.bold)}) format('truetype');font-weight:700}`;
   }
   return cachedFace;
 }

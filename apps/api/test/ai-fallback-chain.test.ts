@@ -102,11 +102,13 @@ after(async () => {
   }
 });
 
-test("AI-CHAIN-01: with no provider anywhere the assistant fails closed", async () => {
+test("AI-CHAIN-01: with no provider anywhere the assistant still answers (never-error)", async () => {
   const st = await req("GET", "/ai/status");
-  assert.equal(st.body.available, false);
+  assert.equal(st.body.available, true); // never-error: chat open, deterministic answers
   const chat = await req("POST", "/ai/public/chat", { deviceId: `chain_${randomUUID().slice(0, 8)}`, message: "হ্যালো" });
-  assert.equal(chat.status, 503);
+  assert.equal(chat.status, 200, JSON.stringify(chat.body));
+  assert.ok(chat.body.reply.length > 0);
+  assert.ok(!/সমস্যা হচ্ছে|somossa hochhe/i.test(chat.body.reply), chat.body.reply);
 });
 
 test("AI-CHAIN-02: the owner adds models by key; a 429 and a 503 fall back to the next model, which is logged", async () => {
