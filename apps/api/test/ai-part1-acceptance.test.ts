@@ -351,10 +351,10 @@ test("E13/F14/G21: think blocks, cut-off reasoning, empty replies and markers ne
   mode = "fail";
   const f = await chat({ deviceId: d, sessionId: t.body.sessionId, message: "ওয়ারিশ সনদ পেতে কীভাবে ধাপে ধাপে আবেদন করব?" });
   assert.equal(f.status, 200);
-  assert.equal(f.body.failed, true);
-  assert.equal(f.body.retryable, true);
-  assert.match(f.body.reply, /দুঃখিত/);
-  assert.equal(f.body.retryMessage, "ওয়ারিশ সনদ পেতে কীভাবে ধাপে ধাপে আবেদন করব?");
+  // Md never-error rule: no failed flag, no error surface — human fallback.
+  assert.notEqual(f.body.failed, true);
+  assert.ok(!/সমস্যা হচ্ছে|somossa hochhe|connection/i.test(f.body.reply), f.body.reply);
+  assert.ok(f.body.reply.length > 0);
   mode = "echo";
   const next = await chat({ deviceId: d, sessionId: t.body.sessionId, message: "আচ্ছা, ফি কত আর নিয়ম বলুন?" });
   assert.equal(next.status, 200);

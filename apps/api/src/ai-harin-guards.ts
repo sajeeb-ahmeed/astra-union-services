@@ -43,6 +43,7 @@ const BANGLISH_WORDS = new Set(
     // 2026-12-09: "kim koro" classified English, "ki kro" fell to the LLM)
     "kim aso asen achis hlw hafez kire khaicho khaico bhat biday tmr nam bujhsi parsi " +
     "shuno suncho tarpor porichoy shorir mon " +
+    "mair dimu dibo marbo pitamu hoop hup dhur areh oye oi kire pagol chagol gadha bolod faltu chup moja haha " +
     "bhai vai apa apu dada didi chacha mama khala fupu nana nani " +
     // service domain
     "sonod sonoder abedon abedoner taka poysa kagoj kagojpotro bistarito thikana " +

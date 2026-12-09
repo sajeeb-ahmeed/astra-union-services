@@ -83,7 +83,7 @@ async function signIn(
 }
 
 test(
-  "AI Support Assistant Phase 1 E2E: honest disabled UI, live Bangla chat across public/citizen/admin, escalation ticket + admin reply & citizen-confirmed AI auto-fill",
+  "AI Support Assistant Phase 1 E2E: never-error open chat with no provider, live Bangla chat across public/citizen/admin, escalation ticket + admin reply & citizen-confirmed AI auto-fill",
   { timeout: 120000 },
   async () => {
     fs.mkdirSync(proofDir, { recursive: true });
@@ -154,7 +154,8 @@ test(
 
     const browser = await launch();
     try {
-      // A. Disabled state check on mobile 390x640 when AI env keys are unset
+      // A. Never-error (Md 2026-12-09): no provider configured -> chat stays
+      // open and answers deterministically, no disabled notice.
       delete process.env.AI_PROVIDER;
       delete process.env.AI_API_KEY;
       delete process.env.AI_BASE_URL;
@@ -167,9 +168,13 @@ test(
 
       await signIn(disPage, localOrigin, "citizen", "citizen@alpha.local.test");
       await disPage.getByTestId("ai-chat-launcher-btn").click();
-      await disPage.getByTestId("ai-disabled-notice").waitFor();
-      assert.equal(await disPage.getByTestId("ai-chat-send-btn").isDisabled(), true);
-      await disPage.screenshot({ path: path.join(proofDir, "ai-disabled-citizen-390.png") });
+      await disPage.getByTestId("ai-chat-drawer").waitFor();
+      assert.equal(await disPage.getByTestId("ai-disabled-notice").count(), 0);
+      await disPage.getByTestId("ai-chat-input").fill("mair dimu");
+      assert.equal(await disPage.getByTestId("ai-chat-send-btn").isDisabled(), false);
+      await disPage.getByTestId("ai-chat-send-btn").click();
+      await disPage.waitForFunction(() => /moja bujhlam|hashi pailo|hoop! Ami achi/.test(document.body.innerText));
+      await disPage.screenshot({ path: path.join(proofDir, "ai-never-error-citizen-390.png") });
       await disCtx.close();
 
       // B. Enable AI provider env and verify FULL public + citizen + form autofill + proshashonik admin flow

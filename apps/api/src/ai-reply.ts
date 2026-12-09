@@ -66,7 +66,7 @@ export function replyLanguage(message: string, uiLanguage: Lang): Lang {
 export function isPureGreeting(message: string): boolean {
   const m = nfc(message).trim().toLowerCase().replace(/[!?.।,]+/g, " ").trim();
   if (m.length > 40) return false;
-  const greet = /^(আসসালামু আলাইকুম|আসসালামুয়ালাইকুম|সালাম|হ্যালো|হাই|হেলো|নমস্কার|শুভ সকাল|শুভ সন্ধ্যা|শুভ রাত্রি|শুভ দুপুর|hello|hi|hey|hlw|salam|assalamu alaikum|assalamualaikum|good morning|good evening|নমস্তে)(?=$|\s|,)/;
+  const greet = /^(আসসালামু আলাইকুম|আসসালামুয়ালাইকুম|সালাম|হ্যালো|হাই|হেলো|নমস্কার|শুভ সকাল|শুভ সন্ধ্যা|শুভ রাত্রি|শুভ দুপুর|hello|hi|hey|hlw|oi|oye|areh|salam|assalamu alaikum|assalamualaikum|good morning|good evening|নমস্তে)(?=$|\s|,)/;
   const rest = m.replace(greet, "").trim();
   const smallTalk =
     /^(কেমন আছো|কেমন আছেন|কেমন আছ|ভালো আছো|ভালো আছেন|কেমন আছিস|how are you|kemon acho|kemon achen|kemon aso|kemon asen|valo acho|valo achen|valo aso|valo asen|tumi kemon acho|apni kemon achen|kemon achen apni|apni valo achen|tumi valo acho|valo to|thik acho|vai|bhai|apa|apu|কি খবর|কী খবর|ki khobor|ধন্যবাদ|dhonnobad|dhonnobaad|thanks|thank you|thank u|tnx)?\s*$/;
@@ -155,10 +155,10 @@ export function identityReply(lang: Lang, mode?: ReplyMode): string {
 /* same line twice in a row (seed rotates with the reply count).      */
 /* ------------------------------------------------------------------ */
 
-export type CasualKind = "wellbeing" | "confused" | "clarify" | "ack" | "doing" | "farewell" | "continue";
+export type CasualKind = "wellbeing" | "confused" | "clarify" | "ack" | "doing" | "farewell" | "continue" | "playful" | "rude" | "short_unknown";
 
 const CASUAL_DOMAIN =
-  /fee|sonod|abedon|kagoj|certificate|document|apply|application|office|verify|nid|passport|ফি|সনদ|আবেদন|কাগজ|অফিস|যাচাই/i;
+  /fee|sonod|abedon|kagoj|certificate|document|apply|application|office|verify|nid|passport|license|licence|warish|nagorik|jonmo|mrittu|bibaho|talak|trade|tin|lagbe|kagoj|chhobi|copy|photo|ফি|সনদ|আবেদন|কাগজ|অফিস|যাচাই|লাগবে|নম্বর|ছবি|কপি|ট্রেড|লাইসেন্স|ওয়ারিশ|নাগরিক|জন্ম|মৃত্যু|বিবাহ|তালাক|প্রত্যয়ন/i;
 
 /** Pure casual turn only — a real service question is never hijacked. */
 export function classifyCasual(message: string): CasualKind | null {
@@ -181,11 +181,44 @@ export function classifyCasual(message: string): CasualKind | null {
     /^(valo achi|bhalo achi|ami valo achi|ami bhalo achi|ami valo|valo achi tumi|valo achi alhamdulillah|alhamdulillah valo achi|kharap achi|valo nai|mon valo nai|shorir valo|ভালো আছি|আমি ভালো আছি|ভালো আছি আলহামদুলিল্লাহ|খারাপ আছি|ভালো নাই|i am fine|i m fine|i am well|i m well|i am good|i m good|fine|valo|bhalo|ভালো)$/.test(m)
   )
     return "wellbeing";
+  // Playful slang / teasing (Md live 2026-12-09: "mair dimu", "hoop" got an
+  // English template or a provider error). Answered with humour, in the
+  // user's language, never offence, gently steered back to service.
+  if (
+    /^(mair dimu|mair dibo|marbo|pitamu|pitabo|dhore marbo|hoop|hup|dhur|areh|are|oye|oi|oi oi|ki re|kire|ki holo|huh|heh|lol|haha+|ha ha|moja|moja korlam|just kidding|joking|মাইর দিমু|মারবো|ধুর|আরে|ওই|কিরে|হাহা)$/.test(m)
+  )
+    return "playful";
+  // Rude / abusive short turns: calm de-escalation, never a scolding.
+  if (
+    /^(pagol|pagla|bokachoda|chagol|gadha|bolod|faltu|baje|kharap|you are stupid|stupid|idiot|useless|shut up|chup|chup koro|পাগল|ছাগল|গাধা|বলদ|ফালতু|চুপ|চুপ করো)$/.test(m) ||
+    /(pagol|bokachoda|stupid|idiot|পাগল|ছাগল)/.test(m)
+  )
+    return "rude";
   if (
     /^(accha|acha|আচ্ছা|hmm+|ok|okay|thik ache|thikache|ঠিক আছে|bujhlam|বুঝলাম|ji|জি|hae|ha|হ্যাঁ|yes|accha thik ache|accha bujhlam|oh accha|o accha|আচ্ছা ঠিক আছে|আচ্ছা বুঝলাম|bujhsi|bujhte parsi|oh|ooo|clear|hmm bujhlam|accha accha|okay bujhlam|ji accha|ha bujhlam|sorry)$/.test(m)
   )
     return "ack";
   return null;
+}
+
+/**
+ * A very short message with no recognisable intent ("asdf", "xyz", "qq").
+ * Md's never-error rule (2026-12-09): these are answered deterministically
+ * with a friendly clarify in the user's language — never sent to a provider,
+ * never an error surface. Service-shaped text is excluded by the caller
+ * (service match / domain words), so a real question is never hijacked.
+ */
+export function isShortUnknownMessage(message: string): boolean {
+  const m = nfc(message).trim().toLowerCase().replace(/[!?।,.'’]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!m || m.length > 24 || CASUAL_DOMAIN.test(m)) return false;
+  if (/\d/.test(m)) return false;
+  const words = m.split(" ").filter(Boolean);
+  if (words.length > 3) return false;
+  if (classifyCasual(message) || isPureGreeting(message) || isIdentityQuestion(message)) return false;
+  // Question-shaped or clearly-English short text still goes to the model.
+  if (/\b(what|how|when|where|why|which|who|can|could|please|help|ki|keno|kothay|kobe|kivabe|koto|konta)\b/.test(m)) return false;
+  if (/কী|কি|কেন|কোথায়|কবে|কীভাবে|কত|কোন/.test(m)) return false;
+  return true;
 }
 
 export function casualReply(
@@ -197,6 +230,42 @@ export function casualReply(
 ): string {
   const prefix = name ? `${name}, ` : "";
   if (mode === "banglish") {
+    if (kind === "playful")
+      return (
+        prefix +
+        pick(
+          [
+            "haha, moja bujhlam! Ami kintu mar khawar moto keu na — ami Sohayika, apnake help kortei achi. Bolun, kon service niye jante chan?",
+            "areh, hashi pailo! Golpo pore hobe — age bolun, kon sonod ba service niye help lagbe?",
+            "hoop! Ami achi ekhanei. Bolun, aj kon kaj-ta niye sahajjo korte pari?",
+          ],
+          seed,
+        )
+      );
+    if (kind === "rude")
+      return (
+        prefix +
+        pick(
+          [
+            "bujhlam, mon kharap mone hochhe. Rag komiye bolun ki hoyeche — ami shohoj kore sahajjo korchi.",
+            "thik ache, ami kichu mone korini. Bolun kon service niye jante chan, ami bujhiye dichhi.",
+            "ami apnar pashei achi. Ki niye birokto bolun, dekhi kivabe sahajjo kora jay.",
+          ],
+          seed,
+        )
+      );
+    if (kind === "short_unknown")
+      return (
+        prefix +
+        pick(
+          [
+            "hmm, thik bujhlam na — ektu bistarito bolben? Kon sonod ba service niye jante chan?",
+            "accha, arektu khule bolun to — fee, kagojpotro, naki abedoner obostha, konta jante chan?",
+            "bolun, ami shunchi. Kon bishoy-ta niye kotha bolchilen?",
+          ],
+          seed,
+        )
+      );
     if (kind === "continue")
       return (
         prefix +
@@ -253,7 +322,7 @@ export function casualReply(
               [
                 "sorry, shohoj kore boli — kon part-ta clear holo na bolun, ami aste aste bujhiye dichhi.",
                 "bujhte parchi, hoyto ami-i jotil kore bolechi. Kon jayga-ta bujhen ni bolun, shohoj vashay abar boli.",
-                "somossa nei! Bolun kon kotha-ta clear na, ami ekdom shohoj kore bujhiye dibo.",
+                "chinta nei! Bolun kon kotha-ta clear na, ami ekdom shohoj kore bujhiye dibo.",
               ],
               seed,
             );
@@ -282,6 +351,42 @@ export function casualReply(
     );
   }
   if (mode === "en") {
+    if (kind === "playful")
+      return (
+        prefix +
+        pick(
+          [
+            "ha, I see you're joking! I'm Sohayika, here to help — which service would you like to know about?",
+            "that made me smile. Now tell me, which certificate or service can I help with?",
+            "I'm right here! What can I help you with today?",
+          ],
+          seed,
+        )
+      );
+    if (kind === "rude")
+      return (
+        prefix +
+        pick(
+          [
+            "sounds like you're frustrated — tell me what's wrong and I'll help you sort it out simply.",
+            "no hard feelings. Which service would you like to know about?",
+            "I'm on your side. Tell me what's bothering you and I'll see how I can help.",
+          ],
+          seed,
+        )
+      );
+    if (kind === "short_unknown")
+      return (
+        prefix +
+        pick(
+          [
+            "hmm, I didn't quite catch that — could you say a bit more? Which service are you asking about?",
+            "tell me a little more — is it a fee, documents, or an application's status you want to know?",
+            "I'm listening. What were you asking about?",
+          ],
+          seed,
+        )
+      );
     if (kind === "continue")
       return (
         prefix +
@@ -362,6 +467,42 @@ export function casualReply(
       )
     );
   }
+  if (kind === "playful")
+    return (
+      prefix +
+      pick(
+        [
+          "হাহা, মজা বুঝলাম! আমি সহায়িকা, আপনাকে সাহায্য করতেই আছি। বলুন, কোন সেবা নিয়ে জানতে চান?",
+          "আরে, হাসি পেলো! গল্প পরে হবে — আগে বলুন, কোন সনদ বা সেবা নিয়ে সাহায্য লাগবে?",
+          "আমি এখানেই আছি। বলুন, আজ কোন কাজটা নিয়ে সাহায্য করতে পারি?",
+        ],
+        seed,
+      )
+    );
+  if (kind === "rude")
+    return (
+      prefix +
+      pick(
+        [
+          "বুঝলাম, মন খারাপ মনে হচ্ছে। রাগ কমিয়ে বলুন কী হয়েছে — আমি সহজ করে সাহায্য করছি।",
+          "ঠিক আছে, আমি কিছু মনে করিনি। বলুন কোন সেবা নিয়ে জানতে চান, আমি বুঝিয়ে দিচ্ছি।",
+          "আমি আপনার পাশেই আছি। কী নিয়ে বিরক্ত বলুন, দেখি কীভাবে সাহায্য করা যায়।",
+        ],
+        seed,
+      )
+    );
+  if (kind === "short_unknown")
+    return (
+      prefix +
+      pick(
+        [
+          "হুম, ঠিক বুঝলাম না — একটু বিস্তারিত বলবেন? কোন সনদ বা সেবা নিয়ে জানতে চান?",
+          "আচ্ছা, আরেকটু খুলে বলুন তো — ফি, কাগজপত্র, নাকি আবেদনের অবস্থা, কোনটা জানতে চান?",
+          "বলুন, আমি শুনছি। কোন বিষয়টা নিয়ে কথা বলছিলেন?",
+        ],
+        seed,
+      )
+    );
   if (kind === "continue")
     return (
       prefix +
@@ -418,7 +559,7 @@ export function casualReply(
             [
               "দুঃখিত, সহজ করে বলি — কোন অংশটা পরিষ্কার হলো না বলুন, আমি আস্তে আস্তে বুঝিয়ে দিচ্ছি।",
               "বুঝতে পারছি, হয়তো আমিই জটিল করে বলেছি। কোন জায়গাটা বোঝেননি বলুন, সহজ ভাষায় আবার বলি।",
-              "সমস্যা নেই! বলুন কোন কথাটা পরিষ্কার না, আমি একদম সহজ করে বুঝিয়ে দেবো।",
+              "চিন্তা নেই! বলুন কোন কথাটা পরিষ্কার না, আমি একদম সহজ করে বুঝিয়ে দেবো।",
             ],
             seed,
           );
@@ -746,12 +887,70 @@ export function withEmpathy(reply: string, lang: Lang): string {
 /* G21: friendly failure                                               */
 /* ------------------------------------------------------------------ */
 
-export function friendlyFailure(lang: Lang, mode?: ReplyMode): string {
+/**
+ * Md's never-error rule (2026-12-09): the user NEVER sees a provider-error
+ * surface ("sorry, ekhon ektu somossa hochhe / connection fail"). When every
+ * provider is down, Sohayika answers like a human assistant who honestly
+ * doesn't know yet — no invented facts, a helpful next step, and the service
+ * list / office route offered. The failure itself is logged server-side and
+ * alerted to the owner; it is never the user's problem to read about.
+ */
+export function humanFallbackReply(lang: Lang, mode?: ReplyMode, seed = 0, serviceName?: string | null): string {
   if (mode === "banglish")
-    return "Sorry, ekhon ektu somossa hochhe — ek minit por abar pathiye dekhun. Apnar proshno-ta rekhe diyechi, nicher button-e chaplei abar pathano jabe.";
-  return lang === "bn"
-    ? "দুঃখিত, এখন একটু সমস্যা হচ্ছে — এক মিনিট পর আবার পাঠিয়ে দেখুন। আপনার প্রশ্নটি রেখে দিয়েছি, নিচের বোতামে চাপলেই আবার পাঠানো যাবে।"
-    : "Sorry, something went wrong just now — please try again in a minute. I've kept your question; tap the button below to resend it.";
+    return serviceName
+      ? pick(
+          [
+            `eta niye ami ekhoni sure kore bolte parchi na — vul tothyo dite chai na. Tobe ${serviceName}-er fee, kagojpotro ar somoy, ei tothyo-gulo office-er prokashito talika theke jachai kore neya jay. Apni chaile ami service list-ta dekhiye dii, othoba office-e jogajoger upay bolchi.`,
+            `sotti bolte, ${serviceName} niye ei muhurte amar kache nischit tothyo nei. Onuman kore bolle vul hote pare. Bolun, ami ki service list dekhiye dibo, naki office-er thikana ar somoy janiye dibo?`,
+          ],
+          seed,
+        )
+      : pick(
+          [
+            "eta niye ami ekhoni sure kore bolte parchi na — vul tothyo dite chai na. Tobe Union Parishad-er 47-ti service-er fee, kagojpotro ar abedoner obostha niye ami sahajjo korte pari. Kon service-ta niye jante chan bolun?",
+            "sotti bolte, ei bishoy-ta niye amar kache nischit tothyo nei. Apni chaile ami service list-ta dekhiye dii — sekhan theke beche nile fee ar kagojpotro shohoj kore bujhiye dibo.",
+            "hmm, eta amar jana tothyer baire. Tobe sonod, fee ba abedon niye jekono proshno korle ami sothik tothyo diye sahajjo korte pari. Bolun, konta diye shuru korbo?",
+          ],
+          seed,
+        );
+  if (mode === "en" || lang === "en")
+    return serviceName
+      ? pick(
+          [
+            `I can't say that for sure right now, and I don't want to give you wrong information. The fee, documents and timing for ${serviceName} can be checked against the office's published list — shall I show you the service list, or the office contact details?`,
+            `honestly, I don't have confirmed information on that for ${serviceName} at the moment. Guessing could mislead you. Would you like the service list, or the office address and hours?`,
+          ],
+          seed,
+        )
+      : pick(
+          [
+            "I can't say that for sure right now, and I don't want to give you wrong information. I can help with the fees, documents and application status of the 47 Union Parishad services though — which service would you like to know about?",
+            "honestly, I don't have confirmed information on that. Shall I show you the service list? Pick one and I'll explain its fee and documents simply.",
+            "that's outside what I know for certain. Ask me about any certificate, fee or application and I'll give you verified information. Where shall we start?",
+          ],
+          seed,
+        );
+  return serviceName
+    ? pick(
+        [
+          `এটা নিয়ে আমি এখনই নিশ্চিত করে বলতে পারছি না — ভুল তথ্য দিতে চাই না। তবে ${serviceName}-এর ফি, কাগজপত্র আর সময় অফিসের প্রকাশিত তালিকা থেকে যাচাই করে নেওয়া যায়। আপনি চাইলে আমি সেবার তালিকাটা দেখিয়ে দিই, অথবা অফিসে যোগাযোগের উপায় বলছি।`,
+          `সত্যি বলতে, ${serviceName} নিয়ে এই মুহূর্তে আমার কাছে নিশ্চিত তথ্য নেই। অনুমান করে বললে ভুল হতে পারে। বলুন, আমি কি সেবার তালিকা দেখিয়ে দেবো, নাকি অফিসের ঠিকানা আর সময় জানিয়ে দেবো?`,
+        ],
+        seed,
+      )
+    : pick(
+        [
+          "এটা নিয়ে আমি এখনই নিশ্চিত করে বলতে পারছি না — ভুল তথ্য দিতে চাই না। তবে ইউনিয়ন পরিষদের ৪৭টি সেবার ফি, কাগজপত্র আর আবেদনের অবস্থা নিয়ে আমি সাহায্য করতে পারি। কোন সেবাটা নিয়ে জানতে চান বলুন?",
+          "সত্যি বলতে, এই বিষয়টা নিয়ে আমার কাছে নিশ্চিত তথ্য নেই। আপনি চাইলে আমি সেবার তালিকাটা দেখিয়ে দিই — সেখান থেকে বেছে নিলে ফি আর কাগজপত্র সহজ করে বুঝিয়ে দেবো।",
+          "হুম, এটা আমার জানা তথ্যের বাইরে। তবে সনদ, ফি বা আবেদন নিয়ে যেকোনো প্রশ্ন করলে আমি সঠিক তথ্য দিয়ে সাহায্য করতে পারি। বলুন, কোনটা দিয়ে শুরু করবো?",
+        ],
+        seed,
+      );
+}
+
+/** Back-compat name; the wording is the human fallback above, never an error. */
+export function friendlyFailure(lang: Lang, mode?: ReplyMode): string {
+  return humanFallbackReply(lang, mode);
 }
 
 /** D11: fee, discount, coupon, digital-copy and delivery questions are on-topic. */

@@ -433,7 +433,6 @@ test("HARIN-06..12 (E2E H17 + H1-H10 + H18 + H20 + H22): deterministic facts, ve
     language: "bn",
   });
   assert.equal(timeoutRes.status, 200);
-  assert.equal(timeoutRes.body.failed, true);
-  assert.equal(timeoutRes.body.retryable, true);
-  assert.match(timeoutRes.body.reply, /দুঃখিত/);
+  assert.notEqual(timeoutRes.body.failed, true);
+  assert.ok(!/সমস্যা হচ্ছে|somossa hochhe|connection/i.test(timeoutRes.body.reply), timeoutRes.body.reply);
 });

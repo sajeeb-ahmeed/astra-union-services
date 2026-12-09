@@ -77,7 +77,7 @@ export const AI_PROVIDER_KINDS: readonly AiProviderKind[] = [
  * so such a slot/env target is skipped there rather than called.
  */
 export const AI_PROVIDER_PRESETS: Partial<Record<AiProviderKind, { baseUrl: string; model: string; free?: boolean; localOnly?: boolean }>> = {
-  groq: { baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", free: true },
+  groq: { baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", free: true },
   openrouter: { baseUrl: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free", free: true },
   opencode: { baseUrl: "https://opencode.ai/zen/v1", model: "deepseek-v4.1-flash-free", free: true },
   nvidia: { baseUrl: "https://integrate.api.nvidia.com/v1", model: "meta/llama-3.3-70b-instruct", free: true },
@@ -103,7 +103,7 @@ const DEFAULT_MODELS: Record<AiProviderKind, string> = {
   anthropic: "claude-3-5-haiku-latest",
   openai_compatible: "gpt-4o-mini",
   nvidia: "meta/llama-3.3-70b-instruct",
-  groq: "llama-3.3-70b-versatile",
+  groq: "openai/gpt-oss-120b",
   openrouter: "meta-llama/llama-3.3-70b-instruct:free",
   opencode: "deepseek-v4.1-flash-free",
   cloudflare: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
@@ -159,7 +159,7 @@ export type AiTarget = {
 
 export type AiAnsweredBy = { source: "env" | "slot"; id: string; label: string; provider: AiProviderKind; model: string };
 
-type FailureKind = "rate_limited" | "unavailable" | "timeout" | "auth_failed" | "invalid_reply";
+type FailureKind = "rate_limited" | "unavailable" | "timeout" | "auth_failed" | "invalid_reply" | "invalid_request";
 
 function codedError(code: string, message: string, extra: Record<string, unknown> = {}): Error {
   return Object.assign(new Error(message), { code, ...extra });
@@ -286,10 +286,11 @@ async function slotRows(): Promise<SlotRow[]> {
 const envHealth: {
   lastStatus: string;
   lastErrorCode: string | null;
+  lastErrorDetail: string | null;
   lastLatencyMs: number | null;
   lastCheckedAt: string | null;
   cooldownUntil: number;
-} = { lastStatus: "untested", lastErrorCode: null, lastLatencyMs: null, lastCheckedAt: null, cooldownUntil: 0 };
+} = { lastStatus: "untested", lastErrorCode: null, lastErrorDetail: null, lastLatencyMs: null, lastCheckedAt: null, cooldownUntil: 0 };
 
 export function envProviderHealth() {
   return { ...envHealth, cooldownUntil: envHealth.cooldownUntil ? new Date(envHealth.cooldownUntil).toISOString() : null };
@@ -349,15 +350,17 @@ const COOLDOWN_MS: Record<FailureKind, number> = {
   unavailable: 30_000,
   timeout: 30_000,
   invalid_reply: 30_000,
+  invalid_request: 10 * 60_000,
   auth_failed: 10 * 60_000,
 };
 
-async function recordOutcome(target: AiTarget, outcome: { ok: true; latencyMs: number } | { ok: false; kind: FailureKind; latencyMs: number }) {
+async function recordOutcome(target: AiTarget, outcome: { ok: true; latencyMs: number } | { ok: false; kind: FailureKind; latencyMs: number; detail?: string }) {
   const status = outcome.ok ? "ok" : outcome.kind;
   const cooldownUntil = outcome.ok ? null : Date.now() + COOLDOWN_MS[outcome.kind];
   if (target.source === "env") {
     envHealth.lastStatus = status;
     envHealth.lastErrorCode = outcome.ok ? null : outcome.kind.toUpperCase();
+    envHealth.lastErrorDetail = outcome.ok ? null : (outcome.detail ?? null);
     envHealth.lastLatencyMs = outcome.latencyMs;
     envHealth.lastCheckedAt = new Date().toISOString();
     envHealth.cooldownUntil = cooldownUntil ?? 0;
@@ -382,6 +385,11 @@ async function recordOutcome(target: AiTarget, outcome: { ok: true; latencyMs: n
       ],
     )
     .catch(() => undefined);
+  if (!outcome.ok && outcome.detail) {
+    await pool
+      .query(`UPDATE ai_provider_slots SET last_error_detail=$2 WHERE id=$1`, [target.id, outcome.detail.slice(0, 300)])
+      .catch(() => undefined);
+  }
 }
 
 type CompletionRequest = {
@@ -395,6 +403,15 @@ type CompletionRequest = {
   perProviderTimeoutMs?: number;
   /** data:image/...;base64,... — attached to the last user turn (vision targets only). */
   images?: string[];
+  /**
+   * Md live 2026-12-09: dashboard Test (tiny payload) OK, chat (full system
+   * prompt + history + 900 max_tokens) 429 on the same key — free-tier TPM
+   * budgets (Groq qwen free = 8k tokens/min) are eaten by one full chat
+   * payload. When the whole chain fails on rate-limit/unavailable/invalid,
+   * retry the chain once with this compact request (slim prompt, trimmed
+   * history, smaller max_tokens) before giving up to deterministic fallback.
+   */
+  compactFallback?: { systemPrompt: string; messages: AiChatTurn[]; maxTokens?: number };
 };
 
 function splitDataUrl(dataUrl: string): { mime: string; data: string } | null {
@@ -478,7 +495,18 @@ async function callTarget(target: AiTarget, req: CompletionRequest, signalTimeou
           // Part 1 F14 (r25 no-reply): reasoning models on Groq (e.g. Qwen3) put
           // <think>…</think> in the reply text and can spend the whole token
           // budget there. Ask Groq to keep the reasoning out of the reply.
-          ...(/(^|\.)groq\.com$/i.test(hostOf(endpoint)) ? { reasoning_format: "hidden" } : {}),
+          // Groq reasoning controls are model-family specific: qwen takes
+          // reasoning_format, gpt-oss takes reasoning_effort/include_reasoning,
+          // other models reject unknown params (400). Sending the qwen param
+          // to a llama/gpt-oss slot made chat fail while the tiny Test passed
+          // only when the model tolerated it — send each family its own.
+          ...(/(^|\.)groq\.com$/i.test(hostOf(endpoint))
+            ? /qwen/i.test(target.model)
+              ? { reasoning_format: "hidden" }
+              : /gpt-oss/i.test(target.model)
+                ? { reasoning_effort: "low", include_reasoning: false }
+                : {}
+            : {}),
           messages: [
             { role: "system", content: req.systemPrompt },
             ...req.messages.map((m, i) =>
@@ -503,10 +531,26 @@ async function callTarget(target: AiTarget, req: CompletionRequest, signalTimeou
     throw fail(timedOut ? "timeout" : "unavailable", "AI_UNAVAILABLE", "AI provider service could not be reached right now.");
   }
   if (!res.ok) {
+    // Capture the provider's own error code/message for the owner panel and
+    // server log (never shown to citizens, never contains the key). Without
+    // this, "429" hid whether it was TPM, daily quota or a dead model.
+    let detail = `HTTP ${res.status}`;
+    try {
+      const errBody: any = await res.json();
+      const code = errBody?.error?.code ?? errBody?.error?.type ?? errBody?.code ?? errBody?.type;
+      const msg = errBody?.error?.message ?? errBody?.message;
+      if (code || msg) detail = `HTTP ${res.status}${code ? ` ${String(code).slice(0, 60)}` : ""}${msg ? `: ${String(msg).slice(0, 180)}` : ""}`;
+    } catch {
+      /* non-JSON error body — status alone is the detail */
+    }
+    const withDetail = (failure: FailureKind, code: string, message: string) =>
+      codedError(code, message, { failure, detail });
     if (res.status === 401 || res.status === 403)
-      throw fail("auth_failed", "AI_AUTH_FAILED", "AI provider credentials were rejected.");
-    if (res.status === 429) throw fail("rate_limited", "AI_RATE_LIMITED", "AI provider is busy right now. Please try again.");
-    throw fail("unavailable", "AI_UNAVAILABLE", "AI provider failed to generate a reply.");
+      throw withDetail("auth_failed", "AI_AUTH_FAILED", "AI provider credentials were rejected.");
+    if (res.status === 429) throw withDetail("rate_limited", "AI_RATE_LIMITED", "AI provider is busy right now. Please try again.");
+    if (res.status === 400 || res.status === 404 || res.status === 413 || res.status === 422)
+      throw withDetail("invalid_request", "AI_INVALID_REQUEST", "AI provider rejected the request shape or model.");
+    throw withDetail("unavailable", "AI_UNAVAILABLE", "AI provider failed to generate a reply.");
   }
   let data: any;
   try {
@@ -532,41 +576,132 @@ async function callTarget(target: AiTarget, req: CompletionRequest, signalTimeou
  * With images, only vision-capable targets are used (AI_NO_VISION_MODEL when
  * none is configured). When every target fails, the last error is thrown.
  */
+export type AiAttempt = {
+  label: string;
+  provider: AiProviderKind;
+  model: string;
+  source: "env" | "slot";
+  ok: boolean;
+  failure?: string;
+  detail?: string;
+  latencyMs: number;
+  compact?: boolean;
+};
+
 export async function generateAiCompletionWithMeta(
   req: CompletionRequest & { requireVision?: boolean },
-): Promise<{ text: string; answeredBy: AiAnsweredBy; attempts: number; budgetExhausted?: boolean }> {
+): Promise<{ text: string; answeredBy: AiAnsweredBy; attempts: number; attemptLog: AiAttempt[]; budgetExhausted?: boolean }> {
   const requireVision = Boolean(req.requireVision || (req.images && req.images.length));
   const chain = await aiProviderChain({ requireVision });
   if (chain.length === 0) {
     if (requireVision) throw codedError("AI_NO_VISION_MODEL", "No image-capable AI model is configured.");
-    throw codedError("AI_NOT_CONFIGURED", "AI assistant is not configured on this server.");
+    throw codedError("AI_NOT_CONFIGURED", "AI assistant is not configured on this server.", { attemptLog: [] });
   }
-  const budgetMs = req.budgetMs && req.budgetMs >= 1000 ? req.budgetMs : 30_000;
-  const deadline = Date.now() + budgetMs;
+  const budgetMs = req.budgetMs && req.budgetMs >= 1000 ? req.budgetMs : 45_000;
   const perProviderCap = req.perProviderTimeoutMs ?? Math.min(timeoutMs(), 12_000);
+  const attemptLog: AiAttempt[] = [];
   let lastError: any = null;
-  let attempts = 0;
-  for (const target of chain) {
-    const remaining = deadline - Date.now();
-    if (remaining < 600) {
-      throw lastError ?? codedError("AI_DEADLINE_EXCEEDED", "AI response budget elapsed before remaining providers could run.", { failure: "timeout", budgetExhausted: true });
+
+  const runPass = async (
+    passReq: CompletionRequest,
+    deadline: number,
+    compact: boolean,
+    skipIds: Set<string>,
+  ): Promise<{ text: string; answeredBy: AiAnsweredBy } | null> => {
+    const targets = chain.filter((t) => !skipIds.has(`${t.source}:${t.id}`));
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      const remaining = deadline - Date.now();
+      // Reserve a minimum slice for every later target so early env
+      // providers can never eat the whole budget and dashboard slots are
+      // always actually reached (Md 2026-12-09 addendum).
+      const reserve = 2_500 * (targets.length - i - 1);
+      if (remaining < 800) {
+        lastError =
+          lastError ??
+          codedError("AI_DEADLINE_EXCEEDED", "AI response budget elapsed before remaining providers could run.", {
+            failure: "timeout",
+            budgetExhausted: true,
+          });
+        break;
+      }
+      const cap = Math.max(1_500, Math.min(perProviderCap, remaining - reserve));
+      const started = Date.now();
+      try {
+        const text = await callTarget(target, passReq, cap);
+        const latencyMs = Date.now() - started;
+        await recordOutcome(target, { ok: true, latencyMs });
+        attemptLog.push({ label: target.label, provider: target.provider, model: target.model, source: target.source, ok: true, latencyMs, compact });
+        return {
+          text,
+          answeredBy: { source: target.source, id: target.id, label: target.label, provider: target.provider, model: target.model },
+        };
+      } catch (e: any) {
+        lastError = e;
+        const latencyMs = Date.now() - started;
+        const kind = (e?.failure as FailureKind) ?? "unavailable";
+        await recordOutcome(target, { ok: false, kind, latencyMs, detail: e?.detail });
+        attemptLog.push({
+          label: target.label,
+          provider: target.provider,
+          model: target.model,
+          source: target.source,
+          ok: false,
+          failure: kind,
+          detail: e?.detail,
+          latencyMs,
+          compact,
+        });
+        console.error(
+          `[ai-provider] ${target.source} ${target.label} ${target.provider}/${target.model} failed: ${kind}${e?.detail ? ` (${e.detail})` : ""} in ${latencyMs}ms${compact ? " [compact retry]" : ""}`,
+        );
+      }
     }
-    attempts++;
-    const started = Date.now();
-    try {
-      const text = await callTarget(target, req, Math.min(perProviderCap, remaining));
-      await recordOutcome(target, { ok: true, latencyMs: Date.now() - started });
-      return {
-        text,
-        answeredBy: { source: target.source, id: target.id, label: target.label, provider: target.provider, model: target.model },
-        attempts,
-      };
-    } catch (e: any) {
-      lastError = e;
-      await recordOutcome(target, { ok: false, kind: (e?.failure as FailureKind) ?? "unavailable", latencyMs: Date.now() - started });
-    }
+    return null;
+  };
+
+  const first = await runPass(req, Date.now() + budgetMs, false, new Set());
+  if (first) return { ...first, attempts: attemptLog.length, attemptLog };
+
+  // Compact retry: same chain, slim payload. Auth-failed targets are skipped
+  // (a rejected key will not start working with a smaller prompt); every
+  // other target is retried even if cooling down — cooldown reorders the
+  // chain, it never removes a target from it.
+  if (req.compactFallback && !requireVision) {
+    const skip = new Set(
+      attemptLog.filter((a) => a.failure === "auth_failed").map((a) => {
+        const t = chain.find((c) => c.label === a.label && c.model === a.model);
+        return t ? `${t.source}:${t.id}` : "";
+      }),
+    );
+    const compactReq: CompletionRequest = {
+      ...req,
+      systemPrompt: req.compactFallback.systemPrompt,
+      messages: req.compactFallback.messages,
+      maxTokens: req.compactFallback.maxTokens ?? 500,
+      compactFallback: undefined,
+    };
+    const second = await runPass(compactReq, Date.now() + Math.max(15_000, budgetMs / 2), true, skip);
+    if (second) return { ...second, attempts: attemptLog.length, attemptLog };
   }
-  throw lastError ?? codedError("AI_UNAVAILABLE", "AI provider failed to generate a reply.");
+
+  const err = lastError ?? codedError("AI_UNAVAILABLE", "AI provider failed to generate a reply.");
+  err.attemptLog = attemptLog;
+  throw err;
+}
+
+/**
+ * Owner-visible alert when every provider failed (migration 117). The
+ * citizen still gets a human deterministic answer; the owner sees the count
+ * + per-provider reasons in the AI providers panel. Email is sent by the
+ * caller only when real SMTP is configured — never faked.
+ */
+export async function recordAiProviderAlert(attemptLog: AiAttempt[]): Promise<void> {
+  try {
+    await pool.query(`INSERT INTO ai_provider_alerts (attempts_json) VALUES ($1::jsonb)`, [JSON.stringify(attemptLog)]);
+  } catch {
+    /* pre-migration-117 DB: audit log still carries the failure */
+  }
 }
 
 export async function generateAiCompletion(req: CompletionRequest): Promise<string> {
@@ -582,7 +717,7 @@ export async function probeAiSlot(id: string): Promise<{ ok: boolean; status: st
     await callTarget(target, {
       systemPrompt: "Health check. Reply with the single word OK.",
       messages: [{ role: "user", content: "OK?" }],
-      maxTokens: 5,
+      maxTokens: 64, // reasoning models return empty content at tiny budgets
       temperature: 0,
     });
     const latencyMs = Date.now() - started;
@@ -591,7 +726,7 @@ export async function probeAiSlot(id: string): Promise<{ ok: boolean; status: st
   } catch (e: any) {
     const latencyMs = Date.now() - started;
     const kind = (e?.failure as FailureKind) ?? "unavailable";
-    await recordOutcome(target, { ok: false, kind, latencyMs });
+    await recordOutcome(target, { ok: false, kind, latencyMs, detail: e?.detail });
     return { ok: false, status: kind, latencyMs };
   }
 }

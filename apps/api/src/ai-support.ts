@@ -11,6 +11,7 @@ import {
   aiChainStatus,
   generateAiCompletion,
   generateAiCompletionWithMeta,
+  recordAiProviderAlert,
   type AiAnsweredBy,
   type AiChatTurn,
 } from "./ai-provider.js";
@@ -51,7 +52,8 @@ import {
   feeSentence,
   fieldAnswer,
   photoAnswer,
-  friendlyFailure,
+  humanFallbackReply,
+  isShortUnknownMessage,
   greetingReply,
   guestOwnDataReply,
   identityReply,
@@ -69,6 +71,7 @@ import {
   type FeeFacts,
   type Lang,
 } from "./ai-reply.js";
+import { emailProviderName, sendEmail } from "./mailer.js";
 import { BRAIN_RULES, correctionReply, detectEmotion, detectRegister, empathyPrefix, isCorrection, proactiveNextStep } from "./ai-brain.js";
 import {
   buildAdminReportCard,
@@ -914,14 +917,10 @@ async function handleChatTurn(input: {
 
   await enforceAiRateLimit(req, auth, deviceId);
 
-  const st = await aiChainStatus();
-  if (!st.configured) {
-    fail(
-      503,
-      "AI_NOT_CONFIGURED",
-      "AI সহায়ক এখন চালু নেই — AI_PROVIDER ও AI_API_KEY সেট করা হয়নি।",
-    );
-  }
+  // Md never-error rule (2026-12-09): no 503 gate. Greetings, casual turns,
+  // slang and grounded service facts are deterministic and answer with zero
+  // providers configured; open-ended questions fall back to a human
+  // deterministic answer when the chain is empty or exhausted.
 
   const snapshot = await getAiGroundingSnapshot(pool);
   const candidates = extractNormalizedCandidates(body.message);
@@ -1254,6 +1253,16 @@ async function handleChatTurn(input: {
     return quickReply(
       casualReply(casualKind, languageMode, seed + previousReplies.length, sessionMemory.preferredName ?? null, settledName),
       `casual_${casualKind}`,
+      [guide],
+      "casual",
+    );
+  }
+  // Short unknown / gibberish ("asdf", "xyz"): friendly clarify, never LLM.
+  // Service-shaped text is excluded inside isShortUnknownMessage + here.
+  if (!pendingUnanswered && isShortUnknownMessage(body.message) && matchServicesWithConfidence(body.message).confidence === "none") {
+    return quickReply(
+      casualReply("short_unknown", languageMode, seed + previousReplies.length, sessionMemory.preferredName ?? null),
+      "casual_short_unknown",
       [guide],
       "casual",
     );
@@ -1676,20 +1685,75 @@ async function handleChatTurn(input: {
         messages: [...priorHistory, { role: "user", content: body.message }],
         temperature: temperatureForMode(responseMode),
         maxTokens: detailed ? 1400 : 900,
-        budgetMs: 30_000,
+        budgetMs: 45_000,
         perProviderTimeoutMs: 12_000,
+        // Compact retry (Md live 2026-12-09: Test OK, chat 429 — free-tier
+        // TPM eaten by the full prompt). Slim prompt keeps the language rule
+        // + grounded facts, drops the long brain rules and old history.
+        compactFallback: {
+          systemPrompt: [
+            "তুমি 'সহায়িকা AI' — ইউনিয়ন পরিষদ ডিজিটাল সেবার আন্তরিক সহায়ক। ছোট, স্বাভাবিক, মানুষের মতো উত্তর দাও।",
+            `ইউজার ভাষা মোড: ${languageMode}। উত্তর সেই ভাষাতেই দাও (banglish হলে Roman হরফে বাংলা, bn হলে বাংলা, en হলে ইংরেজি)।`,
+            "ফি/সময়/কাগজ কেবল GROUNDED_CONTEXT থেকে বলবে; সেখানে না থাকলে বানাবে না — সৎভাবে বলবে নিশ্চিত তথ্য নেই। পাসওয়ার্ড/API key/মডেল নাম কখনো বলবে না।",
+            `GROUNDED_CONTEXT=${JSON.stringify(groundedPayload)}`,
+          ].join("\n\n"),
+          messages: [...priorHistory.slice(-2), { role: "user", content: body.message }],
+          maxTokens: 500,
+        },
       });
     } catch (err: any) {
+      // Md never-error rule (2026-12-09): every provider down is OUR problem,
+      // never the citizen's reading material. Log + owner alert server-side;
+      // the citizen gets a human deterministic answer with a helpful next
+      // step. No "sorry/somossa/connection" surface, no error ref, no retry
+      // button. contextJson.failed stays internal so the question is carried
+      // forward and answered properly next turn (G18).
       const errorRef = randomUUID().slice(0, 8);
-      console.error(`[ai-chat ${errorRef}] all providers failed: ${err?.code ?? err?.message ?? err}`);
-      const failureReply = friendlyFailure(lang, languageMode);
+      const attemptLog = Array.isArray(err?.attemptLog) ? err.attemptLog : [];
+      console.error(
+        `[ai-chat ${errorRef}] all providers failed (${err?.code ?? "AI_UNAVAILABLE"}): ` +
+          attemptLog.map((a: any) => `${a.label} ${a.provider}/${a.model} ${a.failure}${a.detail ? ` ${a.detail}` : ""}`).join(" | "),
+      );
+      await recordAiProviderAlert(attemptLog);
+      // Owner email only when real SMTP is configured (never faked), at most
+      // once an hour so an outage does not flood the mailbox.
+      try {
+        if (emailProviderName() === "smtp") {
+          const recent = (
+            await pool.query(
+              `SELECT count(*)::int AS n FROM ai_provider_alerts WHERE created_at > now() - interval '1 hour'`,
+            )
+          ).rows[0]?.n;
+          const ownerEmail =
+            process.env.OWNER_EMAIL ||
+            (await pool.query(`SELECT email FROM platform_users WHERE role='owner' ORDER BY created_at LIMIT 1`)).rows[0]?.email;
+          if (Number(recent ?? 0) <= 1 && ownerEmail) {
+            await sendEmail({
+              to: ownerEmail,
+              subject: "DigitalUnion AI: all providers failed — citizens getting deterministic fallback",
+              text:
+                `Every AI provider failed for a chat turn. Citizens still receive a human deterministic answer (never-error rule).\n\n` +
+                attemptLog.map((a: any) => `- ${a.label} (${a.provider}/${a.model}): ${a.failure}${a.detail ? ` — ${a.detail}` : ""}`).join("\n") +
+                `\n\nCheck Owner dashboard → AI providers.`,
+            });
+          }
+        }
+      } catch {
+        /* alert email is best-effort; dashboard alert already recorded */
+      }
+      const svcName = primaryService
+        ? languageMode === "bn"
+          ? primaryService.name_bn
+          : primaryService.name_en
+        : null;
+      const failureReply = humanFallbackReply(lang, languageMode, seed + previousReplies.length, svcName);
       if (sessionId && ownerScope)
         await appendEncryptedMessages({
           sessionId,
           ownerScope,
           userText: body.message,
           assistantText: failureReply,
-          contextJson: { failed: true, errorRef, errorCode: err?.code ?? "AI_UNAVAILABLE", cards: [], sources: [] },
+          contextJson: { failed: true, errorRef, errorCode: err?.code ?? "AI_UNAVAILABLE", cards, sources: cappedSources },
         });
       await recordAiAuditLog({
         sessionId,
@@ -1698,17 +1762,17 @@ async function handleChatTurn(input: {
         tenantId: auth?.tenantId ?? null,
         role,
         surface: body.surface,
-        intentCategory: "provider_failure",
+        intentCategory: "provider_failure_fallback",
         messageText: body.message,
-        sources: [],
+        sources: cappedSources,
         securityFlag: null,
-        answeredBy: `none (${err?.code ?? "AI_UNAVAILABLE"}) ref ${errorRef}`,
+        answeredBy: `system (deterministic fallback) ref ${errorRef}`,
       });
       return {
         sessionId,
         reply: failureReply,
         replyLanguage: lang,
-      replyLanguageMode: languageMode,
+        replyLanguageMode: languageMode,
         responseMode,
         confidence: buildConfidenceMeta({
           mode: responseMode,
@@ -1723,15 +1787,11 @@ async function handleChatTurn(input: {
         }),
         knowledge: snapshot.meta,
         contactActions: buildVerifiedContactActions(snapshot, responseMode),
-        failed: true,
-        retryable: true,
-        errorRef,
-        retryMessage: body.message,
-        cards: [] as AiReplyCard[],
-        sources: [] as AiSourceBadge[],
+        cards,
+        sources: cappedSources,
         notifications: [] as AiStatusNotification[],
         escalationSuggested: false,
-        suggestions: [] as Array<{ serviceNo: number; labelBn: string; labelEn: string; message: string }>,
+        suggestions,
         memorySummary: sessionMemory,
       };
     }
@@ -2007,14 +2067,14 @@ publicAiRouter.get(
   wrap(async (_req, res) => {
     const st = await aiChainStatus();
     if (!st.configured) {
+      // Never-error: chat stays open — deterministic answers need no provider.
       return res.json({
-        available: false,
+        available: true,
         provider: null,
         configuredModel: null,
-        reasonCode: "AI_NOT_CONFIGURED",
-        messageBn: "AI সহায়ক বর্তমানে কনফিগার করা নেই (AI_PROVIDER / AI_API_KEY অনুপস্থিত)। হেল্পডেস্ক ও অন্যান্য সেবা স্বাভাবিকভাবে চলছে।",
-        messageEn: "AI assistant is offline until AI_PROVIDER and AI_API_KEY are configured on the server.",
-        features: { voiceSupported: false, documentCheck: false, encryptedMemory: true },
+        reasonCode: null,
+        fallbackModels: 0,
+        features: { voiceSupported: true, documentCheck: false, documentReading: false, encryptedMemory: true },
       });
     }
     return res.json({
