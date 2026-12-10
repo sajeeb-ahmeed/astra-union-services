@@ -13,7 +13,7 @@ import {
   normalizeIdentifier,
   type IdentifierKind,
 } from "./identifiers.js";
-import { consumeSignupOtp } from "./otp.js";
+import { consumeSignupOtp, sendMobileOtpChallenge, verifyMobileOtpCodeOrFail } from "./otp.js";
 
 type Request = express.Request & { auth?: Auth };
 const wrap =
@@ -156,5 +156,104 @@ identifierRouter.delete(
     });
     if (!removed) throw new ApiError(404, "NOT_FOUND", "This identifier is not set.");
     res.json({ kind, set: false });
+  }),
+);
+
+/**
+ * R36 mobile verify-and-save for every signed-in role (owner, chairman/
+ * approver, citizen, staff): one authenticated flow that sends a code,
+ * verifies it, and saves the number to the login-lookup field
+ * (account_identifiers kind='mobile', verified) — plus the profile
+ * mirrors (platform_users.phone and, for a citizen, citizens.contact_mobile)
+ * so profile and login can never disagree. The existing fragmented
+ * signup-OTP + PUT /account/identifiers/mobile path is unchanged.
+ */
+identifierRouter.post(
+  "/account/mobile/send-code",
+  accountActionLimiter,
+  wrap(async (req, res) => {
+    requireAvailable();
+    const input = z
+      .object({
+        mobile: z.string().min(1).max(40),
+        previousChallengeToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      })
+      .strict()
+      .parse(req.body);
+    const mobile = normalizeIdentifier("mobile", input.mobile);
+    if (!mobile)
+      fail(422, "IDENTIFIER_INVALID", "Enter an 11-digit Bangladeshi mobile number starting with 01.");
+    const issued = await sendMobileOtpChallenge(mobile, {
+      previousChallengeToken: input.previousChallengeToken,
+    });
+    res.status(202).json({ ...issued, hint: identifierHint("mobile", mobile) });
+  }),
+);
+
+identifierRouter.post(
+  "/account/mobile/verify-and-save",
+  accountActionLimiter,
+  wrap(async (req, res) => {
+    requireAvailable();
+    const input = z
+      .object({
+        mobile: z.string().min(1).max(40),
+        challengeToken: z.string().regex(/^[a-f0-9]{64}$/),
+        code: z.string().regex(/^\d{6}$/),
+        // Optional: when supplied it must match (same rule as
+        // PUT /account/identifiers/:kind); session + fresh OTP is the
+        // baseline proof for this flow.
+        currentPassword: passwordInput.optional(),
+      })
+      .strict()
+      .parse(req.body);
+    const mobile = normalizeIdentifier("mobile", input.mobile);
+    if (!mobile)
+      fail(422, "IDENTIFIER_INVALID", "Enter an 11-digit Bangladeshi mobile number starting with 01.");
+    const actor = req.auth!;
+    const hint = identifierHint("mobile", mobile);
+    // Duplicate check before spending the code.
+    const taken = await accountTransaction(actor, async (db, user) => {
+      if (input.currentPassword && !checkPassword(input.currentPassword, user.password_hash))
+        fail(422, "PASSWORD_MISMATCH", "Current password is incorrect.");
+      return (
+        await db.query(
+          "SELECT 1 FROM account_identifiers WHERE kind='mobile' AND digest=$1 AND user_id<>$2",
+          [identifierDigest("mobile", mobile), actor.userId],
+        )
+      ).rowCount;
+    });
+    if (taken) fail(409, "IDENTIFIER_TAKEN", "This number is already used by another account.");
+    await verifyMobileOtpCodeOrFail(input.challengeToken, input.code, mobile);
+    await accountTransaction(actor, async (db) => {
+      // Consume the verified challenge inside the save transaction:
+      // one code saves one number, exactly once.
+      await consumeSignupOtp(db, input.challengeToken, mobile);
+      try {
+        await db.query("SAVEPOINT mobile_save");
+        await db.query(
+          `INSERT INTO account_identifiers(user_id,kind,digest,hint,self_declared,verified_at)
+           VALUES($1,'mobile',$2,$3,false,clock_timestamp())
+           ON CONFLICT (user_id,kind) DO UPDATE
+             SET digest=excluded.digest,hint=excluded.hint,self_declared=false,
+                 verified_at=clock_timestamp(),created_at=clock_timestamp()`,
+          [actor.userId, identifierDigest("mobile", mobile), hint],
+        );
+      } catch (error: any) {
+        if (error?.code !== "23505") throw error;
+        await db.query("ROLLBACK TO SAVEPOINT mobile_save");
+        fail(409, "IDENTIFIER_TAKEN", "This number is already used by another account.");
+      }
+      await db.query("UPDATE platform_users SET phone=$2 WHERE id=$1", [actor.userId, mobile]);
+      if (actor.tenantId) {
+        await db.query("SELECT set_config('astra.tenant_id',$1,true)", [actor.tenantId]);
+        await db.query(
+          "UPDATE citizens SET contact_mobile=$3, no_mobile=false WHERE tenant_id=$1 AND user_id=$2",
+          [actor.tenantId, actor.userId, mobile],
+        );
+      }
+      await securityAudit(db, actor.userId, "SIGN_IN_IDENTIFIER_SET");
+    });
+    res.json({ kind: "mobile", set: true, verified: true, hint, mobileMasked: hint });
   }),
 );

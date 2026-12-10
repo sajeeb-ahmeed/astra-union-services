@@ -166,7 +166,9 @@ export function OwnerCertificateStudio() {
     void loadList();
   }, [loadList]);
 
-  const open = (id: string, version?: number) => {
+  const editorRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const open = (id: string, version?: number, scrollTo: "editor" | "preview" | null = "editor") => {
     setError("");
     setMessage("");
     api(`/owner/certificate-formats/${id}${version ? `?version=${version}` : ""}`)
@@ -177,6 +179,14 @@ export function OwnerCertificateStudio() {
         setViewVersion(r.version);
         setSelected(null);
         setDirty(false);
+        // R36: Open/Preview must visibly take the owner to the editor /
+        // live preview (it renders below the format list, off-screen).
+        if (scrollTo)
+          window.setTimeout(() => {
+            const target = scrollTo === "preview" ? previewRef.current : editorRef.current;
+            target?.scrollIntoView({ behavior: "smooth", block: "start" });
+            target?.focus?.({ preventScroll: true });
+          }, 80);
       })
       .catch((e) => setError((e as Error).message));
   };
@@ -258,7 +268,7 @@ export function OwnerCertificateStudio() {
         setMessage(label(`সংস্করণ ${r.version} সংরক্ষিত — আগে ইস্যু হওয়া সনদ অপরিবর্তিত থাকবে।`, `Version ${r.version} saved — certificates already issued stay unchanged.`));
         setNote("");
         setDirty(false);
-        open(openId, r.version);
+        open(openId, r.version, null);
         void loadList();
       })
       .catch((e) => setError((e as Error).message))
@@ -465,8 +475,11 @@ export function OwnerCertificateStudio() {
                     </td>
                     <td>
                       <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-                        <button type="button" className="secondary" disabled={busy} onClick={() => open(f.id)}>
+                        <button type="button" className="secondary" disabled={busy} data-testid={`studio-open-${f.id}`} onClick={() => open(f.id)}>
                           {label("খুলুন", "Open")}
+                        </button>
+                        <button type="button" className="secondary" disabled={busy} data-testid={`studio-preview-${f.id}`} onClick={() => open(f.id, undefined, "preview")}>
+                          {label("প্রিভিউ", "Preview")}
                         </button>
                         <button
                           type="button"
@@ -489,7 +502,7 @@ export function OwnerCertificateStudio() {
 
       {design && meta && (
         <>
-          <div className="studio-toolbar">
+          <div className="studio-toolbar" ref={editorRef} tabIndex={-1} data-testid="studio-editor">
             <strong>{meta.name}</strong>
             <label>
               {label("সংস্করণ", "Version")}{" "}
@@ -500,7 +513,7 @@ export function OwnerCertificateStudio() {
                   if (dirty) {
                     setPendingVersion(targetVersion);
                   } else {
-                    open(meta.id, targetVersion);
+                    open(meta.id, targetVersion, null);
                   }
                 }}
               >
@@ -699,7 +712,7 @@ export function OwnerCertificateStudio() {
               </div>
             </div>
 
-            <div className="studio-preview">
+            <div className="studio-preview" ref={previewRef} tabIndex={-1}>
               <h4>{label("লাইভ প্রিভিউ", "Live preview")}</h4>
               {previewHtml ? (
                 <iframe
@@ -744,7 +757,7 @@ export function OwnerCertificateStudio() {
         onConfirm={() => {
           const target = pendingVersion;
           setPendingVersion(null);
-          if (meta && target !== null) open(meta.id, target);
+          if (meta && target !== null) open(meta.id, target, null);
         }}
         onCancel={() => setPendingVersion(null)}
       />

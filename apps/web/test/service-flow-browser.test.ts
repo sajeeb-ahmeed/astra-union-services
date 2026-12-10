@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { fillApplicationForm } from "./fixtures/fill-form.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 import { goToWorkspacePage } from "./fixtures/workspace-nav.js";
 import { demoPayloads } from "@astra/shared-schemas";
 const origin = "http://127.0.0.1:5173";
@@ -88,6 +89,7 @@ test(
       await page.locator(".ax-citizen").first().waitFor();
       await page.locator(".ax-citizen input").first().check();
       await next1.click();
+      await completeProfileCardIfPresent(page);
 
       // Step 2: form validation blocks an empty form, then the filled example data passes.
       await stepHeading(page).getByText("Application form", { exact: true }).waitFor();
@@ -175,6 +177,7 @@ test(
       );
       await page.getByRole("button", { name: "Register citizen", exact: true }).click();
       assert.equal((await registered).status(), 201);
+      await completeProfileCardIfPresent(page);
       await stepHeading(page).getByText("Application form", { exact: true }).waitFor();
       assert.match((await page.locator(".ax-flow").textContent()) ?? "", new RegExp(name));
       assert.match((await page.locator(".ax-flow-title").textContent()) ?? "", /Trade licen/);
@@ -209,6 +212,7 @@ test(
       await page.locator(".ax-citizen").first().waitFor();
       await page.locator(".ax-citizen input").first().check();
       await page.getByRole("button", { name: "Next: application form" }).click();
+      await completeProfileCardIfPresent(page);
       await stepHeading(page).getByText("Application form", { exact: true }).waitFor();
 
       // REFMATCH (28 Nov 2026): the reference asks the income in figures
@@ -259,6 +263,7 @@ test(
       await page.locator(".ax-citizen").first().waitFor();
       await page.locator(".ax-citizen input").first().check();
       await page.getByRole("button", { name: "Next: application form" }).click();
+      await completeProfileCardIfPresent(page);
       await stepHeading(page).getByText("Application form", { exact: true }).waitFor();
 
       const { marriage_info_date: _demoDate, ...rest } = demoPayloads[25] as Record<string, unknown>;

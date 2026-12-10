@@ -5,6 +5,7 @@ import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { demoPayloads } from "@astra/shared-schemas";
 import { fillApplicationForm } from "./fixtures/fill-form.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 import { goToWorkspacePage } from "./fixtures/workspace-nav.js";
 import { readOtpCode } from "./fixtures/otp-outbox.js";
 import { ensureSyntheticSignature } from "./fixtures/issuance-fixtures.js";
@@ -106,13 +107,9 @@ test(
       await page.locator("#pc-dateOfBirth").fill("1991-02-03");
       await page.locator("#pc-addressBn").fill(address.bn);
       await page.locator("#pc-addressEn").fill(address.en);
-      const ward = page.locator("#pc-geo-ward");
-      if (await ward.count()) {
-        const first = await ward.locator("option").nth(1).getAttribute("value");
-        if (first) await ward.selectOption(first);
-      }
-      await page.getByRole("button", { name: "Save and continue to the form", exact: true }).click();
-      await page.locator(".du-profile-completion").waitFor({ state: "detached" });
+      // r36 gate: parents/village/post office are asked too — complete
+      // whatever else the card shows, then save.
+      await completeProfileCardIfPresent(page);
 
       // …and the form opens on the reference create step. REFMATCH (28 Nov
       // 2026): service 45 no longer asks for the address at all — the

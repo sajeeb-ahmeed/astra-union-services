@@ -242,9 +242,10 @@ test("react-pdf engine renders a Bangla certificate: number, attestation, bundle
   assert.ok(text.includes("যাচাইকরণ"), "verify line prints");
   const fonts = await pdfFonts(pdf);
   // Part D #4 (Md, 3 Dec 2026): Kalpurush is the Bangla font once installed.
-  const bengaliFont = certificateBengaliFont().name === "Kalpurush" ? "Kalpurush" : "NotoSansBengali";
+  // R36/sample match: serif Bengali is the certificate font (was Noto Sans).
+  const bengaliFont = certificateBengaliFont().name === "Kalpurush" ? "Kalpurush" : "NotoSerifBengali";
   assert.ok(fonts.includes(bengaliFont), `Bengali family embedded (${bengaliFont})`);
-  assert.ok(fonts.includes("LiberationSans"), "Latin family embedded");
+  assert.ok(fonts.includes("PTSerif"), "Latin family embedded (R36 serif Latin, was Liberation Sans)");
   assert.ok(!fonts.includes("Helvetica"), "no silent Helvetica fallback");
 });
 

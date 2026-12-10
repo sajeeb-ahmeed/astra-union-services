@@ -91,6 +91,8 @@ test("Phase 3b: approvers see completeness; an enforcing office refuses issuance
   assert.deepEqual(detail.body.profileCompleteness.missing, [
     "fatherName",
     "motherName",
+    "village",
+    "postOffice",
     "gender",
     "bloodGroup",
     "identityNumber",
@@ -128,6 +130,8 @@ test("Phase 3b: approvers see completeness; an enforcing office refuses issuance
   assert.deepEqual(refused.body.error.issues.missing, [
     "fatherName",
     "motherName",
+    "village",
+    "postOffice",
     "gender",
     "bloodGroup",
     "identityNumber",
@@ -158,6 +162,12 @@ test("Phase 3b: approvers see completeness; an enforcing office refuses issuance
     s.staff,
   );
   assert.equal(patched.status, 200, JSON.stringify(patched.body));
+  // r36: village + post office are required too (no staff endpoint writes
+  // them yet — the citizen profile/completion paths do).
+  await admin.query(
+    "UPDATE citizens SET village_bn='পরীক্ষা গ্রাম',village_en='Test Village',post_office='পরীক্ষা ডাকঘর' WHERE id=$1",
+    [citizenId],
+  );
   const afterDetail = await req("GET", `/applications/${second}`, undefined, s.approver);
   assert.equal(afterDetail.body.profileCompleteness.complete, true);
   assert.equal(afterDetail.body.profileCompleteness.percent, 100);

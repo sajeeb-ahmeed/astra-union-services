@@ -16,6 +16,11 @@ let stack:ChildProcess[]=[];
 // process; without one, uploads stay QUARANTINED and every submit with a document fails 409.
 // Generate a run-local secret unless the caller supplied one (a pre-started stack must share it).
 if(!/^[a-f0-9]{64}$/i.test(process.env.ATTACHMENT_SCANNER_SECRET??''))process.env.ATTACHMENT_SCANNER_SECRET=randomBytes(32).toString('hex');
+// MFA browser tests require MFA setup to be available, which needs a
+// 64-hex MFA_ENCRYPTION_KEY in the API stack. Generate a run-local
+// synthetic key when the caller did not supply one (a pre-started stack
+// must already carry a key — same caveat as the scanner secret above).
+if(!/^[a-f0-9]{64}$/i.test(process.env.MFA_ENCRYPTION_KEY??''))process.env.MFA_ENCRYPTION_KEY=randomBytes(32).toString('hex');
 async function healthy(){try{return (await fetch('http://127.0.0.1:5173/api/v1/health',{signal:AbortSignal.timeout(2000)})).ok;}catch{return false;}}
 async function devHarnessHealthy(){try{return (await fetch('http://127.0.0.1:5174/',{signal:AbortSignal.timeout(2000)})).ok;}catch{return false;}}
 async function runTests(files:string[], env:NodeJS.ProcessEnv):Promise<number>{

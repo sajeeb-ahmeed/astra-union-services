@@ -735,7 +735,7 @@ partCPhase2Router.get(
     if (from && to && from > to) fail(422, "INPUT_INVALID", "Invalid date interval.");
     const [report, commission] = await Promise.all([
       pool.query("SELECT owner_money_report($1,$2,$3) r", [from, to, tenantId]),
-      getRuntimeSetting("commission", { defaultBps: 500 }),
+      getRuntimeSetting("commission", { defaultBps: 0 }) // R36: no invented 5% commission default,
     ]);
     res.setHeader("Cache-Control", "no-store");
     res.json({ ...report.rows[0].r, defaultCommissionBps: commission.defaultBps });

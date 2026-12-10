@@ -312,6 +312,40 @@ export function ProshashonikWalletPage({ role }: { role: string }) {
         )}
       </section>
 
+      {/* R36: wallet history — the ledger the API already returns,
+          rendered as a readable movement list. */}
+      <section className="panel" data-testid="wallet-history">
+        <h2>{choose({ bn: "ওয়ালেট ইতিহাস", en: "Wallet history" })}</h2>
+        {(wallet?.ledger ?? []).length === 0 ? (
+          <p>{choose({ bn: "এখনো কোনো লেনদেন নেই।", en: "No transactions yet." })}</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{choose({ bn: "তারিখ", en: "Date" })}</th>
+                  <th>{choose({ bn: "ধরন", en: "Type" })}</th>
+                  <th>{choose({ bn: "কারণ", en: "Reason" })}</th>
+                  <th>{choose({ bn: "পরিমাণ", en: "Amount" })}</th>
+                  <th>{choose({ bn: "ব্যালান্স", en: "Balance after" })}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(wallet.ledger as any[]).map((row) => (
+                  <tr key={row.id}>
+                    <td>{formatDateTime(row.createdAt, lang)}</td>
+                    <td>{tx(row.kind)}</td>
+                    <td>{row.reason || "—"}</td>
+                    <td>{row.deltaMinor < 0 ? "−" : "+"}{taka(Math.abs(row.deltaMinor), lang)}</td>
+                    <td>{taka(row.balanceAfterMinor, lang)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       {["admin", "approver"].includes(role) && (
         <section className="panel">
           <h2>{choose({ bn: "ওয়ালেট উত্তোলন (৳৩,০০০-এর বেশি)", en: "Wallet withdrawal (over ৳3,000)" })}</h2>
@@ -789,7 +823,7 @@ export function CertificatesDownloadsAndRevocation({
                       <div className="actions">
                         {a.certificate?.id && (
                           <>
-                            <a className="button" href={`/api/v1/certificates/${a.certificate.id}/pdf`} target="_blank" rel="noreferrer">
+                            <a className="button bangla-pdf-button" href={`/api/v1/certificates/${a.certificate.id}/pdf`} target="_blank" rel="noreferrer">
                               {choose({ bn: "বাংলা সনদ", en: "Bangla PDF" })}
                             </a>
                             <a className="button secondary" href={`/api/v1/certificates/${a.certificate.id}/pdf?lang=en`} target="_blank" rel="noreferrer">

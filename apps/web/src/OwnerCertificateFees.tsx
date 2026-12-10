@@ -32,8 +32,10 @@ function FeeSettings() {
     api("/owner/certificate-fees")
       .then((r) => {
         setFees(r);
-        setBn(r.configured ? String(r.feeBnMinor / 100) : "");
-        setEn(r.configured ? String(r.feeEnMinor / 100) : "");
+        // R36: inputs carry the current effective fee as their value
+        // (the ৳15 default until set), not an empty placeholder.
+        setBn(r.feeBnMinor != null ? String(r.feeBnMinor / 100) : "");
+        setEn(r.feeEnMinor != null ? String(r.feeEnMinor / 100) : "");
       })
       .catch((e) => setError((e as Error).message));
   useEffect(() => {

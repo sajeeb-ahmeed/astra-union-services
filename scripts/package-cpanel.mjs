@@ -155,6 +155,7 @@ for (const file of [
 ])
   copy(file);
 copy(path.join("scripts", "backup"));
+copy(path.join("scripts", "reset-owner-only.mjs"));
 copy(path.join("scripts", "scanner"));
 // The operator runbook travels with the bundle.
 fs.mkdirSync(path.join(out, "docs"), { recursive: true });
@@ -198,8 +199,8 @@ function git(args) {
     return null;
   }
 }
-const commit = git(["rev-parse", "HEAD"]);
-const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]);
+const commit = process.env.RELEASE_COMMIT || git(["rev-parse", "HEAD"]);
+const branch = process.env.RELEASE_BRANCH || git(["rev-parse", "--abbrev-ref", "HEAD"]);
 const builtAt = new Date().toISOString();
 const packageId = commit
   ? `digitalunion-${commit.slice(0, 12)}-${builtAt.replace(/[-:]/g, "").replace("T", "-").slice(0, 15)}`

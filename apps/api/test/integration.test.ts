@@ -12,6 +12,7 @@ import {
   renderCertificateHtml,
   DEMO_TEMPLATE_VERSION,
 } from "../src/pdf.js";
+import { maskSensitivePayload } from "../src/privacy.js";
 import {
   DEMO_BANNER_BN,
   DEMO_BANNER_EN,
@@ -967,11 +968,17 @@ test("FOR-02: repeatable family and conditional licence forms persist through th
       )
     ).body;
     // REFMATCH: the family form (2) carries the applicant's NID, which
-    // staff always read masked (S-010); everything else round-trips.
+    // staff always read masked (S-010); R36 also masks DOB (incl. member
+    // rows) for staff. Everything else round-trips.
     const { nid_number: shownNid, ...shown } = detail.payload as Record<string, unknown>;
-    const { nid_number: storedNid, ...stored } = payload;
+    const { nid_number: storedNid, ...storedRaw } = payload as Record<string, any>;
+    const stored = maskSensitivePayload(storedRaw);
     assert.deepEqual(shown, stored);
-    if (storedNid !== undefined) assert.notEqual(shownNid, storedNid, "staff read the NID masked");
+    if ((shown as any).date_of_birth) assert.match((shown as any).date_of_birth, /^\d{4}-\*\*-\*\*$/, "staff DOB masked");
+    if ((shown as any).business_mobile) assert.ok((shown as any).business_mobile.includes("*"), "staff mobile masked");
+    // Only a real (numeric) NID masks; svc36 demo carries sample text there.
+    if (typeof storedNid === "string" && /\d{6,}/.test(storedNid))
+      assert.notEqual(shownNid, storedNid, "staff read the NID masked");
     // Phase W: approval issued the certificate in the same action.
     assert.equal(detail.application.state, "ISSUED");
     assert.equal(detail.certificate.id, issued.certificate.id);

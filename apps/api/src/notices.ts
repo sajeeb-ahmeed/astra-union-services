@@ -82,7 +82,7 @@ const noticeBody = z
 async function recordNoticeChange(
   db: DB,
   noticeId: string,
-  action: "CREATE" | "UPDATE" | "PUBLISH",
+  action: "CREATE" | "UPDATE" | "PUBLISH" | "DELETE",
   before: any,
   after: any,
   reason: string,
@@ -94,7 +94,7 @@ async function recordNoticeChange(
       noticeId,
       action,
       before ? JSON.stringify(noticeState(before)) : null,
-      JSON.stringify(noticeState(after)),
+      after ? JSON.stringify(noticeState(after)) : null,
       reason,
       actorId,
     ],
@@ -203,6 +203,25 @@ noticesRouter.post(
     });
     invalidateAiGroundingIndex("notice_published");
     res.json({ notice: noticeRow(notice) });
+  }),
+);
+/** Owner: delete a notice permanently. The before-state stays in the append-only history. */
+noticesRouter.delete(
+  "/owner/notices/:id",
+  wrap(async (req, res) => {
+    const a = role(req, ["owner"]);
+    const id = uuid.parse(req.params.id);
+    const d = z
+      .object({ reason: z.string().trim().min(8).max(500) })
+      .strict()
+      .parse(req.body ?? {});
+    await withNoticeTx(async (db) => {
+      const before = await loadNotice(db, id, true);
+      await recordNoticeChange(db, id, "DELETE", before, null, d.reason, a.userId);
+      await db.query("DELETE FROM platform_notices WHERE id=$1", [id]);
+    });
+    invalidateAiGroundingIndex("notice_deleted");
+    res.json({ deleted: true, id });
   }),
 );
 /** Owner: the audit history of one notice, newest first. */

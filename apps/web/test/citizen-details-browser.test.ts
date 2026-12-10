@@ -204,6 +204,11 @@ test(
       await panel.locator('[id$="-motherNameEn"]').fill("Completeness Mother");
       await panel.locator('[id$="-gender"]').selectOption("female");
       await panel.locator('[id$="-blood"]').selectOption("O+");
+      // r36 completeness: village + post office count too, and the panel
+      // now offers them.
+      await panel.locator('[id$="-villageBn"]').fill("পূর্ণতা গ্রাম");
+      await panel.locator('[id$="-villageEn"]').fill("Completeness Village");
+      await panel.locator('[id$="-postOffice"]').fill("পূর্ণতা ডাকঘর");
       await panel.getByRole("button", { name: "Save details", exact: true }).click();
       await indicator.getByText("Profile complete", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Sign out", exact: true }).click();

@@ -188,10 +188,11 @@ after(async () => {
 
 test("PFEE-01 (R30): with no chairman fee published, every surface says NOT_PUBLISHED — the system fee is shown on its own, never as the total", async () => {
   const p = await preview(office);
-  // The system leg is still the ৳15 default per language (source labelled).
-  assert.equal(p.platformFee.bn.totalMinor, 1500);
-  assert.equal(p.platformFee.en.totalMinor, 1500);
-  assert.equal(p.platformFee.bilingual.totalMinor, 3000, "both languages = two certificates");
+  // R36: an unconfigured system fee stays 0 (source labelled) — never
+  // an invented ৳15 default.
+  assert.equal(p.platformFee.bn.totalMinor, 0);
+  assert.equal(p.platformFee.en.totalMinor, 0);
+  assert.equal(p.platformFee.bilingual.totalMinor, 0, "both languages = two certificates, both 0 until configured");
   assert.equal(p.platformFee.bn.source, "global_default");
   // ...but the TOTAL is not published: no chairman fee, no policy bridge.
   assert.equal(p.breakdowns.bn.published, false);
@@ -203,14 +204,14 @@ test("PFEE-01 (R30): with no chairman fee published, every surface says NOT_PUBL
   assert.equal(pub.status, 200, JSON.stringify(pub.body));
   assert.equal(pub.body.published, false, "no single verified office can attribute a fee to a guest");
   assert.equal(pub.body.totalMinor, null);
-  assert.equal(pub.body.systemFeeMinor, 3000, "the system leg is still quotable on its own");
+  assert.equal(pub.body.systemFeeMinor, 0, "the system leg is still quotable on its own (0 until configured)");
   // Part A #2: the AI assistant reads the same configured fee (never 0) —
   // as the system leg only, with no invented total.
   const guestCard = await buildFeeCardForService(SERVICE, undefined);
   assert.equal(guestCard?.published, false);
   assert.equal(guestCard?.bnTotalBdt, null);
-  assert.equal(guestCard?.platformBnBdt, 15);
-  assert.equal(guestCard?.platformBilingualBdt, 30);
+  assert.equal(guestCard?.platformBnBdt, 0);
+  assert.equal(guestCard?.platformBilingualBdt, 0);
   assert.equal(guestCard?.feeSource, "global_default");
   assert.equal(guestCard?.officeBn, undefined, "a guest is never shown another union's office fees");
   // The submit still charges the owner system leg (the order snapshot
@@ -222,7 +223,7 @@ test("PFEE-01 (R30): with no chairman fee published, every surface says NOT_PUBL
   const s = await submit(office, id, {});
   assert.equal(s.status, 200, JSON.stringify(s.body));
   const row = await payment(id);
-  assert.equal(Number(row.platform_fee_minor), 3000);
+  assert.equal(Number(row.platform_fee_minor), 0);
   assert.equal(row.fee_source, "global_default");
 });
 
@@ -393,24 +394,24 @@ test("PFEE-04 (add-on 3): both charges are owner-managed — amount, on/off, uni
     assert.deepEqual(fp.label, { bn: "অফিস ক্রেডিট খরচ", en: "Office credit cost" });
     const p = await preview(other);
     assert.equal(p.labels.platform.bn, "ডিজিটাল সেবা চার্জ");
-    assert.notEqual(p.labels.platform.bn, p.labels.office.bn);
+    assert.equal(p.labels.office, null, "R36: citizen preview hides the office-credit label");
     const card1 = await buildFeeCardForService(SERVICE, { userId: other.citizen.user.id, tenantId: other.tenant.id, role: "citizen" } as any);
     assert.equal(card1?.platformLabelBn, "ডিজিটাল সেবা চার্জ");
-    assert.equal(card1?.officeCreditLabelBn, "অফিস ক্রেডিট খরচ");
-    // A service's own published credit price outranks the owner's global default.
-    const servicePrice = (await admin.query("SELECT price_credits FROM service_credit_prices WHERE service_no=$1 ORDER BY version DESC LIMIT 1", [SERVICE])).rows[0];
-    assert.equal(card1?.officeCredits, servicePrice ? Number(servicePrice.price_credits) : 2, "service price, else the owner's global default");
+    // R36: the legacy office-credit leg is not on the citizen AI fee card.
+    assert.equal((card1 as any)?.officeCredits, undefined);
+    assert.equal((card1 as any)?.officeCreditLabelBn, undefined);
 
     // Office credit: union override 5, then off for the union, then off globally.
     const ov = await req("PUT", `/owner/office-credit/unions/${other.tenant.id}`, { enabled: true, priceCredits: 5, reason: "QA union credits" }, owner);
     assert.equal(ov.status, 200, JSON.stringify(ov.body));
-    assert.equal((await preview(other)).officeCredit.price, 5);
-    assert.equal((await buildFeeCardForService(SERVICE, { userId: other.citizen.user.id, tenantId: other.tenant.id, role: "citizen" } as any))?.officeCredits, 5);
+    assert.equal((await preview(other)).officeCredit, null, "R36: citizen preview hides office credit");
+    assert.equal((await req("GET", `/services/${SERVICE}/fee-preview`, undefined, other.staff)).body.officeCredit.price, 5);
+    assert.equal(((await buildFeeCardForService(SERVICE, { userId: other.citizen.user.id, tenantId: other.tenant.id, role: "citizen" } as any)) as any)?.officeCredits, undefined, "R36: office credit stays off the citizen card even when configured");
     await req("PUT", `/owner/office-credit/unions/${other.tenant.id}`, { enabled: false, priceCredits: null, reason: "QA union credits off" }, owner);
-    assert.deepEqual((await preview(other)).officeCredit, { price: 0, version: 0, source: "union_off" });
+    assert.deepEqual((await req("GET", `/services/${SERVICE}/fee-preview`, undefined, other.staff)).body.officeCredit, { price: 0, version: 0, source: "union_off" });
     await req("DELETE", `/owner/office-credit/unions/${other.tenant.id}`, { reason: "QA remove" }, owner);
     await req("PUT", "/owner/charge-settings", { office: { enabled: false }, reason: "QA office off" }, owner);
-    assert.equal((await preview(other)).officeCredit.source, "global_off");
+    assert.equal((await req("GET", `/services/${SERVICE}/fee-preview`, undefined, other.staff)).body.officeCredit.source, "global_off");
 
     // Platform fee: off for one union, then off globally — the citizen pays nothing for it.
     await req("PUT", `/owner/platform-fees/unions/${other.tenant.id}`, { feeBnMinor: 0, feeEnMinor: 0, platformEnabled: false, reason: "QA platform off" }, owner);

@@ -18,6 +18,8 @@ export type CompletenessItem =
   | "motherName"
   | "gender"
   | "bloodGroup"
+  | "village"
+  | "postOffice"
   | "presentAddress"
   | "geography"
   | "identityNumber"
@@ -30,6 +32,8 @@ export const completenessLabels: Record<CompletenessItem, { bn: string; en: stri
   motherName: { bn: "মাতার নাম (বাংলা ও ইংরেজি)", en: "Mother's name in Bangla and English" },
   gender: { bn: "লিঙ্গ", en: "Gender" },
   bloodGroup: { bn: "রক্তের গ্রুপ", en: "Blood group" },
+  village: { bn: "গ্রাম (বাংলা ও ইংরেজি)", en: "Village in Bangla and English" },
+  postOffice: { bn: "ডাকঘর", en: "Post office" },
   presentAddress: { bn: "বর্তমান ঠিকানা", en: "Present address" },
   geography: { bn: "ঠিকানার এলাকা (বিভাগ থেকে ওয়ার্ড)", en: "Address area (division to ward)" },
   identityNumber: { bn: "জাতীয় পরিচয়পত্র বা জন্ম নিবন্ধন নম্বর", en: "NID or birth registration number" },
@@ -53,6 +57,8 @@ export function citizenProfileCompleteness(
     ["address", filled(citizen?.addressBn) && filled(citizen?.addressEn)],
     ["fatherName", filled(citizen?.fatherNameBn) && filled(citizen?.fatherNameEn)],
     ["motherName", filled(citizen?.motherNameBn) && filled(citizen?.motherNameEn)],
+    ["village", filled(citizen?.villageBn) && filled(citizen?.villageEn)],
+    ["postOffice", filled(citizen?.postOffice)],
     ["gender", filled(citizen?.gender)],
     ["bloodGroup", filled(citizen?.bloodGroup)],
     [
@@ -75,10 +81,20 @@ export function citizenProfileCompleteness(
  * A new application needs these (every certificate prints them); the NID/birth
  * number and mobile are NOT part of this gate (they stay with the issuance gate for
  * offices that turn require_complete_profile on). Returns the missing items only.
- * Unchanged by the 2026-11-26 required-set extension (Md's decision): the new items
- * count toward 100% and the issuance gate, never toward starting an application.
+ * r36 data-gap: father's/mother's names, village and post office joined
+ * this gate — every certificate prints them, so a citizen completes them
+ * once before applying instead of issuing with blanks.
  */
-export const APPLICATION_PROFILE_ITEMS: CompletenessItem[] = ["name", "dateOfBirth", "address", "geography"];
+export const APPLICATION_PROFILE_ITEMS: CompletenessItem[] = [
+  "name",
+  "dateOfBirth",
+  "address",
+  "fatherName",
+  "motherName",
+  "village",
+  "postOffice",
+  "geography",
+];
 export function applicationProfileGaps(
   citizen: any,
   options: { geographyRequired?: boolean } = {},

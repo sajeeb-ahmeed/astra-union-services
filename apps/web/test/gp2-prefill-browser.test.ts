@@ -64,6 +64,9 @@ test(
       }
       await page.locator("#present-road-bn").fill("বেলাব পূর্বপাড়া");
       await page.locator("#present-road-en").fill("Belabo Purbapara");
+      // r36: village is its own required present-address part now.
+      await page.locator("#present-village-bn").fill("বেলাব পূর্বপাড়া");
+      await page.locator("#present-village-en").fill("Belabo Purbapara");
       await page.locator("#present-post-office").fill("বেলাব");
       await page.locator("#present-post-code").fill("1640");
       await savePresentModal(page);
@@ -94,7 +97,9 @@ test(
       if (await sameChk2.isChecked()) await sameChk2.uncheck();
       await page.locator("#present-road-bn").fill("স্থানীয় গ্রাম, স্থানীয় ইউনিয়ন");
       await page.locator("#present-road-en").fill("Local village, local union");
-      await page.locator("#present-post-office").fill("সাভার");
+      await page.locator("#present-village-bn").fill("স্থানীয় গ্রাম");
+      await page.locator("#present-village-en").fill("Local village");
+      await page.locator("#present-post-office").fill("স্থানীয় ডাকঘর");
       await page.locator("#present-post-code").fill("");
       await savePresentModal(page);
 

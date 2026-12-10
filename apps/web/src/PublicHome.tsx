@@ -257,6 +257,15 @@ export function PublicHome() {
   // L-004: the witness help link hides once the options list is confirmed
   // empty (fail-open while unknown).
   const witnessAvailable = useWitnessAvailable();
+  // R36: /#steps (signed in or out) lands on the steps section — the SPA
+  // renders after the browser's native anchor jump, so scroll explicitly.
+  useEffect(() => {
+    if (location.hash !== "#steps") return;
+    const t = window.setTimeout(() => {
+      document.getElementById("steps")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, []);
   // L-006: idle-prefetch the portal chunk so the first navigation from home
   // to a portal page does not wait on a lazy chunk.
   useEffect(() => {

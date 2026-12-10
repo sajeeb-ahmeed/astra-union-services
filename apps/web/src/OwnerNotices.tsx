@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { formatDateTime } from "./ui/fmt.js";
 import { StatusBadge } from "./OwnerUi.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 
 const label = (bn: string, en: string) => choose({ bn, en });
 const toLocalInput = (iso: string) => {
@@ -30,6 +31,8 @@ const emptyDraft: Draft = {
   linkUrl: "",
   startsAt: toLocalInput(new Date().toISOString()),
   endsAt: "",
+  // A notice the owner creates and saves goes live (the pre-r36 default);
+  // untick Published to keep it a draft.
   published: true,
 };
 
@@ -61,6 +64,7 @@ export function OwnerNotices() {
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -177,6 +181,17 @@ export function OwnerNotices() {
     } finally {
       setBusy(false);
     }
+  };
+  const deleteNotice = async () => {
+    if (!deleteTarget || !validReason()) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await api(`/owner/notices/${deleteTarget.id}`, "DELETE", { reason: reason.trim() });
+      setMessage(label("নোটিশ মুছে ফেলা হয়েছে।", "Notice deleted."));
+      setReason(""); setDeleteTarget(null);
+      if (editingId === deleteTarget.id) cancelForm();
+      await load();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const showHistory = async (notice: any) => {
     if (historyFor === notice.id) {
@@ -342,6 +357,9 @@ export function OwnerNotices() {
                     <button type="button" className="secondary" disabled={busy} onClick={() => void showHistory(notice)}>
                       {label("ইতিহাস", "History")}
                     </button>
+                    <button type="button" className="danger" disabled={busy} data-testid={`notice-delete-${notice.id}`} onClick={() => setDeleteTarget(notice)}>
+                      {label("মুছুন", "Delete")}
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -366,7 +384,9 @@ export function OwnerNotices() {
           <h4>{label("নোটিশের ইতিহাস", "Notice history")}</h4>
           {history.map((h, i) => (
             <p key={i} className="hint">
-              {h.action === "publish"
+              {h.action === "DELETE" || h.action === "delete"
+                ? label("মুছে ফেলা হয়েছে", "Deleted")
+                : h.action === "publish" || h.action === "PUBLISH"
                 ? label("প্রকাশিত", "Published")
                 : h.action === "unpublish"
                   ? label("অপ্রকাশিত", "Unpublished")
@@ -381,6 +401,16 @@ export function OwnerNotices() {
           {!history.length && <p className="hint">{label("কোনো ইতিহাস নেই।", "No history.")}</p>}
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={{ bn: "নোটিশ মুছে ফেলবেন?", en: "Delete this notice?" }}
+        message={{ bn: `“${deleteTarget?.titleBn ?? ""}” স্থায়ীভাবে মুছে যাবে। উপরে পরিবর্তনের কারণ লিখুন (কমপক্ষে ৮ অক্ষর)।`, en: `“${deleteTarget?.titleEn ?? ""}” will be permanently deleted. Write the reason above (at least 8 characters).` }}
+        confirmLabel={{ bn: "হ্যাঁ, মুছুন", en: "Yes, delete" }}
+        cancelLabel={{ bn: "বাতিল", en: "Cancel" }}
+        danger busy={busy}
+        onConfirm={() => void deleteNotice()}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

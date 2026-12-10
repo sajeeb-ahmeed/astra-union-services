@@ -214,11 +214,11 @@ test("I3 BUG-9 svc2: applicant name stays first; no code change (BN)", () => {
 });
 
 // --- BUG-10 (HTML engine): photo contain, watermark opacities, QR sizes ---
-test("I3 BUG-10 HTML: photo contain + paper matte, derived watermark 0.25/0.20, QR 25/24/21mm", () => {
+test("I3 BUG-10 HTML: photo contain + paper matte, derived watermark 0.25/0.20, QR 28/24/21mm", () => {
   const bn = html(12, "bn", { citizenship_basis: "জন্মসূত্রে" });
   assert.ok(bn.includes("object-fit:contain"), "photo uses object-fit:contain");
-  assert.ok(bn.includes("background:#FCF9EC"), "photo matte is the paper tone");
-  assert.ok(bn.includes(".qr{width:25mm;height:25mm"), "standard QR is 25mm");
+  assert.ok(bn.includes("background:#FFFFFF"), "photo matte is the paper tone (R36 white paper)");
+  assert.ok(bn.includes(".qr{width:28mm;height:28mm"), "standard QR is 28mm (R36 larger QR)");
   assert.ok(bn.includes(".qr-tl{width:24mm;height:24mm"), "trade QR is 24mm");
   assert.ok(bn.includes(".qr-tcard{width:21mm;height:21mm"), "card QR is 21mm");
   const trade = html(42, "bn", { business_name_bn: "পরীক্ষা ব্যবসা" });

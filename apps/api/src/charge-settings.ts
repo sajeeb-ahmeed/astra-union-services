@@ -19,7 +19,9 @@ export const DEFAULT_LABELS = {
   platform: { bn: "ডিজিটাল সেবা ফি", en: "Digital service fee" },
   office: { bn: "অফিস সেবা ক্রেডিট", en: "Office service credit" },
 } as const;
-/** The office credit price with no owner global default set (billing plan §3.2). */
+/** R36 two-fee alignment: with no owner global default set the legacy
+ * office-credit leg is 0, not an invented 1-credit charge. Explicit
+ * owner defaults / union overrides / service prices still apply. */
 export const FALLBACK_OFFICE_CREDITS = 1;
 
 const KEYS = {
@@ -105,7 +107,7 @@ export type OfficeCreditSource = "global_off" | "union_off" | "union_override" |
 /**
  * The office credit charge for one application: global off → 0; the union's
  * override (off → 0, or its price) → the service's published price → the
- * owner's global default (1 until set). `version` is the service price version
+ * owner's global default (0 until set). `version` is the service price version
  * (0 when no per-service price applied).
  */
 export async function resolveOfficeCredit(

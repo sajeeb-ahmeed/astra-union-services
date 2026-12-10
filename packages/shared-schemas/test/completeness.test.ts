@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { citizenProfileCompleteness, completenessLabels } from "../src/index.js";
+import { citizenProfileCompleteness, completenessLabels, applicationProfileGaps, APPLICATION_PROFILE_ITEMS } from "../src/index.js";
 
 const base = {
   nameBn: "নাগরিক",
@@ -8,6 +8,9 @@ const base = {
   dateOfBirth: "1990-01-01",
   addressBn: "গ্রাম",
   addressEn: "Village",
+  villageBn: "গ্রাম",
+  villageEn: "Village",
+  postOffice: "ডাকঘর",
 };
 const family = {
   fatherNameBn: "পিতা",
@@ -30,7 +33,7 @@ test("Phase 3b: completeness lists what is missing and reaches 100% only with an
     "identityNumber",
     "mobile",
   ]);
-  assert.equal(bare.percent, 30);
+  assert.equal(bare.percent, 41);
   assert.equal(bare.complete, false);
 
   assert.deepEqual(citizenProfileCompleteness({ ...base, ...family, nidHint: "••••123", noMobile: true }), {
@@ -94,6 +97,8 @@ test("Phase 3b: optional fields never count, and blank strings are missing", () 
     "address",
     "fatherName",
     "motherName",
+    "village",
+    "postOffice",
     "gender",
     "bloodGroup",
     "presentAddress",
@@ -109,7 +114,7 @@ test("Phase 3b: the address area counts only where the office uses structured ge
   const partial = { ...complete, geography: { divisionCode: "div-01", districtCode: "dis-01", upazilaCode: "upa-001" } };
   const strict = citizenProfileCompleteness(partial, { geographyRequired: true });
   assert.deepEqual(strict.missing, ["geography"]);
-  assert.equal(strict.percent, 90);
+  assert.equal(strict.percent, 92);
   assert.equal(
     citizenProfileCompleteness(
       { ...partial, geography: { ...partial.geography, unionCode: "uni-1", wardCode: "uni-1-w01" } },
@@ -118,4 +123,14 @@ test("Phase 3b: the address area counts only where the office uses structured ge
     true,
   );
   for (const item of Object.values(completenessLabels)) assert.ok(item.bn && item.en);
+});
+
+test("r36: father/mother/village/post office gate a new application", () => {
+  for (const item of ["fatherName", "motherName", "village", "postOffice"] as const)
+    assert.ok(APPLICATION_PROFILE_ITEMS.includes(item), item);
+  assert.deepEqual(applicationProfileGaps(base), ["fatherName", "motherName"]);
+  assert.deepEqual(
+    applicationProfileGaps({ ...base, ...family, villageBn: "", postOffice: "" }),
+    ["village", "postOffice"],
+  );
 });

@@ -127,7 +127,16 @@ function UnionOverrides({ summary, reload }: { summary: Summary; reload: () => v
         <div className="form-grid">
           <div className="field">
             <label htmlFor="union-fee-office">{label("ইউনিয়ন", "Union")}</label>
-            <select id="union-fee-office" value={tenantId} onChange={(e) => setTenantId(e.target.value)} required>
+            <select id="union-fee-office" value={tenantId} onChange={(e) => {
+              const id = e.target.value;
+              setTenantId(id);
+              // R36: prefill the union's CURRENT fee (its override, else
+              // the global fee) as the input value, not a blank box.
+              const ov = summary.overrides.find((o) => o.tenantId === id);
+              setBn(String((ov ? ov.feeBnMinor : summary.global.feeBnMinor) / 100));
+              setEn(String((ov ? ov.feeEnMinor : summary.global.feeEnMinor) / 100));
+              setPlatformOn(ov ? ov.platformEnabled : true);
+            }} required>
               <option value="">{label("নির্বাচন করুন", "Choose")}</option>
               {summary.offices.map((o) => (
                 <option key={o.tenantId} value={o.tenantId}>

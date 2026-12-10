@@ -2033,3 +2033,22 @@ legend {
     visibility: hidden;
   }
 }
+
+/* R36: Bangla PDF primary button — label must stay white on the green
+   surface (link colour rules were washing it out). */
+a.button.bangla-pdf-button, a.button.bangla-pdf-button:visited {
+  background: #006a4e;
+  border-color: #004f3a;
+  color: #ffffff;
+}
+a.button.bangla-pdf-button:hover, a.button.bangla-pdf-button:focus-visible {
+  background: #004f3a;
+  color: #ffffff;
+}
+a.button.bangla-pdf-button[aria-busy="true"] { opacity: .75; pointer-events: none; }
+
+/* R36: field-level error highlight (profile mobile verify + forms) */
+input.field-error-input, input[aria-invalid="true"] {
+  border-color: #b3261e !important;
+  outline: 2px solid rgba(179, 38, 30, .25);
+}

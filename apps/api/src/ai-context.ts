@@ -2,7 +2,7 @@ import { serviceCatalog } from "@astra/shared-schemas";
 import type { AiUserMemoryState } from "./ai-crypto.js";
 import { maskPersonName, normalizeBanglaDigits } from "./ai-security.js";
 import { resolveSoleVerifiedOffice, resolveTotalFee } from "./fee-resolver.js";
-import { chargeSettings, resolveOfficeCredit } from "./charge-settings.js";
+import { chargeSettings } from "./charge-settings.js";
 import { pool, transaction } from "./db.js";
 import type { Auth } from "./app.js";
 
@@ -68,10 +68,6 @@ export type AiReplyCard =
       platformLabelBn: string;
       platformLabelEn: string;
       platformEnabled: boolean;
-      officeCreditLabelBn: string;
-      officeCreditLabelEn: string;
-      officeCredits: number;
-      officeCreditSource: string;
     }
   | {
       type: "steps";
@@ -662,7 +658,6 @@ export async function buildFeeCardForService(
       await transaction(tenantId, (db) => resolveTotalFee(db, { tenantId, serviceNo, officeSlug }))
     : await resolveTotalFee(pool, { tenantId, serviceNo, officeSlug });
   const charges = await chargeSettings(pool);
-  const officeCredit = await resolveOfficeCredit(pool, tenantId, serviceNo);
   const calc = computeFeeTotalsFromRow(
     {
       ...(selected ?? {}),
@@ -708,10 +703,8 @@ export async function buildFeeCardForService(
     platformLabelBn: charges.platform.labelBn,
     platformLabelEn: charges.platform.labelEn,
     platformEnabled: resolution.systemFee.source !== "disabled",
-    officeCreditLabelBn: charges.office.labelBn,
-    officeCreditLabelEn: charges.office.labelEn,
-    officeCredits: officeCredit.price,
-    officeCreditSource: officeCredit.source,
+    // R36 two-fee model: the legacy office-credit leg is not a citizen
+    // fee line and is no longer shown on the AI fee card.
   };
 }
 
@@ -909,10 +902,10 @@ export async function buildAdminReportCard(tenantId: string): Promise<Extract<Ai
       await db.query(
         `SELECT
            count(*)::int AS total,
-           count(*) FILTER (WHERE state IN ('SUBMITTED','UNDER_REVIEW','RESUBMITTED'))::int AS pending_count,
+           count(*) FILTER (WHERE state IN ('SUBMITTED','UNDER_REVIEW','RESUBMITTED','APPROVED'))::int AS pending_count,
            count(*) FILTER (WHERE state = 'CORRECTION_REQUIRED')::int AS correction_count,
            count(*) FILTER (WHERE state IN ('APPROVED','ISSUED'))::int AS done_count,
-           count(*) FILTER (WHERE created_at >= date_trunc('day', now()))::int AS today_count
+           count(*) FILTER (WHERE (created_at AT TIME ZONE 'Asia/Dhaka')::date = (now() AT TIME ZONE 'Asia/Dhaka')::date)::int AS today_count
          FROM applications
          WHERE tenant_id = $1`,
         [tenantId],
@@ -937,7 +930,7 @@ export async function buildAdminReportCard(tenantId: string): Promise<Extract<Ai
       titleBn: `${tenantRow?.name_bn ?? "ইউনিয়ন অফিস"} — দৈনিক ও পেন্ডিং সারসংক্ষেপ`,
       titleEn: `${tenantRow?.name_en ?? "Union Office"} — Daily & Pending Summary`,
       metrics: [
-        { labelBn: "অপেক্ষমাণ (Pending)", labelEn: "Pending review", value: String(appAgg.pending_count ?? 0) },
+        { labelBn: "অপেক্ষমাণ (Pending)", labelEn: "Pending (review + issuance)", value: String(appAgg.pending_count ?? 0) },
         { labelBn: "আজকের নতুন আবেদন", labelEn: "Today's applications", value: String(appAgg.today_count ?? 0) },
         { labelBn: "সংশোধন প্রয়োজন", labelEn: "Correction needed", value: String(appAgg.correction_count ?? 0) },
         { labelBn: "অনুমোদিত / ইস্যুকৃত", labelEn: "Approved / Issued", value: String(appAgg.done_count ?? 0) },
@@ -982,6 +975,8 @@ export async function buildOwnerReportCard(): Promise<Extract<AiReplyCard, { typ
     titleEn: "Platform Owner Report — Applications & Revenue",
     metrics: [
       { labelBn: "মোট আবেদন", labelEn: "Total applications", value: String(stats.totals?.applications ?? 0) },
+      { labelBn: "অপেক্ষমাণ আবেদন", labelEn: "Pending applications", value: String(stats.pending ?? stats.totals?.pending ?? 0) },
+      { labelBn: "আজকের আবেদন (ঢাকা)", labelEn: "Today's applications (Dhaka)", value: String(stats.today?.total ?? 0) },
       { labelBn: "ইস্যুকৃত সনদ", labelEn: "Issued certificates", value: String(stats.totals?.certificates ?? 0) },
       { labelBn: "মোট সেটেল্ড আয়", labelEn: "Total settled revenue", value: `৳${totalTaka.toLocaleString("en-US")}` },
       { labelBn: "গত ৩০ দিনের আয়", labelEn: "Last 30 days revenue", value: `৳${monthTaka.toLocaleString("en-US")}` },

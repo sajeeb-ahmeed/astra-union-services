@@ -147,7 +147,7 @@ try {
           );
       if (role === "citizen")
         await db.query(
-          "INSERT INTO citizens(id,tenant_id,user_id,full_name_bn,full_name_en,date_of_birth,address_bn,address_en,synthetic_reference) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING",
+          "INSERT INTO citizens(id,tenant_id,user_id,full_name_bn,full_name_en,date_of_birth,address_bn,address_en,synthetic_reference,father_name_bn,father_name_en,mother_name_bn,mother_name_en,village_bn,village_en,post_office,post_code,road_bn,road_en,holding_bn,holding_en,thana,house_name,house_known_as) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) ON CONFLICT DO NOTHING",
           [
             fixtureId(`${slug}:citizen-profile`),
             tenantId,
@@ -158,9 +158,27 @@ try {
             "স্থানীয় গ্রাম, স্থানীয় ইউনিয়ন",
             "Local village, local union",
             `REF-${slug.toUpperCase()}-001`,
+            "আবদুল করিম", "Abdul Karim", "রহিমা বেগম", "Rahima Begum",
+            "স্থানীয় গ্রাম", "Local village", "স্থানীয় ডাকঘর", "1000",
+            "প্রধান সড়ক", "Main Road", "১২", "12", "সদর", "করিম বাড়ি", "করিম বাড়ি",
           ],
         );
     }
+    // r36: demo citizens seeded before the apply gate grew (parents/village/
+    // post office) get those parts backfilled where still empty, so the
+    // seeded citizen can apply. Only NULLs are filled; real data is kept.
+    await db.query(
+      `UPDATE citizens SET
+         father_name_bn=COALESCE(father_name_bn,'আবদুল করিম'),
+         father_name_en=COALESCE(father_name_en,'Abdul Karim'),
+         mother_name_bn=COALESCE(mother_name_bn,'রহিমা বেগম'),
+         mother_name_en=COALESCE(mother_name_en,'Rahima Begum'),
+         village_bn=COALESCE(village_bn,'স্থানীয় গ্রাম'),
+         village_en=COALESCE(village_en,'Local village'),
+         post_office=COALESCE(post_office,'স্থানীয় ডাকঘর')
+       WHERE tenant_id=$1 AND synthetic_reference=$2`,
+      [tenantId, `REF-${slug.toUpperCase()}-001`],
+    );
     for (const { service_no: no } of serviceCatalog)
       await db.query(
         "INSERT INTO tenant_service_configuration(tenant_id,service_no) VALUES($1,$2) ON CONFLICT DO NOTHING",

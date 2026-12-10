@@ -7,6 +7,7 @@ import type {
 import { deepFreeze } from "./engine.js";
 import { buildRefMatchVersion, refMatchServices } from "./refmatch.js";
 import { buildSameToSameVersion, buildSvc42VersionBVersion, buildSvc42TaxZonePlacementVersion, buildSvc42HouseFieldsVersion, sameToSameServices } from "./same-to-same.js";
+import { buildR36FixVersion, r36FixServices } from "./r36-fixes.js";
 import {
   createSyntheticPayload,
   expandedOperationalSchemas,
@@ -616,9 +617,22 @@ const latestWithSvc42HouseFields = (schema: FormSchema) =>
   svc42HouseFieldsSchemas.find((item) => item.serviceNo === schema.serviceNo) ??
   latestWithSvc42TaxZonePlacement(schema);
 
+/** R36 live-QA fixes (svc17 profession duplicate, svc39 document fields). */
+export const r36FixSupersededSchemas: readonly FormSchema[] = deepFreeze(
+  [permanentResidentV1, familyV2, tradeLicenseV2, ...expandedOperationalSchemas]
+    .map(latestWithSvc42HouseFields)
+    .filter((schema) => r36FixServices.includes(schema.serviceNo)),
+);
+export const r36FixSchemas: readonly FormSchema[] = deepFreeze(
+  r36FixSupersededSchemas.map(buildR36FixVersion),
+);
+const latestWithR36Fix = (schema: FormSchema) =>
+  r36FixSchemas.find((item) => item.serviceNo === schema.serviceNo) ??
+  latestWithSvc42HouseFields(schema);
+
 export const operationalSchemas: readonly FormSchema[] = deepFreeze(
   [permanentResidentV1, familyV2, tradeLicenseV2, ...expandedOperationalSchemas].map(
-    latestWithSvc42HouseFields,
+    latestWithR36Fix,
   ),
 );
 
@@ -676,7 +690,7 @@ export const demoPayloads: Readonly<
     // synthetic entries below are overridden by the hand fixtures for
     // 2 and 45, while 42 keeps its synthetic payload (Version B).
     [permanentResidentV1, familyV2, tradeLicenseV2, ...expandedOperationalSchemas]
-      .map(latestWithSvc42VersionB)
+      .map(latestWithR36Fix)
       .filter((schema) => !REFMATCH_SYNTHETIC_EXCLUDED.has(schema.serviceNo))
       .map((schema) => [schema.serviceNo, createSyntheticPayload(schema)]),
   ),

@@ -8,6 +8,7 @@ import { effectiveDeliveryLanguage } from "@astra/shared-schemas";
 import { orderPaymentsAvailability } from "./order-payments.js";
 import { logPlatformSecurityEvent, type PlatformSecurityAction } from "./security-audit.js";
 import { invalidateAiGroundingIndex } from "./ai-index.js";
+import { maskEmailValue } from "./privacy.js";
 
 /**
  * CERT-FEE (owner order, 28 Nov 2026): per-certificate platform fees and
@@ -560,7 +561,9 @@ ownerCertificateFeesRouter.put(
 
 const officeVerificationView = (r: any) => ({
   ...camelRow(r),
-  adminEmail: r.admin_email ?? null,
+  // R36 owner-queue privacy: masked in the queue; the owner reaches the
+  // office through its own account surfaces when contact is required.
+  adminEmail: maskEmailValue(r.admin_email ?? null),
   adminName: r.admin_name ?? null,
 });
 

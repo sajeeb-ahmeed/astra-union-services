@@ -556,7 +556,7 @@ export function OwnerUserControlPanel({ tenants }: { tenants: any[] }) {
         <form onSubmit={(e) => void createUser(e)} className="form-grid" style={{ marginTop: "0.5rem" }}>
           <label>{label("নাম", "Name")}<input required value={newUser.displayName} onChange={(e) => setNewUser({ ...newUser, displayName: e.target.value })} /></label>
           <label>{label("ইমেইল", "Email")}<input type="email" required value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} /></label>
-          <label>{label("পাসওয়ার্ড (১০+ অক্ষর)", "Password (10+ chars)")}<input type="password" required minLength={10} value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /></label>
+          <label>{label("পাসওয়ার্ড (১০+ অক্ষর)", "Password (10+ chars)")}<input type="password" autoComplete="new-password" name="new-user-password" required minLength={10} value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /></label>
           <label>{label("অফিস", "Office")}
             <select value={newUser.tenantId} onChange={(e) => setNewUser({ ...newUser, tenantId: e.target.value })}>
               {tenants.map((t) => <option key={t.id} value={t.id}>{t.nameEn || t.slug}</option>)}
@@ -636,7 +636,7 @@ export function OwnerUserControlPanel({ tenants }: { tenants: any[] }) {
         <div className="panel" style={{ marginTop: "0.75rem" }}>
           <label>
             {label("নতুন পাসওয়ার্ড (কমপক্ষে ১০ অক্ষর)", "New password (min 10 chars)")}
-            <input type="password" value={resetPwd} onChange={(e) => setResetPwd(e.target.value)} />
+            <input type="password" autoComplete="new-password" name="reset-password" value={resetPwd} onChange={(e) => setResetPwd(e.target.value)} />
           </label>
           <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
             <button type="button" disabled={busy || resetPwd.length < 10} onClick={() => void submitReset(resetTarget)}>
@@ -656,6 +656,30 @@ export function OwnerUserControlPanel({ tenants }: { tenants: any[] }) {
 // 4. Full Audit Log Explorer + Excel/PDF Export
 // ---------------------------------------------------------------------------
 
+const AUDIT_META_LABELS: Record<string, { bn: string; en: string }> = {
+  reason: { bn: "কারণ", en: "Reason" },
+  number: { bn: "সনদ নম্বর", en: "Certificate number" },
+  email: { bn: "ইমেইল", en: "Email" },
+  role: { bn: "ভূমিকা", en: "Role" },
+  tenantId: { bn: "অফিস", en: "Office" },
+  userId: { bn: "ব্যবহারকারী", en: "User" },
+  serviceNo: { bn: "সেবা নম্বর", en: "Service no." },
+  amountMinor: { bn: "পরিমাণ (পয়সা)", en: "Amount (poisha)" },
+  ip: { bn: "আইপি", en: "IP" },
+};
+function auditMetaText(metadata: any): string {
+  if (!metadata || typeof metadata !== "object") return "—";
+  const parts = Object.entries(metadata)
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .slice(0, 6)
+    .map(([k, v]) => {
+      const name = AUDIT_META_LABELS[k] ? label(AUDIT_META_LABELS[k].bn, AUDIT_META_LABELS[k].en) : k.replace(/_/g, " ");
+      const value = typeof v === "boolean" ? (v ? label("হ্যাঁ", "Yes") : label("না", "No")) : typeof v === "object" ? JSON.stringify(v) : String(v);
+      return `${name}: ${value}`;
+    });
+  return parts.length ? parts.join(" · ") : "—";
+}
+
 export function OwnerAuditExplorer() {
   const [language] = useLanguage();
   const [logs, setLogs] = useState<any[]>([]);
@@ -664,7 +688,10 @@ export function OwnerAuditExplorer() {
 
   const load = async () => {
     try {
-      const r = await api(`/owner/audit-logs?action=${encodeURIComponent(actionFilter)}&limit=60`);
+      // R36: fetch unfiltered and match locally against the Bangla/English
+      // action labels the owner actually sees (the API filters by raw code,
+      // so a Bangla filter could never match).
+      const r = await api(`/owner/audit-logs?limit=200`);
       setLogs(r.items ?? []);
       setErr("");
     } catch (e) {
@@ -675,14 +702,23 @@ export function OwnerAuditExplorer() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actionFilter]);
+  }, []);
+  const needle = actionFilter.trim().toLowerCase();
+  const visibleLogs = needle
+    ? logs.filter((row) =>
+        [row.action, ownerAuditActionLabel(row.action), row.actorRole, ownerRoleLabel(row.actorRole), auditMetaText(row.metadata)]
+          .join(" ")
+          .toLowerCase()
+          .includes(needle),
+      )
+    : logs;
 
   return (
     <section className="panel" data-testid="owner-audit-explorer">
       <h3>{label("পূর্ণ নিরাপত্তা ও নিয়ন্ত্রণ অডিট লগ", "Security & owner control audit explorer")}</h3>
       {err && <p className="error" role="alert">{err}</p>}
       <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
-        <input value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} placeholder={label("অ্যাকশন ফিল্টার…", "Filter action code…")} />
+        <input value={actionFilter} onChange={(e) => setActionFilter(e.target.value)} placeholder={label("বাংলা/English লেবেল বা কোড দিয়ে খুঁজুন…", "Search by Bangla/English label or code…")} aria-label={label("অডিট ফিল্টার", "Audit filter")} />
         <button type="button" className="secondary" onClick={() => void load()}>{label("রিফ্রেশ", "Refresh")}</button>
         <a className="button secondary" href="/api/v1/owner/reports/export?type=audit&format=csv" download>{label("অডিট CSV", "Export CSV")}</a>
         <a className="button secondary" href="/api/v1/owner/reports/export?type=audit&format=pdf" download>{label("অডিট PDF", "Export PDF")}</a>
@@ -698,12 +734,20 @@ export function OwnerAuditExplorer() {
             </tr>
           </thead>
           <tbody>
-              {logs.map((row) => (
+              {visibleLogs.map((row) => (
               <tr key={row.id}>
                 <td>{formatDateTime(row.createdAt, language)}</td>
                 <td>{ownerAuditActionLabel(row.action)}</td>
                 <td>{ownerRoleLabel(row.actorRole)}</td>
-                <td><small>{row.metadata && Object.keys(row.metadata).length ? JSON.stringify(row.metadata) : "—"}</small></td>
+                <td>
+                  <small>{auditMetaText(row.metadata)}</small>
+                  {row.metadata && Object.keys(row.metadata).length ? (
+                    <details>
+                      <summary><small>{label("কাঁচা তথ্য", "Raw data")}</small></summary>
+                      <small><code>{JSON.stringify(row.metadata)}</code></small>
+                    </details>
+                  ) : null}
+                </td>
               </tr>
             ))}
           </tbody>

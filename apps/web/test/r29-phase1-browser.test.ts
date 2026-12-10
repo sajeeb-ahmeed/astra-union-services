@@ -6,6 +6,7 @@ import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { demoPayloads } from "@astra/shared-schemas";
 import { fillApplicationForm } from "./fixtures/fill-form.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 
 const origin = "http://127.0.0.1:5173";
 const apiBase = "http://127.0.0.1:3001/api/v1";
@@ -156,17 +157,9 @@ test(
       await page.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="45"]').click();
       await page.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
 
-      // Complete inline profile card if present (e.g. ward missing)
-      const pc = page.locator(".du-profile-completion");
-      if (await pc.isVisible().catch(() => false)) {
-        const w = page.locator("#pc-geo-ward");
-        if (await w.count()) {
-          const first = await w.locator("option").nth(1).getAttribute("value");
-          if (first) await w.selectOption(first);
-        }
-        await page.getByRole("button", { name: "Save and continue to the form", exact: true }).click();
-        await pc.waitFor({ state: "detached" });
-      }
+      // Complete inline profile card if present (r36 gate: parents/
+      // village/post office/ward, whatever is missing).
+      await completeProfileCardIfPresent(page);
 
       await page.getByTestId("restore-offline-draft-btn").waitFor();
 

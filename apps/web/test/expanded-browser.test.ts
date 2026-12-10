@@ -7,6 +7,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { demoPayloads } from "@astra/shared-schemas";
 import { signOut } from "./fixtures/session.js";
 import { fillApplicationForm } from "./fixtures/fill-form.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 import {
   SYNTHETIC_SIGNATURE_BASE64,
   SYNTHETIC_SIGNATURE_REASON,
@@ -592,8 +593,8 @@ test(
       await page.locator("#pc-addressBn").fill("নমুনা গ্রাম");
       await page.locator("#pc-addressEn").fill("Synthetic Village");
       await page.screenshot({ path: "execution/screenshots/reg-ux-profile-completion-mobile.png", fullPage: true });
-      await page.getByRole("button", { name: "Save and continue to the form", exact: true }).click();
-      await page.locator(".du-profile-completion").waitFor({ state: "detached" });
+      // r36 gate: parents/village/post office are asked too.
+      await completeProfileCardIfPresent(page);
       // FULL-UIUX-01 (UX M14): a signed-in citizen applying for themselves
       // skips the citizen step — the flow opens on the application form.
       await fillApplicationForm(page, demoPayloads[1]);
@@ -874,7 +875,7 @@ test(
         .click();
       // FULL-UIUX-01 (B16): the public result uses the shared status badge
       // language, never the raw enum.
-      await publicPage.getByText("Submitted", { exact: true }).waitFor();
+      await publicPage.locator(".ax-status").getByText("Submitted", { exact: true }).waitFor();
       assert.equal(
         await publicPage.getByText(citizens[0].nameEn, { exact: true }).count(),
         0,

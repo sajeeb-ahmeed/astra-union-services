@@ -38,6 +38,13 @@ export function ProfileCompletionCard({
   const needAddressBn = gaps.includes("address") && !filled(citizen?.addressBn);
   const needAddressEn = gaps.includes("address") && !filled(citizen?.addressEn);
   const needWard = gaps.includes("geography");
+  const needFatherBn = gaps.includes("fatherName") && !filled(citizen?.fatherNameBn);
+  const needFatherEn = gaps.includes("fatherName") && !filled(citizen?.fatherNameEn);
+  const needMotherBn = gaps.includes("motherName") && !filled(citizen?.motherNameBn);
+  const needMotherEn = gaps.includes("motherName") && !filled(citizen?.motherNameEn);
+  const needVillageBn = gaps.includes("village") && !filled(citizen?.villageBn);
+  const needVillageEn = gaps.includes("village") && !filled(citizen?.villageEn);
+  const needPostOffice = gaps.includes("postOffice");
   // QAFIX-01 (§1 bug 5): start from whatever the profile already holds —
   // a field is only ASKED when its gap is open, but the card never opens
   // blank over data the citizen has already saved.
@@ -47,6 +54,13 @@ export function ProfileCompletionCard({
     dateOfBirth: citizen?.dateOfBirth ?? "",
     addressBn: citizen?.addressBn ?? "",
     addressEn: citizen?.addressEn ?? "",
+    fatherNameBn: citizen?.fatherNameBn ?? "",
+    fatherNameEn: citizen?.fatherNameEn ?? "",
+    motherNameBn: citizen?.motherNameBn ?? "",
+    motherNameEn: citizen?.motherNameEn ?? "",
+    villageBn: citizen?.villageBn ?? "",
+    villageEn: citizen?.villageEn ?? "",
+    postOffice: citizen?.postOffice ?? "",
   });
   const [geography, setGeography] = useState(() => readGeography(citizen?.geography));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -83,6 +97,13 @@ export function ProfileCompletionCard({
       if (needDob) body.dateOfBirth = form.dateOfBirth;
       if (needAddressBn) body.addressBn = form.addressBn.trim();
       if (needAddressEn) body.addressEn = form.addressEn.trim();
+      if (needFatherBn) body.fatherNameBn = form.fatherNameBn.trim();
+      if (needFatherEn) body.fatherNameEn = form.fatherNameEn.trim();
+      if (needMotherBn) body.motherNameBn = form.motherNameBn.trim();
+      if (needMotherEn) body.motherNameEn = form.motherNameEn.trim();
+      if (needVillageBn) body.villageBn = form.villageBn.trim();
+      if (needVillageEn) body.villageEn = form.villageEn.trim();
+      if (needPostOffice) body.postOffice = form.postOffice.trim();
       if (needWard) body.geography = geographyPayload(geography);
       onSaved(await api(`/citizens/${citizen.id}/profile`, "PATCH", body));
     } catch (error) {
@@ -140,6 +161,55 @@ export function ProfileCompletionCard({
             {choose({ bn: "স্থায়ী ঠিকানা (ইংরেজিতে)", en: "Permanent address (in English)" })}
             <input id="pc-addressEn" required minLength={4} maxLength={500} lang="en" value={form.addressEn} onChange={set("addressEn")} aria-invalid={!!errors.addressEn} aria-describedby={errors.addressEn ? "pc-addressEn-error" : undefined} />
             {err("addressEn")}
+          </label>
+        )}
+        {needFatherBn && (
+          <label htmlFor="pc-fatherNameBn">
+            {choose({ bn: "পিতার নাম (বাংলায়)", en: "Father's name (in Bangla)" })}
+            <input id="pc-fatherNameBn" required minLength={2} maxLength={150} lang="bn" value={form.fatherNameBn} onChange={set("fatherNameBn")} aria-invalid={!!errors.fatherNameBn} aria-describedby={errors.fatherNameBn ? "pc-fatherNameBn-error" : undefined} />
+            {err("fatherNameBn")}
+          </label>
+        )}
+        {needFatherEn && (
+          <label htmlFor="pc-fatherNameEn">
+            {choose({ bn: "পিতার নাম (ইংরেজিতে)", en: "Father's name (in English)" })}
+            <input id="pc-fatherNameEn" required minLength={2} maxLength={150} lang="en" value={form.fatherNameEn} onChange={set("fatherNameEn")} aria-invalid={!!errors.fatherNameEn} aria-describedby={errors.fatherNameEn ? "pc-fatherNameEn-error" : undefined} />
+            {err("fatherNameEn")}
+          </label>
+        )}
+        {needMotherBn && (
+          <label htmlFor="pc-motherNameBn">
+            {choose({ bn: "মাতার নাম (বাংলায়)", en: "Mother's name (in Bangla)" })}
+            <input id="pc-motherNameBn" required minLength={2} maxLength={150} lang="bn" value={form.motherNameBn} onChange={set("motherNameBn")} aria-invalid={!!errors.motherNameBn} aria-describedby={errors.motherNameBn ? "pc-motherNameBn-error" : undefined} />
+            {err("motherNameBn")}
+          </label>
+        )}
+        {needMotherEn && (
+          <label htmlFor="pc-motherNameEn">
+            {choose({ bn: "মাতার নাম (ইংরেজিতে)", en: "Mother's name (in English)" })}
+            <input id="pc-motherNameEn" required minLength={2} maxLength={150} lang="en" value={form.motherNameEn} onChange={set("motherNameEn")} aria-invalid={!!errors.motherNameEn} aria-describedby={errors.motherNameEn ? "pc-motherNameEn-error" : undefined} />
+            {err("motherNameEn")}
+          </label>
+        )}
+        {needVillageBn && (
+          <label htmlFor="pc-villageBn">
+            {choose({ bn: "গ্রাম (বাংলায়)", en: "Village (in Bangla)" })}
+            <input id="pc-villageBn" required minLength={2} maxLength={150} lang="bn" value={form.villageBn} onChange={set("villageBn")} aria-invalid={!!errors.villageBn} aria-describedby={errors.villageBn ? "pc-villageBn-error" : undefined} />
+            {err("villageBn")}
+          </label>
+        )}
+        {needVillageEn && (
+          <label htmlFor="pc-villageEn">
+            {choose({ bn: "গ্রাম (ইংরেজিতে)", en: "Village (in English)" })}
+            <input id="pc-villageEn" required minLength={2} maxLength={150} lang="en" value={form.villageEn} onChange={set("villageEn")} aria-invalid={!!errors.villageEn} aria-describedby={errors.villageEn ? "pc-villageEn-error" : undefined} />
+            {err("villageEn")}
+          </label>
+        )}
+        {needPostOffice && (
+          <label htmlFor="pc-postOffice">
+            {choose({ bn: "ডাকঘর", en: "Post office" })}
+            <input id="pc-postOffice" required minLength={2} maxLength={150} lang="bn" value={form.postOffice} onChange={set("postOffice")} aria-invalid={!!errors.postOffice} aria-describedby={errors.postOffice ? "pc-postOffice-error" : undefined} />
+            {err("postOffice")}
           </label>
         )}
       </div>

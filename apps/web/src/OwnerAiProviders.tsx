@@ -166,8 +166,8 @@ export function OwnerAiProviders() {
       {data === null && !error ? (
         <p className="hint" role="status">{label("AI মডেল তালিকা লোড হচ্ছে…", "Loading AI models…")}</p>
       ) : slots.length > 0 ? (
-        <div className="table-wrap">
-          <table className="table">
+        <div className="table-wrap ai-slots-wrap">
+          <table className="table ai-slots-table">
             <thead>
               <tr>
                 <th>#</th>

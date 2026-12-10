@@ -6,6 +6,7 @@ import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { demoPayloads } from "@astra/shared-schemas";
 import { fillApplicationForm } from "./fixtures/fill-form.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 import { readOtpCode } from "./fixtures/otp-outbox.js";
 
 const origin = "http://127.0.0.1:5173";
@@ -105,6 +106,7 @@ async function submitAndIssueService(
   await citizen.locator(`[data-testid="citizen-service-grid"] .svc-card[data-service="${serviceNo}"]`).waitFor();
   await citizen.locator(`[data-testid="citizen-service-grid"] .svc-card[data-service="${serviceNo}"]`).click();
   await citizen.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
+  await completeProfileCardIfPresent(citizen);
   const form = citizen.getByTestId("service-application-form");
   await form.waitFor();
   await fillApplicationForm(citizen, payload);

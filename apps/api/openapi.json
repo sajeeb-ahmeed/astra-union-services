@@ -26992,6 +26992,120 @@
           "422:SERVICE_NOT_ENABLED"
         ]
       }
+    },
+    "/api/v1/account/mobile/send-code": {
+      "post": {
+        "summary": "Send a mobile verification code (authenticated)",
+        "description": "Any signed-in role (owner/chairman/citizen/staff) requests an OTP for a mobile number to verify-and-save it as the login identifier.",
+        "tags": [
+          "Identifiers"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/identifier-routes.ts:194",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "responses": {
+          "202": {
+            "description": "Success; see apps/api/src/identifier-routes.ts:172 for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Rate limited."
+          },
+          "503": {
+            "description": "OTP unavailable."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/mobile/verify-and-save": {
+      "post": {
+        "summary": "Verify a mobile code and save it as the login identifier",
+        "description": "Verifies the OTP for the exact number and saves it to account_identifiers (verified login lookup), platform_users.phone and the citizen contact mobile.",
+        "tags": [
+          "Identifiers"
+        ],
+        "x-visibility": "authenticated",
+        "x-source": "apps/api/src/identifier-routes.ts:194",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-auth-scope": "any authenticated user",
+        "responses": {
+          "200": {
+            "description": "Success; see apps/api/src/identifier-routes.ts:0 for the response contract.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or inactive."
+          },
+          "403": {
+            "description": "Role, CSRF or Origin denied."
+          },
+          "409": {
+            "description": "Duplicate or workflow conflict."
+          },
+          "422": {
+            "description": "Validated request failed."
+          },
+          "429": {
+            "description": "Rate limited."
+          },
+          "503": {
+            "description": "OTP unavailable."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "tags": [

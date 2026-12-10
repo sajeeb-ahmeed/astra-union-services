@@ -713,3 +713,23 @@ body:has([role="dialog"]:not(.ai-chat-drawer), [role="alertdialog"], .cd-modal-b
   border-color: #fca5a5;
 }
 
+
+/* R36: floating AI launcher — respect device safe areas and reserve
+   clearance at the end of workspace/public content so it never covers
+   the last action or footer text. */
+.ai-chat-launcher {
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+.ai-chat-drawer {
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+}
+.shell main#content { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 767px) {
+  .ai-chat-launcher {
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+  .shell main#content { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+}

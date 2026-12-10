@@ -60,7 +60,7 @@ test(
         .locator("#identifier-otp-code")
         .fill(await readOtpCode(mobile.slice(-8), sentAt));
       await panel.getByRole("button", { name: "Verify code", exact: true }).click();
-      await panel.getByText("Verified. Now save.").waitFor();
+      await panel.getByText("Verified, not saved yet. Press Save.").waitFor();
       await panel.getByRole("button", { name: "Save identifier" }).click();
       await panel.getByText("Saved. You can now sign in with it.").waitFor();
       assert.match((await mobileRow.textContent()) ?? "", new RegExp(`${mobile.slice(0, 3)}\\*+${mobile.slice(-2)}`));

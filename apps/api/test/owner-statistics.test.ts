@@ -228,7 +228,19 @@ test("W-012: global totals move by exactly the office's own activity, and the of
     applications: after.offices.reduce((a: number, o: any) => a + o.applications, 0),
     certificates: after.offices.reduce((a: number, o: any) => a + o.certificates, 0),
   };
-  assert.deepEqual(officeSum, after.totals);
+  // R36: totals also carries pending (office-waiting states); office rows
+  // sum to the citizens/applications/certificates totals.
+  assert.deepEqual(officeSum, {
+    citizens: after.totals.citizens,
+    applications: after.totals.applications,
+    certificates: after.totals.certificates,
+  });
+  assert.equal(after.totals.pending, after.pending);
+  assert.equal(
+    after.pending,
+    after.applicationsByState.SUBMITTED + after.applicationsByState.RESUBMITTED +
+      after.applicationsByState.UNDER_REVIEW + after.applicationsByState.APPROVED,
+  );
   const mine = after.offices.find((o: any) => o.tenantId === office.id);
   assert.ok(mine, "this office is in the breakdown");
   assert.deepEqual(
@@ -240,14 +252,17 @@ test("W-012: global totals move by exactly the office's own activity, and the of
   assert.ok(!JSON.stringify(after).includes("citizen-"));
 });
 
-test("W-012: the UTC date range includes today and excludes tomorrow; office scope narrows to one office", async () => {
-  const today = new Date().toISOString().slice(0, 10);
-  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+test("W-012: the Dhaka date range includes today and excludes tomorrow; office scope narrows to one office", async () => {
+  // R36: range bounds are Asia/Dhaka calendar days, not UTC.
+  const dhaka = (offsetDays: number) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date(Date.now() + offsetDays * 86_400_000));
+  const today = dhaka(0);
+  const tomorrow = dhaka(1);
   const inRange = await statistics(`?tenantId=${office.id}&from=${today}`);
-  assert.deepEqual(inRange.totals, { citizens: 1, applications: 1, certificates: 1 });
+  assert.deepEqual(inRange.totals, { citizens: 1, applications: 1, certificates: 1, pending: 0 });
   assert.equal(inRange.offices.length, 1);
   const outOfRange = await statistics(`?tenantId=${office.id}&from=${tomorrow}`);
-  assert.deepEqual(outOfRange.totals, { citizens: 0, applications: 0, certificates: 0 });
+  assert.deepEqual(outOfRange.totals, { citizens: 0, applications: 0, certificates: 0, pending: 0 });
   assert.equal(outOfRange.offices.length, 1);
   assert.deepEqual(
     {
@@ -281,7 +296,7 @@ test("W-012: CSV export carries one row per office plus a TOTAL row; JSON export
     owner,
   );
   assert.equal(json.status, 200, JSON.stringify(json.body));
-  assert.deepEqual(json.body.totals, { citizens: 1, applications: 1, certificates: 1 });
+  assert.deepEqual(json.body.totals, { citizens: 1, applications: 1, certificates: 1, pending: 0 });
 });
 
 test("W-012/W-020: owner-only access, and invalid ranges are rejected", async () => {

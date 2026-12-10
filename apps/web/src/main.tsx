@@ -799,7 +799,11 @@ function SessionApp() {
         </BareShell>
       </AsyncPanel>
     );
-  if (!session || PUBLIC_WHILE_SIGNED_IN.test(location.pathname))
+  // R36: /#steps is the public home's "how it works" anchor. Signed in,
+  // the workspace hash router swallowed it as an unknown page; render the
+  // public home for that anchor instead (session stays signed in).
+  const stepsAnchor = location.pathname === "/" && location.hash === "#steps";
+  if (!session || stepsAnchor || PUBLIC_WHILE_SIGNED_IN.test(location.pathname))
     return (
       <SignedOutPortal
         signedIn={!!session}
@@ -939,9 +943,11 @@ function App() {
   useEffect(() => {
     const rerender = () => setRouteRevision((v) => v + 1);
     addEventListener("popstate", rerender);
+    addEventListener("hashchange", rerender);
     addEventListener("astra:navigate", rerender);
     return () => {
       removeEventListener("popstate", rerender);
+      removeEventListener("hashchange", rerender);
       removeEventListener("astra:navigate", rerender);
     };
   }, []);

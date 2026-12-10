@@ -98,7 +98,7 @@ const couponBody = withCouponRefines(couponFields);
 async function recordCouponChange(
   db: DB,
   code: string,
-  action: "CREATE" | "UPDATE" | "ACTIVE",
+  action: "CREATE" | "UPDATE" | "ACTIVE" | "DELETE",
   before: any,
   after: any,
   reason: string,
@@ -106,7 +106,7 @@ async function recordCouponChange(
 ) {
   await db.query(
     "INSERT INTO platform_coupon_changes(coupon_code, action, before_state, after_state, reason, changed_by) VALUES($1,$2,$3,$4,$5,$6)",
-    [code, action, before ? JSON.stringify(couponState(before)) : null, JSON.stringify(couponState(after)), reason, actorId],
+    [code, action, before ? JSON.stringify(couponState(before)) : null, after ? JSON.stringify(couponState(after)) : null, reason, actorId],
   );
 }
 async function withCouponTx<T>(fn: (db: DB) => Promise<T>): Promise<T> {
@@ -300,6 +300,35 @@ couponsRouter.post(
       return row;
     });
     res.json({ coupon: couponRow(coupon) });
+  }),
+);
+/** Owner: delete a coupon that was never redeemed. A redeemed coupon is part of
+ * order history (FK from redemptions/orders), so it can only be switched off. */
+couponsRouter.delete(
+  "/owner/coupons/:code",
+  wrap(async (req, res) => {
+    const a = role(req, ["owner"]);
+    const code = platformCouponCode.parse(req.params.code);
+    const d = z.object({ reason: couponFields.reason }).strict().parse(req.body ?? {});
+    await withCouponTx(async (db) => {
+      const before = await loadCoupon(db, code, true);
+      const used = (
+        await db.query(
+          `SELECT (SELECT count(*)::int FROM platform_coupon_redemptions WHERE coupon_code=$1)
+                + (SELECT count(*)::int FROM payment_orders WHERE coupon_code=$1) AS n`,
+          [code],
+        )
+      ).rows[0].n;
+      if (used > 0)
+        fail(
+          409,
+          "COUPON_IN_USE",
+          "This coupon has been used on an order and cannot be deleted. Switch it off instead. / এই কুপনটি অর্ডারে ব্যবহৃত হয়েছে, মুছা যাবে না। বদলে বন্ধ করুন।",
+        );
+      await recordCouponChange(db, code, "DELETE", before, null, d.reason, a.userId);
+      await db.query("DELETE FROM platform_coupons WHERE code=$1", [code]);
+    });
+    res.json({ deleted: true, code });
   }),
 );
 /** Owner: the audit history of one coupon, newest first. */

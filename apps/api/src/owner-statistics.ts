@@ -9,7 +9,8 @@ import type { Auth } from "./app.js";
  * come from owner_statistics() (migration 068), a SECURITY DEFINER
  * function that aggregates across tenants — the application role cannot
  * read across tenants itself (FORCE RLS). Counts only; no personal data.
- * The range is UTC calendar days (see docs/OWNER_STATISTICS.md).
+ * R36: the range and the today counters are Asia/Dhaka calendar days
+ * (migration 121), matching every other dashboard surface.
  */
 type Req = express.Request & { auth?: Auth };
 const wrap =
@@ -53,11 +54,34 @@ async function loadStatistics(q: { from?: string; to?: string; tenantId?: string
       q.tenantId ?? null,
     ])
   ).rows[0].s;
+  // R36 consistency, enforced at the surface even if an older
+  // owner_statistics() is still deployed: total applications is the sum
+  // of the per-state partition, and pending is exactly the
+  // office-waiting states (review + issuance) the chairman queue shows.
+  const byState: Record<string, number> = stats.applicationsByState ?? {};
+  const stateTotal = Object.values(byState).reduce(
+    (sum: number, n: any) => sum + Number(n ?? 0),
+    0,
+  );
+  const pending =
+    Number(byState.SUBMITTED ?? 0) +
+    Number(byState.RESUBMITTED ?? 0) +
+    Number(byState.UNDER_REVIEW ?? 0) +
+    Number(byState.APPROVED ?? 0);
   return {
     ...stats,
+    totals: {
+      ...stats.totals,
+      applications: stateTotal,
+      pending,
+    },
+    pending,
+    today: stats.today ?? null,
+    categoryCounts: stats.categoryCounts ?? [],
+    totalServices: stats.totalServices ?? null,
     from: q.from ?? null,
     to: q.to ?? null,
-    timezone: "UTC",
+    timezone: "Asia/Dhaka",
     tenantId: q.tenantId ?? null,
   };
 }

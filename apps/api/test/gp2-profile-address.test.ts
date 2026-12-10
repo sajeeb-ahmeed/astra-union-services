@@ -111,3 +111,31 @@ test("G-P2: non-citizen account is refused citizen address parts on /profile", a
   assert.equal(denied.status, 403);
   assert.equal(denied.body.error?.code, "CITIZEN_PROFILE_UNAVAILABLE");
 });
+
+test("r36: road/holding/thana/house + present variants round-trip on /profile and /citizens", async () => {
+  const saved = await req(
+    "PATCH",
+    "/profile",
+    {
+      displayName: "Alpha Citizen",
+      roadBn: "মসজিদ রোড", roadEn: "Mosque Road",
+      holdingBn: "৪২", holdingEn: "42", thana: "বেলাবো",
+      houseName: "করিম বাড়ি", houseKnownAs: "মেম্বার বাড়ি",
+      presentVillageBn: "বর্তমান গ্রাম", presentVillageEn: "Present Village",
+      presentRoadBn: "বর্তমান রোড", presentRoadEn: "Present Road",
+      presentHoldingBn: "৭", presentHoldingEn: "7", presentThana: "নরসিংদী সদর",
+    },
+    sessions.citizen,
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal(saved.body.roadBn, "মসজিদ রোড");
+  assert.equal(saved.body.holdingEn, "42");
+  assert.equal(saved.body.thana, "বেলাবো");
+  assert.equal(saved.body.houseName, "করিম বাড়ি");
+  assert.equal(saved.body.presentVillageBn, "বর্তমান গ্রাম");
+  assert.equal(saved.body.presentThana, "নরসিংদী সদর");
+  const self = (await req("GET", "/citizens", undefined, sessions.citizen)).body.items[0];
+  assert.equal(self.roadEn, "Mosque Road");
+  assert.equal(self.presentHoldingBn, "৭");
+  assert.equal(self.houseKnownAs, "মেম্বার বাড়ি");
+});

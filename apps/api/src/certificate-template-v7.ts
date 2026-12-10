@@ -1375,19 +1375,81 @@ export const AUTHORED_ATTESTATION_SERVICES = Object.keys(ATTESTATIONS_BN)
   .map(Number)
   .filter((no) => ![12, 15, 22, 35, 37].includes(no));
 
-/* ---------- address composition (CERT-REFINE-01 A2 order: village/house, ward, union, upazila, district; post office omitted — no dataset) ---------- */
-export function addressBn(freeText: unknown, parts?: GeoNameParts): string {
+/* ---------- address composition (CERT-REFINE-01 A2 order, r36 parts) ----------
+ * r36 data-gap: the structured parts (village, road, post office, post
+ * code, thana — migration 118 + 091/092) print in the address when the
+ * citizen record holds them. A part already contained in the free-text
+ * address is not repeated. */
+export interface CitizenPrintAddressParts {
+  village: string;
+  road: string;
+  holding: string;
+  postOffice: string;
+  postCode: string;
+  thana: string;
+  free: string;
+}
+/** The citizen's structured address parts for one side, in print language. */
+export function citizenPrintAddressParts(
+  input: PdfInput,
+  bn: boolean,
+  which: "permanent" | "present",
+): CitizenPrintAddressParts {
+  const c = input.citizen;
+  const separate = which === "present" && c.present_same_as_permanent === false;
+  const pick = (perm: unknown, pres: unknown) => text(separate ? pres : perm);
+  return {
+    village: pick(bn ? c.village_bn : c.village_en || c.village_bn, bn ? c.present_village_bn : c.present_village_en || c.present_village_bn),
+    road: pick(bn ? c.road_bn : c.road_en || c.road_bn, bn ? c.present_road_bn : c.present_road_en || c.present_road_bn),
+    holding: pick(bn ? c.holding_bn : c.holding_en || c.holding_bn, bn ? c.present_holding_bn : c.present_holding_en || c.present_holding_bn),
+    postOffice: pick(c.post_office, c.present_post_office),
+    postCode: pick(c.post_code, c.present_post_code),
+    thana: pick(c.thana, c.present_thana),
+    free: text(
+      separate
+        ? bn
+          ? c.present_address_bn
+          : c.present_address_en
+        : bn
+          ? c.address_bn
+          : c.address_en,
+    ),
+  };
+}
+const notInFree = (part: string, free: string) =>
+  part && !free.toLowerCase().includes(part.toLowerCase());
+export function addressBn(
+  freeText: unknown,
+  parts?: GeoNameParts,
+  extra?: CitizenPrintAddressParts,
+): string {
   const seg: string[] = [];
-  if (present(freeText)) seg.push(`গ্রাম/বাড়ীঃ ${text(freeText)}`);
+  const free = text(freeText);
+  if (extra && notInFree(extra.village, free)) seg.push(`গ্রামঃ ${extra.village}`);
+  if (present(freeText)) seg.push(`গ্রাম/বাড়ীঃ ${free}`);
+  if (extra && notInFree(extra.road, free)) seg.push(`রাস্তাঃ ${extra.road}`);
+  if (extra?.postOffice) seg.push(`ডাকঘরঃ ${extra.postOffice}`);
+  if (extra?.postCode) seg.push(`পোস্ট কোডঃ ${bnDigits(extra.postCode)}`);
+  if (extra?.thana) seg.push(`থানাঃ ${extra.thana}`);
   if (parts?.wardNo) seg.push(`ওয়ার্ড নম্বরঃ ${bnDigits(parts.wardNo)}`);
   if (parts?.union?.bn) seg.push(`${parts.union.bn} ইউনিয়ন`);
   if (parts?.upazila?.bn) seg.push(`উপজেলাঃ ${parts.upazila.bn}`);
   if (parts?.district?.bn) seg.push(`জেলাঃ ${parts.district.bn}`);
   return seg.join(", ");
 }
-export function addressEn(freeText: unknown, parts?: GeoNameParts): string {
+export function addressEn(
+  freeText: unknown,
+  parts?: GeoNameParts,
+  extra?: CitizenPrintAddressParts,
+): string {
   const seg: string[] = [];
-  if (present(freeText)) seg.push(`Village/House: ${text(freeText)}`);
+  const free = text(freeText);
+  if (extra && notInFree(extra.village, free)) seg.push(`Village: ${extra.village}`);
+  if (present(freeText)) seg.push(`Village/House: ${free}`);
+  if (extra && notInFree(extra.road, free)) seg.push(`Road: ${extra.road}`);
+  if (extra?.postOffice) seg.push(`Post Office: ${extra.postOffice}`);
+  if (extra?.postCode) seg.push(`Post Code: ${extra.postCode}`);
+  if (extra?.thana) seg.push(`Police Station: ${extra.thana}`);
   if (parts?.wardNo) seg.push(`Ward No: ${parts.wardNo}`);
   if (parts?.union?.en) seg.push(`${parts.union.en} Union`);
   if (parts?.upazila?.en) seg.push(`Upazila: ${parts.upazila.en}`);
@@ -1449,17 +1511,19 @@ function identitySegments(ctx: DocContext): string {
 export function permanentAddress(ctx: DocContext): string {
   const { input, bn } = ctx;
   const geo = input.citizenGeography?.permanent;
+  const extra = citizenPrintAddressParts(input, bn, "permanent");
   return bn
-    ? addressBn(input.citizen.address_bn, geo)
-    : addressEn(input.citizen.address_en, geo);
+    ? addressBn(input.citizen.address_bn, geo, extra)
+    : addressEn(input.citizen.address_en, geo, extra);
 }
 export function presentAddress(ctx: DocContext): string {
   const { input, bn } = ctx;
   if (input.citizen.present_same_as_permanent === false) {
     const geo = input.citizenGeography?.present;
+    const extra = citizenPrintAddressParts(input, bn, "present");
     return bn
-      ? addressBn(input.citizen.present_address_bn, geo)
-      : addressEn(input.citizen.present_address_en, geo);
+      ? addressBn(input.citizen.present_address_bn, geo, extra)
+      : addressEn(input.citizen.present_address_en, geo, extra);
   }
   return permanentAddress(ctx);
 }
@@ -2509,42 +2573,36 @@ function tradeLicenceBody(ctx: DocContext, emblem: string, qrDataUrl: string, em
   const identityNo = input.identity?.nid ?? input.identity?.birthReg ?? "";
   // TRADE-42 (Prottoyon match): the owner address blocks print all ten
   // rows — holding, road, village, post office, postcode, thana, upazila,
-  // district, division, country — with blank values where the system holds
-  // no data. DATA GAPS (no dataset): holding no., road no., post office,
-  // postcode, thana — the citizen record carries no post-office/thana
-  // fields and the office postcode is not in PdfInput. Unlike the
-  // CERT-REFINE-01 rule, blank rows are NOT omitted here: the reference
-  // prints them blank.
+  // district, division, country. r36: holding/road/village/post office/
+  // postcode/thana now populate from the citizen record's structured
+  // parts (migrations 091/092/118) instead of hardcoded blanks; a part
+  // the record does not hold still prints blank, as on the reference.
   const citizenParts = (which: "permanent" | "present") => {
     const parts =
       which === "present" && input.citizen.present_same_as_permanent !== false
         ? (input.citizenGeography?.present ?? input.citizenGeography?.permanent)
         : input.citizenGeography?.[which];
-    const free = which === "permanent"
-      ? (bn ? input.citizen.address_bn : input.citizen.address_en)
-      : input.citizen.present_same_as_permanent === false
-        ? (bn ? input.citizen.present_address_bn : input.citizen.present_address_en)
-        : (bn ? input.citizen.address_bn : input.citizen.address_en);
+    const addr = citizenPrintAddressParts(input, bn, which);
     const rows: [string, string][] = bn
       ? [
-          ["হোল্ডিং নম্বর", ""],
-          ["রোড নং", ""],
-          ["গ্রাম/মহল্লা", text(free)],
-          ["ডাকঘর", ""],
-          ["পোস্ট কোড", ""],
-          ["থানা", ""],
+          ["হোল্ডিং নম্বর", bnDigits(addr.holding)],
+          ["রোড নং", addr.road],
+          ["গ্রাম/মহল্লা", addr.village || addr.free],
+          ["ডাকঘর", addr.postOffice],
+          ["পোস্ট কোড", bnDigits(addr.postCode)],
+          ["থানা", addr.thana],
           ["উপজেলা", parts?.upazila?.bn ?? ""],
           ["জেলা", parts?.district?.bn ?? ""],
           ["বিভাগ", parts?.division?.bn ?? ""],
           ["দেশ", "বাংলাদেশ"],
         ]
       : [
-          ["Holding No.", ""],
-          ["Road No.", ""],
-          ["Village/Area", text(free)],
-          ["Post Office", ""],
-          ["Post Code", ""],
-          ["Police Station", ""],
+          ["Holding No.", addr.holding],
+          ["Road No.", addr.road],
+          ["Village/Area", addr.village || addr.free],
+          ["Post Office", addr.postOffice],
+          ["Post Code", addr.postCode],
+          ["Police Station", addr.thana],
           ["Upazila", parts?.upazila?.en ?? ""],
           ["District", parts?.district?.en ?? ""],
           ["Division", parts?.division?.en ?? ""],
@@ -2696,7 +2754,7 @@ function tradeLicenceBody(ctx: DocContext, emblem: string, qrDataUrl: string, em
     <tr><td class="fl">${n[8]}${numSep}</td><td class="fv subpair">${pair(labels.zone, bn ? bnDigits(text(p.trade_license_org_zone_bn) || text(p.trade_license_org_zone)) : text(p.trade_license_org_zone))}${pair(labels.ward, bn ? bnDigits(wardNo) : wardNo)}</td></tr>
     <tr><td class="fl">${n[9]}${numSep}</td><td class="fv">${pair(labels.idA, bn ? bnDigits(identityNo) : identityNo)}</td></tr>
     <tr><td class="fl"></td><td class="fv subpair">${pair(labels.idB, bn ? bnDigits(text(p.trade_license_tin_no)) : text(p.trade_license_tin_no))}${pair(labels.idC, bn ? bnDigits(text(p.trade_license_bin_no)) : text(p.trade_license_bin_no))}</td></tr>
-    <tr><td class="fl"></td><td class="fv subpair">${pair(labels.idD, bn ? bnDigits(text(p.mobile)) : text(p.mobile))}${pair(labels.idE, p.trade_license_email)}</td></tr>
+    <tr><td class="fl"></td><td class="fv subpair">${pair(labels.idD, bn ? bnDigits(text(p.mobile)) : text(p.mobile))}</td></tr>
     <tr><td class="fl">${n[10]}${numSep}</td><td class="fv subpair">${pair(labels.fyA, bn ? bnDigits(`${fy.start}–${fy.end}`) : `${fy.start}–${fy.end}`)}${pair(labels.fyB, ordDateIso(p.start_date, bn))}</td></tr>
     <tr><td colspan="2"><div class="addr-cols"><div class="addr-block"><div class="addr-head">${n[11]}${numSep} ${escape(labels.presentHead)}</div>${citizenParts("present")}</div><div class="addr-block"><div class="addr-head">${escape(labels.permanentHead)}</div>${citizenParts("permanent")}</div></div></td></tr>
     ${field(n[12]!, labels.serial, "")}
@@ -2721,6 +2779,9 @@ function genericFormBody(ctx: DocContext): string {
         (f) =>
           isFieldVisible(f, values) &&
           values[f.id] !== undefined &&
+          values[f.id] !== null &&
+          !(typeof values[f.id] === "string" && !(values[f.id] as string).trim()) &&
+          !(Array.isArray(values[f.id]) && !(values[f.id] as unknown[]).length) &&
           !["delivery_language", "language_bn", "language_en", "confirmation", "supporting_documents", "attachments"].includes(f.id) &&
           !(bn && (f.id.endsWith("_en") || /\(English\)$/i.test(f.label.en))) &&
           !(!bn && (f.id.endsWith("_bn") || /\(Bangla\)$/i.test(f.label.bn))),
@@ -2838,8 +2899,11 @@ function premisesLicenceBody(ctx: DocContext): string {
   const orgGeo = input.geographyNames?.["org_location"];
   // CERT-REFINE-02 (R2-21): the premises grid — label column 150 pt,
   // the colon at a fixed x (its own 18 pt cell), values from 168 pt.
+  // r36: a blank optional row is hidden, never printed as an empty slot.
   const field = (label: string, value: unknown, digits = false) =>
-    `<tr><td class="fl">${escape(label)}</td><td class="fc">:</td><td class="fv">${escape(digits ? bnDigits(value) : value)}</td></tr>`;
+    present(value)
+      ? `<tr><td class="fl">${escape(label)}</td><td class="fc">:</td><td class="fv">${escape(digits ? bnDigits(value) : value)}</td></tr>`
+      : "";
   const capital = present(p.primises_license_capital)
     ? Number(p.primises_license_capital).toLocaleString("en-IN")
     : "";
@@ -3370,7 +3434,7 @@ table.fees td{width:50%;vertical-align:top;padding:0 3mm 0 0}
 td.subpair{display:flex;gap:5mm}
 td.subpair>div{flex:auto;display:flex;gap:2mm;min-width:0}
 td.subpair>div span:first-child{flex:none}
-td.subpair>div span:last-child{flex:1;min-width:16mm;overflow-wrap:normal}
+td.subpair>div span:last-child{flex:1;min-width:16mm;overflow-wrap:anywhere;word-break:break-word}
 .tl-doc .statute{margin:0 0 1mm;padding:0;border:none;font-size:12px}
 .tl-doc .validity{font-size:13px;font-weight:700}
 .tl-doc h1{font-size:19px}

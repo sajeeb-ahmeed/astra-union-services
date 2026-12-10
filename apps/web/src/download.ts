@@ -38,7 +38,22 @@ function downloadErrorBanner(message: string) {
   setTimeout(() => banner.remove(), 12000);
 }
 
+// R36: one in-flight download per URL — a double-click (or an impatient
+// second click while a slow PDF renders) must not start a second fetch
+// that races the first and can strand the browser download.
+const inFlightDownloads = new Set<string>();
+
 export async function downloadFile(url: string): Promise<void> {
+  if (inFlightDownloads.has(url)) return;
+  inFlightDownloads.add(url);
+  try {
+    await downloadFileOnce(url);
+  } finally {
+    inFlightDownloads.delete(url);
+  }
+}
+
+async function downloadFileOnce(url: string): Promise<void> {
   const attempt = () => fetch(url, { credentials: "include" });
   let response = await attempt();
   if (response.status === 401) {
@@ -94,7 +109,7 @@ export function installDownloadInterceptor(): () => void {
       event.altKey
     )
       return;
-    const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]");
+    const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
     if (!anchor) return;
     const href = anchor.getAttribute("href");
     if (!href) return;
@@ -107,7 +122,25 @@ export function installDownloadInterceptor(): () => void {
     if (url.origin !== location.origin || !url.pathname.startsWith("/api/v1/"))
       return;
     event.preventDefault();
-    void downloadFile(url.pathname + url.search);
+    const target = url.pathname + url.search;
+    if (anchor.getAttribute("aria-busy") === "true") return;
+    const originalText = anchor.textContent;
+    anchor.setAttribute("aria-busy", "true");
+    anchor.setAttribute("aria-disabled", "true");
+    anchor.style.pointerEvents = "none";
+    anchor.style.opacity = "0.7";
+    const bangla =
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem("astra.language") !== "en";
+    if (originalText && originalText.trim())
+      anchor.textContent = bangla ? "ডাউনলোড হচ্ছে…" : "Downloading…";
+    void downloadFile(target).finally(() => {
+      anchor.removeAttribute("aria-busy");
+      anchor.removeAttribute("aria-disabled");
+      anchor.style.pointerEvents = "";
+      anchor.style.opacity = "";
+      if (originalText) anchor.textContent = originalText;
+    });
   };
   document.addEventListener("click", onClick);
   return () => document.removeEventListener("click", onClick);

@@ -215,6 +215,22 @@ export function sanitizeAiOutput(
   const redactedFlags: string[] = [];
   const allowedSet = new Set(allowedPublicRefs.map((s) => s.toUpperCase()));
   let out = text;
+  // R36: protect verified reference/certificate numbers (exact, digits-
+  // only, and hyphen/space-grouped forms) BEFORE any masking, so a
+  // phone/NID pattern can never garble digits inside a reference.
+  const protectedRefs: string[] = [];
+  for (const ref of allowedPublicRefs) {
+    const digits = normalizeBanglaDigits(ref).replace(/\D/g, "");
+    if (digits.length < 10) continue;
+    const grouped = new RegExp(
+      digits.split("").join("[\\s-]?"),
+      "g",
+    );
+    out = out.replace(grouped, (m) => {
+      protectedRefs.push(m);
+      return `\uE000${protectedRefs.length - 1}\uE001`;
+    });
+  }
 
   const secretPatterns: Array<[RegExp, string, string]> = [
     [/\bsk-[A-Za-z0-9_-]{12,}\b/g, "[REDACTED_KEY]", "SECRET_LEAK_PREVENTED"],
@@ -236,19 +252,20 @@ export function sanitizeAiOutput(
   }
 
   // Mask raw 11-digit BD mobile numbers unless allowed
-  out = out.replace(/\b01[3-9]\d{8}\b/g, (m) => {
+  out = out.replace(/(?<![\d-])01[3-9]\d{8}(?![\d-])/g, (m) => {
     if (allowedSet.has(m.toUpperCase())) return m;
     redactedFlags.push("PHONE_MASKED");
     return `${m.slice(0, 3)}****${m.slice(-2)}`;
   });
 
   // Mask 10, 13, or 17-digit NIDs unless explicitly one of the verified public certificate numbers
-  out = out.replace(/\b\d{10}\b|\b\d{13}\b|\b\d{17}\b/g, (m) => {
+  out = out.replace(/(?<![\d-])(?:\d{10}|\d{13}|\d{17})(?![\d-])/g, (m) => {
     if (allowedSet.has(m.toUpperCase())) return m;
     redactedFlags.push("NID_MASKED");
     return `${"*".repeat(Math.max(4, m.length - 4))}${m.slice(-4)}`;
   });
 
+  out = out.replace(/\uE000(\d+)\uE001/g, (_m, i) => protectedRefs[Number(i)] ?? _m);
   return { sanitized: out, redactedFlags: [...new Set(redactedFlags)] };
 }
 

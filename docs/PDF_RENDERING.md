@@ -24,7 +24,7 @@
 Certificate PDFs render through a single shared Chromium browser with a
 semaphore:
 
-- `PDF_MAX_CONCURRENCY` (default 4, hard cap 4) bounds concurrent
+- `PDF_MAX_CONCURRENCY` (default 2 since r36, hard cap 4) bounds concurrent
   renders; the queue holds 32 waiters and then returns `503 PDF_BUSY`.
 - **On the cPanel track the limit is 1**: `.env.cpanel.example` sets
   `PDF_MAX_CONCURRENCY=1` and `PDF_LIGHT_MODE=1`, and light mode forces
