@@ -24,7 +24,33 @@ export type CitizenDetailsDraft = {
   birthReg: string;
   mobile: string;
   noMobile: boolean;
+  // r36 profile gate: structured address parts (village/post office count
+  // toward completeness; road/holding/thana/house print on certificates).
+  villageBn: string;
+  villageEn: string;
+  postOffice: string;
+  postCode: string;
+  roadBn: string;
+  roadEn: string;
+  holdingBn: string;
+  holdingEn: string;
+  thana: string;
+  houseName: string;
+  houseKnownAs: string;
 };
+const addressPartFields = [
+  ["villageBn", "গ্রাম (বাংলা) / Village (Bangla)"],
+  ["villageEn", "গ্রাম (ইংরেজি) / Village (English)"],
+  ["postOffice", "ডাকঘর / Post office"],
+  ["postCode", "পোস্ট কোড / Post code"],
+  ["roadBn", "রাস্তা (বাংলা) / Road (Bangla)"],
+  ["roadEn", "রাস্তা (ইংরেজি) / Road (English)"],
+  ["holdingBn", "হোল্ডিং নম্বর (বাংলা) / Holding number (Bangla)"],
+  ["holdingEn", "হোল্ডিং নম্বর (ইংরেজি) / Holding number (English)"],
+  ["thana", "থানা / Police station (thana)"],
+  ["houseName", "আপনার বাড়ি / Your house"],
+  ["houseKnownAs", "বাড়ি কি নামে পরিচিত / What is the house known as"],
+] as const;
 const nameFields = [
   ["fatherNameBn", "পিতার নাম (বাংলা) / Father's name (Bangla)"],
   ["fatherNameEn", "পিতার নাম (ইংরেজি) / Father's name (English)"],
@@ -48,10 +74,22 @@ export const emptyCitizenDetails = (): CitizenDetailsDraft => ({
   birthReg: "",
   mobile: "",
   noMobile: false,
+  villageBn: "",
+  villageEn: "",
+  postOffice: "",
+  postCode: "",
+  roadBn: "",
+  roadEn: "",
+  holdingBn: "",
+  holdingEn: "",
+  thana: "",
+  houseName: "",
+  houseKnownAs: "",
 });
 export function readCitizenDetails(citizen: any): CitizenDetailsDraft {
   const draft = emptyCitizenDetails();
   for (const [key] of nameFields) draft[key] = citizen?.[key] ?? "";
+  for (const [key] of addressPartFields) draft[key] = citizen?.[key] ?? "";
   return {
     ...draft,
     gender: citizen?.gender ?? "",
@@ -72,6 +110,7 @@ export function citizenDetailsPayload(draft: CitizenDetailsDraft) {
     noMobile: draft.noMobile,
   };
   for (const [key] of nameFields) payload[key] = blank(draft[key]);
+  for (const [key] of addressPartFields) payload[key] = blank(draft[key]);
   if (draft.nid.trim()) payload.nid = draft.nid.trim();
   if (draft.birthReg.trim()) payload.birthReg = draft.birthReg.trim();
   if (!draft.noMobile) payload.mobile = blank(draft.mobile);
@@ -182,6 +221,17 @@ export function CitizenDetailsFields({
             <input
               id={`${prefix}-${key}`}
               maxLength={120}
+              value={value[key]}
+              onChange={(e) => set({ [key]: e.target.value } as Partial<CitizenDetailsDraft>)}
+            />
+          </div>
+        ))}
+        {addressPartFields.map(([key, label]) => (
+          <div className="field" key={key}>
+            <label htmlFor={`${prefix}-${key}`}>{t(label)}</label>
+            <input
+              id={`${prefix}-${key}`}
+              maxLength={150}
               value={value[key]}
               onChange={(e) => set({ [key]: e.target.value } as Partial<CitizenDetailsDraft>)}
             />

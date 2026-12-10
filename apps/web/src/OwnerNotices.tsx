@@ -31,7 +31,9 @@ const emptyDraft: Draft = {
   linkUrl: "",
   startsAt: toLocalInput(new Date().toISOString()),
   endsAt: "",
-  published: false,
+  // A notice the owner creates and saves goes live (the pre-r36 default);
+  // untick Published to keep it a draft.
+  published: true,
 };
 
 const statusText = (s: string) =>

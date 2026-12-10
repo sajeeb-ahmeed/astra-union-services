@@ -126,6 +126,21 @@ export const citizenDetailsInput = z
     spouseNameBn: name.nullable(),
     spouseNameEn: name.nullable(),
     bloodGroup: z.enum(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]).nullable(),
+    // r36 profile gate: village/post office count toward completeness and
+    // road/holding/thana/house print on certificates, so staff must be able
+    // to record them on the citizen (registration + details editor) — before
+    // this they were only reachable through the citizen's own profile page.
+    villageBn: z.string().trim().min(2).max(150).nullable(),
+    villageEn: z.string().trim().min(2).max(150).nullable(),
+    postOffice: z.string().trim().min(2).max(80).nullable(),
+    postCode: z.string().trim().max(20).nullable(),
+    roadBn: z.string().trim().max(150).nullable(),
+    roadEn: z.string().trim().max(150).nullable(),
+    holdingBn: z.string().trim().max(50).nullable(),
+    holdingEn: z.string().trim().max(50).nullable(),
+    thana: z.string().trim().max(80).nullable(),
+    houseName: z.string().trim().max(150).nullable(),
+    houseKnownAs: z.string().trim().max(150).nullable(),
     nid: z.string().max(40).nullable(),
     birthReg: z.string().max(40).nullable(),
     mobile: z.string().max(40).nullable(),
@@ -147,6 +162,17 @@ const plainColumns: [keyof CitizenDetails, string][] = [
   ["spouseNameBn", "spouse_name_bn"],
   ["spouseNameEn", "spouse_name_en"],
   ["bloodGroup", "blood_group"],
+  ["villageBn", "village_bn"],
+  ["villageEn", "village_en"],
+  ["postOffice", "post_office"],
+  ["postCode", "post_code"],
+  ["roadBn", "road_bn"],
+  ["roadEn", "road_en"],
+  ["holdingBn", "holding_bn"],
+  ["holdingEn", "holding_en"],
+  ["thana", "thana"],
+  ["houseName", "house_name"],
+  ["houseKnownAs", "house_known_as"],
 ];
 /**
  * Column values for the given details, validated and with numbers encrypted. Only keys present in the input

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { workspacePage, goToWorkspacePage } from "./fixtures/workspace-nav.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 import { chromium, type Browser } from "playwright";
 const origin = "http://127.0.0.1:5173";
 async function browserInstance(): Promise<Browser> {
@@ -57,6 +58,7 @@ test(
       await page
         .getByRole("button", { name: "Next: application form", exact: true })
         .click();
+      await completeProfileCardIfPresent(page);
       const form = page.getByTestId("service-application-form");
       await form.waitFor();
       // SAME-TO-SAME (30 Nov 2026): the NOC form is stepped — the

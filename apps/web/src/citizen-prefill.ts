@@ -205,6 +205,15 @@ export function normalizeCitizenPrefillRecord(raw: any): Record<string, any> | n
     thana: pickStr(raw.thana),
     houseName: pickStr(raw.houseName, raw.house_name),
     houseKnownAs: pickStr(raw.houseKnownAs, raw.house_known_as),
+    presentVillageBn: pickStr(raw.presentVillageBn, raw.present_village_bn),
+    presentVillageEn: pickStr(raw.presentVillageEn, raw.present_village_en),
+    presentRoadBn: pickStr(raw.presentRoadBn, raw.present_road_bn),
+    presentRoadEn: pickStr(raw.presentRoadEn, raw.present_road_en),
+    presentHoldingBn: pickStr(raw.presentHoldingBn, raw.present_holding_bn),
+    presentHoldingEn: pickStr(raw.presentHoldingEn, raw.present_holding_en),
+    presentThana: pickStr(raw.presentThana, raw.present_thana),
+    presentPostOffice: pickStr(raw.presentPostOffice, raw.present_post_office),
+    presentPostCode: pickStr(raw.presentPostCode, raw.present_post_code),
   };
 }
 
@@ -327,14 +336,36 @@ export function citizenFormDefaults(
       }
       const source = sources[field.id];
       if (!source || !["text", "textarea", "date"].includes(field.type)) continue;
+      // G-P2 / r36: the licence address is where the business is — the
+      // PRESENT address parts (Tab 2) win when a separate present address
+      // is recorded; the permanent parts are the fallback. (Before r36 the
+      // present save copied its text over the permanent village/post, which
+      // is how Tab 2 values reached these fields; that overwrite is gone,
+      // so the precedence lives here instead.)
+      const presentSeparate = citizen.presentAddress?.sameAsPermanent === false;
+      const presentFirst: Record<string, string | undefined> = presentSeparate ? {
+        business_village: citizen.presentVillageBn || citizen.presentVillageEn,
+        business_village_bn: citizen.presentVillageBn,
+        business_village_en: citizen.presentVillageEn,
+        business_road: citizen.presentRoadBn || citizen.presentRoadEn,
+        business_road_bn: citizen.presentRoadBn,
+        business_road_en: citizen.presentRoadEn,
+        business_holding: citizen.presentHoldingBn || citizen.presentHoldingEn,
+        business_holding_bn: citizen.presentHoldingBn,
+        business_holding_en: citizen.presentHoldingEn,
+        business_thana: citizen.presentThana,
+        post_office_id: citizen.presentPostOffice,
+        business_post_code: citizen.presentPostCode,
+      } : {};
       const value =
-        field.id === "business_village"
+        presentFirst[field.id]?.trim() ||
+        (field.id === "business_village"
           ? citizen.villageBn?.trim() || citizen.villageEn?.trim()
           : field.id === "business_road"
             ? citizen.roadBn?.trim() || citizen.roadEn?.trim()
             : field.id === "business_holding"
               ? citizen.holdingBn?.trim() || citizen.holdingEn?.trim()
-              : citizen[source];
+              : citizen[source]);
       if (typeof value === "string" && value.trim()) defaults[field.id] = value.trim();
     }
   return defaults;

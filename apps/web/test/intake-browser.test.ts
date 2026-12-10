@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { goToWorkspacePage } from "./fixtures/workspace-nav.js";
 import { fillApplicationForm } from "./fixtures/fill-form.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 import { chromium, type Browser, type Page } from "playwright";
 import { demoPayloads } from "@astra/shared-schemas";
 
@@ -53,6 +54,9 @@ function catalogTile(page: Page, serviceNo: string) {
   });
 }
 async function assertBlank(page: Page) {
+  // r36 profile gate: complete the inline card first when the chosen
+  // citizen still lacks certificate-printing facts.
+  await completeProfileCardIfPresent(page);
   const form = page.getByTestId("service-application-form");
   await form.waitFor();
   assert.equal(
@@ -159,6 +163,12 @@ test(
             dateOfBirth: "1990-05-15",
             addressBn: "ইনটেক ঠিকানা",
             addressEn: "Intake address",
+            details: {
+              fatherNameBn: "সম্পূর্ণ পিতা", fatherNameEn: "Complete Father",
+              motherNameBn: "সম্পূর্ণ মাতা", motherNameEn: "Complete Mother",
+              villageBn: "সম্পূর্ণ গ্রাম", villageEn: "Complete Village",
+              postOffice: "সম্পূর্ণ ডাকঘর",
+            },
           },
         });
         assert.equal(createdCitizen.status(), 201, await createdCitizen.text());
@@ -282,6 +292,8 @@ test(
       const response = await registered;
       assert.equal(response.status(), 201, await response.text());
       // Back in the flow for service 42, at the form step, with the new citizen as applicant.
+      // r36 gate: the just-registered citizen completes parents/village/post inline.
+      await completeProfileCardIfPresent(page);
       await page.locator(".ax-flow").waitFor();
       assert.match(await page.locator(".ax-flow").innerText(), new RegExp(newName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
       assert.match(await page.locator(".ax-flow-title").innerText(), /Trade licen/);
@@ -330,6 +342,12 @@ test(
           dateOfBirth: "1990-05-15",
           addressBn: "ইনটেক ঠিকানা",
           addressEn: "Intake address",
+          details: {
+              fatherNameBn: "সম্পূর্ণ পিতা", fatherNameEn: "Complete Father",
+              motherNameBn: "সম্পূর্ণ মাতা", motherNameEn: "Complete Mother",
+              villageBn: "সম্পূর্ণ গ্রাম", villageEn: "Complete Village",
+              postOffice: "সম্পূর্ণ ডাকঘর",
+            },
         },
       });
       assert.equal(createdCitizen.status(), 201, await createdCitizen.text());

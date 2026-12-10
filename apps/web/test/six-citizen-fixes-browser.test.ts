@@ -9,6 +9,7 @@ import { renderCertificateHtml, type PdfInput } from "../../api/src/certificate-
 import { readOtpCode } from "./fixtures/otp-outbox.js";
 import { goToWorkspacePage } from "./fixtures/workspace-nav.js";
 import { fillApplicationForm, scanAttachmentClean } from "./fixtures/fill-form.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 
 const origin = "http://127.0.0.1:5173";
 const proofDir = path.resolve("execution/qa-2026-12-03/six-fixes-proofs");
@@ -220,6 +221,9 @@ test(
       await p1.locator("#present-post-office").fill("আশুলিয়া");
       await p1.locator("#present-road-bn").fill("আলাদা বর্তমান বাসা");
       await p1.locator("#present-road-en").fill("Separate Present House");
+      // r36: village (both scripts) is required in the present modal.
+      await p1.locator("#present-village-bn").fill("আলাদা বর্তমান গ্রাম");
+      await p1.locator("#present-village-en").fill("Separate Present Village");
       await p1.locator(".cp-modal-foot").getByRole("button", { name: "Save changes", exact: true }).click();
       await p1.locator(".cp-modal").waitFor({ state: "hidden" });
       await p1.getByTestId("present-same-status").getByText(/Separate present address/i).waitFor();
@@ -228,6 +232,10 @@ test(
       // Re-open -> check "same" -> fields reset & disable -> save -> sameAsPermanent=true restored!
       await p1.getByTestId("edit-present-btn").click();
       await sameChk.check();
+      // r36: village parts are required even when mirroring permanent.
+      await p1.locator("#present-village-bn").fill("মূল স্থায়ী গ্রাম");
+      await p1.locator("#present-village-en").fill("Original Permanent Village");
+      await p1.locator("#present-post-office").fill("মূল ডাকঘর");
       assert.equal(await p1.locator("#present-road-bn").isDisabled(), true);
       assert.equal(await p1.locator("#present-road-bn").inputValue(), "মূল স্থায়ী গ্রাম, সাভার");
       await p1.locator(".cp-modal-foot").getByRole("button", { name: "Save changes", exact: true }).click();
@@ -388,13 +396,14 @@ test(
       await p3.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="42"]').click();
       await p3.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
 
-      // Complete minimal ProfileCompletionCard ONLY (no NID!)
+      // Complete minimal ProfileCompletionCard ONLY (no NID!) — r36 gate
+      // also asks parents/village/post office; helper fills what is shown.
       await p3.locator("#pc-nameBn").waitFor();
       await p3.locator("#pc-nameBn").fill("মোঃ ট্রেড নাগরিক");
       await p3.locator("#pc-dateOfBirth").fill("1993-04-12");
       await p3.locator("#pc-addressBn").fill("গ্রাম: সাভার, ডাকঘর: সাভার");
       await p3.locator("#pc-addressEn").fill("Village Savar, Post Savar");
-      await p3.locator(".du-profile-completion button[type='submit']").click();
+      await completeProfileCardIfPresent(p3);
       await p3.getByTestId("service-application-form").waitFor();
 
       // Verify "Save incomplete draft" IS visible on Step 1 despite orderPolicyConfigured=true!

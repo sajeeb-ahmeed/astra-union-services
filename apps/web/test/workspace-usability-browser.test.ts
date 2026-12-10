@@ -97,6 +97,12 @@ test(
             dateOfBirth: "1990-05-15",
             addressBn: "ইউজেবিলিটি ঠিকানা",
             addressEn: "Usability address",
+            details: {
+              fatherNameBn: "সম্পূর্ণ পিতা", fatherNameEn: "Complete Father",
+              motherNameBn: "সম্পূর্ণ মাতা", motherNameEn: "Complete Mother",
+              villageBn: "সম্পূর্ণ গ্রাম", villageEn: "Complete Village",
+              postOffice: "সম্পূর্ণ ডাকঘর",
+            },
           },
         });
         assert.equal(createdCitizen.status(), 201, await createdCitizen.text());

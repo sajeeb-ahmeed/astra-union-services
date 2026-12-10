@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { fillApplicationForm } from "./fixtures/fill-form.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 import { goToWorkspacePage } from "./fixtures/workspace-nav.js";
 import { demoPayloads } from "@astra/shared-schemas";
 
@@ -129,7 +130,9 @@ test("order browser: explicit office fees, citizen-first quote acceptance, bilin
     assert.equal(await citizen.locator("#order-language").count(), 0, "Select a citizen before configuring an order");
     await citizen.locator("button.svc-card", { hasText: "Permanent resident certificate" }).click();
     // FULL-UIUX-01 (UX M14): a signed-in citizen applying for themselves
-    // skips the citizen step — the flow opens on the application form.
+    // skips the citizen step — the flow opens on the application form
+    // (r36 gate: after the inline profile card, when facts are missing).
+    await completeProfileCardIfPresent(citizen);
     await fillApplicationForm(citizen, demoPayloads[45]);
     // SAME-TO-SAME (30 Nov 2026): the reference form asks no residence
     // date; the language boxes are its own fields.
@@ -252,6 +255,7 @@ test("order browser (W-024): a bilingual form language reaches the fees step wit
     await staff.locator("button.svc-card", { hasText: "Family certificate" }).click();
     await staff.locator(".ax-citizen input").first().check();
     await staff.getByRole("button", { name: "Next: application form", exact: true }).click();
+    await completeProfileCardIfPresent(staff);
     // demoPayloads[2] carries delivery_language "bilingual" — the value
     // that used to strand the citizen at the fees step.
     await fillApplicationForm(staff, demoPayloads[2]);

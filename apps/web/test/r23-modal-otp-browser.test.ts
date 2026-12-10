@@ -179,6 +179,9 @@ test(
       await selectFirstNonEmptyIfEmpty("#present-geo-ward");
       await fillIfEmpty("#present-post-office", "বেলাবো");
       await fillIfEmpty("#present-road-bn", "বেলাবো উত্তর পাড়া, ওয়ার্ড ০২");
+      // r36: village (both scripts) is required in the present modal.
+      await fillIfEmpty("#present-village-bn", "বেলাবো উত্তর পাড়া");
+      await fillIfEmpty("#present-village-en", "Belabo Uttar Para");
       await assertModalScrollableAndFits(cit, ".cp-modal", ".cp-modal-body");
       await cit.screenshot({ path: path.join(proofDir, "r23-profile-present-modal-390.png") });
       await cit.locator(".cp-modal-foot").getByRole("button", { name: /^Save/ }).click();

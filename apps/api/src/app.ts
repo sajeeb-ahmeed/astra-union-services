@@ -78,7 +78,7 @@ import {
   referenceDigits,
 } from "./references.js";
 import { dhakaDateIso, dhakaDayMonthStamp } from "./dhaka.js";
-import { maskCitizenSummary, maskSensitivePayload, restoreMaskedPayload } from "./privacy.js";
+import { maskCitizenSummary, maskMobileValue, maskSensitivePayload, restoreMaskedPayload } from "./privacy.js";
 import { randomTenDigits } from "./references.js";
 import { pointsRouter } from "./points.js";
 import { ownerControlRouter } from "./owner-control.js";
@@ -1403,7 +1403,18 @@ app.patch(
     const id = uuid.parse(req.params.id);
     const details = citizenDetailsInput.parse(req.body);
     const item = await transaction(tenant(req), async (db) => {
-      await reachableCitizen(db, a, id, "id");
+      const current = await reachableCitizen(db, a, id, "id,contact_mobile");
+      // R36 masking round-trip: staff read the citizen list with the mobile
+      // masked (017****5678) and the details editor sends that mask back on
+      // an unrelated save. A mask of the stored number means "unchanged" —
+      // drop it instead of failing mobile-format validation (or persisting
+      // the mask). A genuinely edited number never equals the mask.
+      if (
+        typeof details.mobile === "string" &&
+        details.mobile.includes("*") &&
+        maskMobileValue(current.contact_mobile) === details.mobile
+      )
+        delete details.mobile;
       const row = await updateCitizenDetails(db, a.tenantId!, id, details);
       await audit(db, a.tenantId!, a.userId, "CITIZEN_DETAILS_UPDATED", id, { fields: Object.keys(details) });
       return citizenRow(row);
@@ -2847,7 +2858,13 @@ app.post(
           )
         ).rows[0];
         const original = revealPayloadIdentity(originalRow.payload, originalRow.tenant_id);
-        const carried = { ...(d.payload ?? original) };
+        // R36 masking round-trip: the workspace renews with the payload it
+        // read, which for staff/admin is masked (business_mobile 017****…).
+        // Restore any field submitted exactly as its mask from the stored
+        // original before validation — same rule as the PATCH edit path.
+        const carried = {
+          ...(d.payload ? restoreMaskedPayload(d.payload, original) : original),
+        };
         // REFMATCH (28 Nov 2026): the reference trade form has no
         // previous-licence fields — the renewal lineage (renewal_links)
         // carries the link and the certificate prints the renewed number
@@ -3127,7 +3144,11 @@ app.post(
           )
         ).rows[0];
         const sourcePayload = revealPayloadIdentity(sourceRow.payload, sourceRow.tenant_id);
-        const carried = { ...(d.payload ?? sourcePayload) };
+        // R36 masking round-trip (see renew): restore masked fields from
+        // the stored source before validation.
+        const carried = {
+          ...(d.payload ? restoreMaskedPayload(d.payload, sourcePayload) : sourcePayload),
+        };
         // Carry the payload onto the current schema when it validates there;
         // otherwise keep it on the pinned version, as a partial draft when it
         // validates nowhere, so the citizen's work is never lost.

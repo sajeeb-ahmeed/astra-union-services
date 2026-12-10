@@ -67,7 +67,13 @@ test(
           dateOfBirth: "1988-08-08",
           addressBn: "ওয়াক-ইন গ্রাম",
           addressEn: "Walk-in Village",
-          details: { mobile },
+          details: {
+            mobile,
+            fatherNameBn: "ওয়াক-ইন পিতা", fatherNameEn: "Walk-in Father",
+            motherNameBn: "ওয়াক-ইন মাতা", motherNameEn: "Walk-in Mother",
+            villageBn: "ওয়াক-ইন গ্রাম", villageEn: "Walk-in Village",
+            postOffice: "ওয়াক-ইন ডাকঘর",
+          },
         },
         headers: { "X-CSRF-Token": (await staffLogin.json()).csrfToken },
       });

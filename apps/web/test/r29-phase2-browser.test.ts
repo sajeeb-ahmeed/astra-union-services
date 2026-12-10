@@ -6,6 +6,7 @@ import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { demoPayloads } from "@astra/shared-schemas";
 import { fillApplicationForm } from "./fixtures/fill-form.js";
+import { completeProfileCardIfPresent } from "./fixtures/profile-completion.js";
 import { goToWorkspacePage } from "./fixtures/workspace-nav.js";
 
 const origin = "http://127.0.0.1:5173";
@@ -429,6 +430,7 @@ test(
       await citPage.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="45"]').waitFor();
       await citPage.locator('[data-testid="citizen-service-grid"] .svc-card[data-service="45"]').click();
       await citPage.getByRole("button", { name: "Proceed to apply →", exact: true }).click();
+      await completeProfileCardIfPresent(citPage);
       await citPage.getByTestId("service-application-form").waitFor();
 
       // Fill Service 45 form fields and reload page -> B8 restores Service #45 Step 1 with entered inputs
@@ -438,6 +440,7 @@ test(
         .first();
       const enteredValue = (await firstTextInput.count()) ? await firstTextInput.inputValue() : "";
       await citPage.reload();
+      await completeProfileCardIfPresent(citPage);
       await citPage.getByTestId("service-application-form").waitFor();
       if (enteredValue) {
         assert.equal(await firstTextInput.inputValue(), enteredValue);
