@@ -16,10 +16,17 @@
  *
  * Environment:
  *   DATABASE_URL  (required) connection URL of the database to dump.
- *                 Use a role that can read every table. On cPanel the
- *                 production DATABASE_URL qualifies (the app DB user owns
- *                 the database). On the local cluster the app role is
- *                 RLS-restricted by design, so pass an admin URL there.
+ *                 Use the table-owning role. Production is single-role
+ *                 (owner, neither superuser nor BYPASSRLS) and many tables
+ *                 have FORCE RLS, which makes pg_dump fail ("query would
+ *                 be affected by row-level security policy"). So before
+ *                 dumping, this script records every public table with
+ *                 relforcerowsecurity=true, ALTERs them NO FORCE, dumps,
+ *                 then restores FORCE in a finally block (even on dump
+ *                 failure) and verifies restoration. Note: during the
+ *                 brief dump window the owning app role bypasses RLS;
+ *                 run backups at a quiet moment. On the local cluster
+ *                 pass an admin/table-owner URL.
  *   BACKUP_DIR    (default ./backups) directory for the artefact set.
  *   PG_DUMP_BIN   (default "pg_dump") pg_dump executable.
  *   BACKUP_PREFIX (default "digitalunion") filename prefix.
@@ -39,6 +46,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
+import pg from "pg";
 
 function fail(message) {
   console.error(`offsite-backup: ${message}`);
@@ -123,6 +131,39 @@ const dumpPath = path.join(backupDir, filename);
 
 await fs.mkdir(backupDir, { recursive: true });
 
+// FORCE RLS tables block pg_dump for a non-BYPASSRLS owner. NO FORCE them
+// for the dump, restore FORCE afterwards no matter what.
+const client = new pg.Client({ connectionString: databaseUrl });
+let forcedNames = [];
+let noForced = [];
+try {
+  await client.connect();
+  const forced = (await client.query(
+    `SELECT c.relname AS name, pg_get_userbyid(c.relowner) AS owner, current_user AS me
+       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relforcerowsecurity
+      ORDER BY c.relname`)).rows;
+  const notOwned = forced.filter((r) => r.owner !== r.me);
+  if (notOwned.length) {
+    fail(`FORCE RLS tables not owned by ${forced[0].me}, cannot NO FORCE for backup: ${notOwned.map((r) => `${r.name} (owner ${r.owner})`).join(", ")}. Run as the table-owning DB role.`);
+  }
+  forcedNames = forced.map((r) => r.name);
+  for (const t of forcedNames) {
+    await client.query(`ALTER TABLE "${t}" NO FORCE ROW LEVEL SECURITY`);
+    noForced.push(t);
+  }
+  if (noForced.length)
+    console.log(`offsite-backup: NO FORCE RLS on ${noForced.length} tables for dump; FORCE restored after.`);
+} catch (error) {
+  // Restore any tables already NO FORCEd before giving up.
+  for (const t of noForced) {
+    try { await client.query(`ALTER TABLE "${t}" FORCE ROW LEVEL SECURITY`); } catch {}
+  }
+  try { await client.end(); } catch {}
+  fail(error.message);
+}
+
+let dumpError = null;
 try {
   await run(pgDumpBin, [
     "--format=custom",
@@ -130,8 +171,32 @@ try {
     `--file=${dumpPath}`,
   ]);
 } catch (error) {
+  dumpError = error;
+} finally {
+  let restoreError = null;
+  try {
+    for (const t of noForced)
+      await client.query(`ALTER TABLE "${t}" FORCE ROW LEVEL SECURITY`);
+    const stillOff = Number((await client.query(
+      `SELECT count(*)::bigint c FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND c.relname = ANY($1) AND NOT c.relforcerowsecurity`,
+      [forcedNames])).rows[0].c);
+    if (stillOff !== 0)
+      restoreError = new Error(`FORCE RLS not restored on ${stillOff} table(s) -- restore manually NOW: ALTER TABLE <table> FORCE ROW LEVEL SECURITY;`);
+    else if (noForced.length)
+      console.log(`offsite-backup: FORCE RLS restored on ${noForced.length} tables (verified).`);
+  } catch (error) {
+    restoreError = error;
+  }
+  try { await client.end(); } catch {}
+  if (restoreError) {
+    await fs.rm(dumpPath, { force: true });
+    fail(`backup aborted: ${restoreError.message}`);
+  }
+}
+if (dumpError) {
   await fs.rm(dumpPath, { force: true });
-  fail(error.message);
+  fail(dumpError.message);
 }
 
 const dump = await fs.readFile(dumpPath);
