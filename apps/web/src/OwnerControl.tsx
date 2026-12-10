@@ -298,6 +298,8 @@ export function OwnerOfficeUsers({ tenants }: { tenants: any[] }) {
           {label("পাসওয়ার্ড (৬–১৮ অক্ষর)", "Password (6–18 characters)")}
           <input
             type="password"
+            autoComplete="new-password"
+            name="new-user-password"
             value={form.password}
             onChange={(e) => setForm({ ...form, password: e.target.value })}
           />

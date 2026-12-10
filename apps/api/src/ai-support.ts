@@ -713,7 +713,7 @@ function buildDeterministicFactReply(input: {
     : "";
   const eligSuffix =
     !input.eligibility.eligible && input.eligibility.reasonBn
-      ? `\n${lang === "en" ? input.eligibility.reasonEn : input.eligibility.reasonBn}`
+      ? `\n${lang === "en" || languageMode === "banglish" ? input.eligibility.reasonEn : input.eligibility.reasonBn}`
       : "";
 
   // 1. Verify / track lookup results (H17 + H20)
@@ -729,8 +729,8 @@ function buildDeterministicFactReply(input: {
       return { reply: txt, kind: "verify_not_found" };
     }
     const masked = card.maskedApplicant ? ` (${card.maskedApplicant})` : "";
-    const svc = lang === "en" ? card.serviceEn ?? "Service" : card.serviceBn ?? "সেবা";
-    const off = lang === "en" ? card.officeEn ?? "" : card.officeBn ?? "";
+    const svc = lang === "en" || languageMode === "banglish" ? card.serviceEn ?? "Service" : card.serviceBn ?? "সেবা";
+    const off = lang === "en" || languageMode === "banglish" ? card.officeEn ?? "" : card.officeBn ?? "";
     const txt =
       languageMode === "en"
         ? `Verified ${card.kind}: ${card.lookupNumber}${masked} — ${svc}, status: ${card.status}${off ? ` (${off})` : ""}.`
@@ -747,7 +747,7 @@ function buildDeterministicFactReply(input: {
     const parts: string[] = [];
     if (feeFact) parts.push(languageMode === "en" ? feeFact.enText : languageMode === "banglish" && feeFact.banglishText ? feeFact.banglishText : feeFact.bnText);
     if (freeFact) parts.push(languageMode === "en" ? freeFact.enText : languageMode === "banglish" && freeFact.banglishText ? freeFact.banglishText : freeFact.bnText);
-    if (input.feeFacts) parts.push(feeSentence(input.feeFacts, lang, input.bothAsked));
+    if (input.feeFacts) parts.push(feeSentence(input.feeFacts, lang, input.bothAsked, input.languageMode));
     if (parts.length > 0) {
       return { reply: `${parts.join("\n")}${conflictSuffix}${eligSuffix}`.trim(), kind: "fee_justification" };
     }
@@ -844,7 +844,7 @@ function buildDeterministicFactReply(input: {
         ? input.bothAsked
           ? `${primaryService.name_en} Bangla o English dutoi nile mot ৳${input.feeFacts.both}.`
           : `${primaryService.name_en}: Bangla ৳${input.feeFacts.bn}, English ৳${input.feeFacts.en}, dutoi ৳${input.feeFacts.both}.`
-        : feeSentence(input.feeFacts, lang, input.bothAsked);
+        : feeSentence(input.feeFacts, lang, input.bothAsked, input.languageMode);
     return { reply: `${base}${conflictSuffix}${eligSuffix}`.trim(), kind: "service_fee_fact" };
   }
 
@@ -875,7 +875,7 @@ function buildDeterministicFactReply(input: {
     const parts: string[] = [];
     if (intents.isFeeCalc || input.bothAsked) {
       if (input.feeFacts) {
-        parts.push(feeSentence(input.feeFacts, lang, input.bothAsked));
+        parts.push(feeSentence(input.feeFacts, lang, input.bothAsked, input.languageMode));
       } else {
         // R30: fee asked alongside docs/days but unpublished — say so
         // instead of silently dropping the fee half of the question.
@@ -1414,6 +1414,12 @@ async function handleChatTurn(input: {
 
   // 2. Citizen own notifications + uploaded docs metadata (when signed in as citizen)
   const citizenCtx = await collectCitizenNotificationsAndDocs(auth);
+  // R36: the citizen's own application references are verified public
+  // refs — redaction must never garble them inside a reply.
+  for (const app of citizenCtx.ownAppsSummary)
+    if (app.reference) allowedPublicRefs.push(app.reference);
+  for (const n of citizenCtx.notifications)
+    if (n.reference) allowedPublicRefs.push(n.reference);
   if (citizenCtx.citizenFirstName && !sessionMemory.preferredName) {
     sessionMemory.preferredName = citizenCtx.citizenFirstName;
   }
@@ -1489,7 +1495,6 @@ async function handleChatTurn(input: {
           bn: feeCard.bnTotalBdt,
           en: feeCard.enTotalBdt,
           both: feeCard.bilingualTotalBdt,
-          officeCredits: feeCard.officeCredits,
         };
         feeConflict = detectFeeConflicts({
           serviceNo: primaryService.service_no,
@@ -1813,7 +1818,7 @@ async function handleChatTurn(input: {
 
     // H1: Deterministic fee & days consistency
     const feeShownOrAsked = Boolean(feeFacts) && (intents.isFeeCalc || bothAsked || cards.some((c) => c.type === "fee"));
-    if (feeShownOrAsked) finalReply = enforceFeeConsistency(finalReply, feeFacts, lang, bothAsked);
+    if (feeShownOrAsked) finalReply = enforceFeeConsistency(finalReply, feeFacts, lang, bothAsked, languageMode);
     if (primaryService && (daysAsked || /দিন|working days?/i.test(finalReply))) {
       finalReply = enforceDaysConsistency(
         finalReply,
@@ -1823,7 +1828,7 @@ async function handleChatTurn(input: {
         daysAsked,
       );
     }
-    finalReply = ensureFeeAnswered(finalReply, feeFacts, lang, intents.isFeeCalc || bothAsked, bothAsked);
+    finalReply = ensureFeeAnswered(finalReply, feeFacts, lang, intents.isFeeCalc || bothAsked, bothAsked, languageMode);
     // R30: the fee was asked but no chairman fee is published — the LLM
     // reply gets the same honest sentence the deterministic branch uses,
     // so a multi-part fee question (fee + rules/steps) is never left
@@ -1888,7 +1893,7 @@ async function handleChatTurn(input: {
     // H18: Disclose fee source conflicts transparently
     if (feeConflict?.hasConflict) {
       guardFlags.push("FEE_SOURCE_CONFLICT");
-      const note = lang === "en" ? feeConflict.en : feeConflict.bn;
+      const note = languageMode === "banglish" ? feeConflict.banglish : lang === "en" ? feeConflict.en : feeConflict.bn;
       if (!finalReply.includes(note)) finalReply = `${finalReply}\n${note}`.trim();
     }
 
@@ -1911,7 +1916,7 @@ async function handleChatTurn(input: {
     if (!finalReply.trim()) {
       finalReply =
         feeFacts && feeShownOrAsked
-          ? feeSentence(feeFacts, lang, bothAsked)
+          ? feeSentence(feeFacts, lang, bothAsked, languageMode)
           : languageMode === "banglish"
             ? "Apnar proshno-ta thik bujhte parini — kon service niye jante chan, ektu bolben?"
             : lang === "bn"
@@ -1947,6 +1952,71 @@ async function handleChatTurn(input: {
           : lang === "en"
             ? `No valid record was found for "${badVerifyCard.lookupNumber}". Please double-check the number and try again.`
             : `"${badVerifyCard.lookupNumber}" নম্বরের বিপরীতে কোনো বৈধ সনদ বা আবেদন খুঁজে পাওয়া যায়নি। অনুগ্রহ করে নম্বরটি ভালোভাবে যাচাই করে আবার দিন।\n\n${finalReply}`;
+    }
+  }
+
+  // R36 grounded-status + script guard (both deterministic and LLM paths):
+  // a verified DB status is stated exactly, in the user's language/script,
+  // and any prose contradicting it (e.g. "processing" for an ISSUED
+  // certificate) is removed. Banglish replies never carry Bangla script.
+  {
+    const verifyCard = cards.find(
+      (c): c is Extract<AiReplyCard, { type: "verify" }> => c.type === "verify" && c.valid,
+    );
+    const statusWord: Record<string, { bn: string; en: string; banglish: string }> = {
+      ISSUED: { bn: "ইস্যু হয়েছে", en: "issued", banglish: "issue hoyeche" },
+      APPROVED: { bn: "অনুমোদিত হয়েছে", en: "approved", banglish: "onumodito hoyeche" },
+      SUBMITTED: { bn: "জমা পড়েছে, যাচাইয়ের অপেক্ষায়", en: "submitted, awaiting review", banglish: "joma poreche, jachai-er opekkhay" },
+      RESUBMITTED: { bn: "আবার জমা পড়েছে, যাচাইয়ের অপেক্ষায়", en: "resubmitted, awaiting review", banglish: "abar joma poreche, jachai-er opekkhay" },
+      UNDER_REVIEW: { bn: "যাচাই চলছে", en: "under review", banglish: "jachai cholche" },
+      CORRECTION_REQUIRED: { bn: "সংশোধন প্রয়োজন", en: "correction required", banglish: "songshodhon proyojon" },
+      REJECTED: { bn: "বাতিল/প্রত্যাখ্যাত হয়েছে", en: "rejected", banglish: "batil hoyeche" },
+      REVOKED: { bn: "বাতিল করা হয়েছে", en: "revoked", banglish: "batil kora hoyeche" },
+      DRAFT: { bn: "খসড়া অবস্থায় আছে", en: "still a draft", banglish: "khosra obosthay ache" },
+      CANCELLED: { bn: "বাতিল হয়েছে", en: "cancelled", banglish: "batil hoyeche" },
+    };
+    if (verifyCard?.status) {
+      const word = statusWord[verifyCard.status];
+      const svcName =
+        languageMode === "bn" ? verifyCard.serviceBn ?? "" : verifyCard.serviceEn ?? "";
+      const grounded =
+        languageMode === "banglish"
+          ? `${verifyCard.lookupNumber} number-er ${verifyCard.kind === "certificate" ? "sonod" : "abedon"}${svcName ? ` (${svcName})` : ""}-er bortoman obostha: ${word?.banglish ?? verifyCard.status} (${verifyCard.status}).`
+          : lang === "en"
+            ? `Current status of ${verifyCard.kind} ${verifyCard.lookupNumber}${svcName ? ` (${svcName})` : ""}: ${word?.en ?? verifyCard.status} (${verifyCard.status}).`
+            : `${verifyCard.lookupNumber} নম্বরের ${verifyCard.kind === "certificate" ? "সনদ" : "আবেদন"}${svcName ? ` (${svcName})` : ""}-এর বর্তমান অবস্থা: ${word?.bn ?? verifyCard.status} (${verifyCard.status})।`;
+      const contradiction =
+        verifyCard.status === "ISSUED" || verifyCard.status === "APPROVED"
+          ? /processing|pending|under review|awaiting|প্রক্রিয়াধীন|অপেক্ষমাণ|যাচাই চলছে|opekkha|prokriyadhin|jachai cholche/i
+          : verifyCard.status === "REJECTED" || verifyCard.status === "REVOKED" || verifyCard.status === "CANCELLED"
+            ? /\bissued\b|ইস্যু হয়েছে|issue hoyeche/i
+            : null;
+      if (contradiction) {
+        const kept = finalReply
+          .split(/(?<=[।.!?\n])\s+/)
+          .filter((sentence) => !contradiction.test(sentence) || sentence.includes(verifyCard.status!));
+        if (kept.join(" ").trim() !== finalReply.trim()) guardFlags.push("STATUS_CONTRADICTION_REMOVED");
+        finalReply = kept.join(" ").trim();
+      }
+      if (!finalReply.includes(verifyCard.status))
+        finalReply = `${grounded}${finalReply ? `\n${finalReply}` : ""}`;
+    }
+    if (languageMode === "banglish" && /[ঀ-৿]{8,}/.test(finalReply)) {
+      guardFlags.push("BANGLISH_SCRIPT_REPLACED");
+      const svcName = primaryService?.name_en ?? null;
+      finalReply =
+        verifyCard?.status
+          ? finalReply
+              .split("\n")
+              .filter((line) => !/[ঀ-৿]{8,}/.test(line))
+              .join("\n")
+              .trim() ||
+            `${verifyCard.lookupNumber} number-er bortoman obostha: ${verifyCard.status}.`
+          : feeFacts
+            ? feeSentence(feeFacts, lang, bothAsked, "banglish")
+            : svcName
+              ? `${svcName} niye jante chaichen — fee, kagojpotro ba abedon-er step, konta age bolbo?`
+              : "Bujhlam — kon service ba sonod niye jante chan, ektu bolben? Fee, kagojpotro ar abedon-er step shohoje bole dichhi.";
     }
   }
 
@@ -2453,7 +2523,7 @@ aiSupportRouter.post(
             `SELECT id, full_name_bn, full_name_en, date_of_birth, father_name_bn, father_name_en,
                     mother_name_bn, mother_name_en, spouse_name_bn, spouse_name_en, gender, religion,
                     occupation, marital_status, address_bn, address_en, village_bn, village_en,
-                    post_office, post_code, contact_mobile, contact_email, nid_cipher, birth_reg_cipher
+                    post_office, post_code, road_bn, road_en, holding_bn, holding_en, thana, house_name, house_known_as, contact_mobile, contact_email, nid_cipher, birth_reg_cipher
              FROM citizens WHERE tenant_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT 1`,
             [a.tenantId, a.userId],
           )
@@ -2570,8 +2640,17 @@ aiSupportRouter.post(
           val = ownProfile.contact_email || ownProfile.user_email;
         } else if (/village_bn$/.test(f.id) && ownProfile.village_bn) val = ownProfile.village_bn;
         else if (/village_en$/.test(f.id) && ownProfile.village_en) val = ownProfile.village_en;
-        else if (/post_office$/.test(f.id) && ownProfile.post_office) val = ownProfile.post_office;
+        else if (/post_office(_id)?$/.test(f.id) && ownProfile.post_office) val = ownProfile.post_office;
         else if (/post_code$/.test(f.id) && ownProfile.post_code) val = ownProfile.post_code;
+        else if (/road_bn$/.test(f.id) && ownProfile.road_bn) val = ownProfile.road_bn;
+        else if (/road_en$/.test(f.id) && ownProfile.road_en) val = ownProfile.road_en;
+        else if (/(?:^|_)road$/.test(f.id) && (ownProfile.road_bn || ownProfile.road_en)) val = ownProfile.road_bn || ownProfile.road_en;
+        else if (/holding_bn$/.test(f.id) && ownProfile.holding_bn) val = ownProfile.holding_bn;
+        else if (/holding_en$/.test(f.id) && ownProfile.holding_en) val = ownProfile.holding_en;
+        else if (/(?:^|_)holding$/.test(f.id) && (ownProfile.holding_bn || ownProfile.holding_en)) val = ownProfile.holding_bn || ownProfile.holding_en;
+        else if (/thana$/.test(f.id) && ownProfile.thana) val = ownProfile.thana;
+        else if (f.id === "house_name" && ownProfile.house_name) val = ownProfile.house_name;
+        else if (f.id === "house_known_as" && ownProfile.house_known_as) val = ownProfile.house_known_as;
         else if (/address_bn$/.test(f.id) && ownProfile.address_bn) val = ownProfile.address_bn;
         else if (/address_en$/.test(f.id) && ownProfile.address_en) val = ownProfile.address_en;
         else if (/occupation/.test(f.id) && ownProfile.occupation) val = ownProfile.occupation;

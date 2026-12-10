@@ -29,6 +29,7 @@ import {
   svc42VersionBSupersededSchemas,
   svc42TaxZonePlacementSupersededSchemas,
   svc42HouseFieldsSupersededSchemas,
+  r36FixSupersededSchemas,
 } from "./schemas.js";
 
 export * from "./types.js";
@@ -81,6 +82,7 @@ export const allServiceSchemaVersions: readonly FormSchema[] = deepFreeze([
   ...svc42VersionBSupersededSchemas,
   ...svc42TaxZonePlacementSupersededSchemas,
   ...svc42HouseFieldsSupersededSchemas,
+  ...r36FixSupersededSchemas,
   ...operationalSchemas,
 ]);
 

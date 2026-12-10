@@ -13,10 +13,10 @@ import { chargeSettings } from "./charge-settings.js";
  * Price per certificate language (both languages = two certificates):
  *   1. owner's union override  — owner_union_fee_overrides (migration 104)
  *   2. owner's global fee      — platform_settings certificate_fee_{bn,en}_minor
- *   3. otherwise the global default: 15 BDT per language (Md's decision,
- *      kept as the system-fee fallback so citizen submits keep working
- *      until the owner saves the fee explicitly — STOP-point S4; the
- *      source is always labelled "global_default", never hidden)
+ *   3. otherwise 0 (R36 two-fee alignment): an unconfigured system fee
+ *      stays 0 — never an invented ৳15 default contradicting the
+ *      published total. The owner sets a non-zero fee explicitly from
+ *      the dashboard; the source stays labelled "global_default".
  * A coupon or subscription code issued by the owner (platform_fee_codes)
  * then takes its discount off that price. Union statutory/office fees
  * (service_order_policies / chairman_service_fees) are a separate line
@@ -28,7 +28,7 @@ import { chargeSettings } from "./charge-settings.js";
  * citizen path: the chairman's value is the service-fee source. The
  * table stays for owner history only.
  */
-export const DEFAULT_PLATFORM_FEE_MINOR = 1500;
+export const DEFAULT_PLATFORM_FEE_MINOR = 0;
 
 export type PlatformFeeSource = "union_override" | "global" | "global_default" | "disabled";
 

@@ -42,7 +42,8 @@
     "verify:gate": "node --import tsx scripts/verify-deployment-gate.ts",
     "verify:readiness": "node --import tsx scripts/verify-deployment-readiness.ts",
     "verify:performance": "node --import tsx scripts/performance-smoke.ts",
-    "test:support": "node --import tsx --test scripts/test-support/*.test.ts"
+    "test:support": "node --import tsx --test scripts/test-support/*.test.ts",
+    "db:reset-owner-only": "node scripts/reset-owner-only.mjs"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.0",

@@ -65,6 +65,27 @@ export interface PdfInput {
     present_same_as_permanent?: boolean;
     present_address_bn?: string | null;
     present_address_en?: string | null;
+    /** r36 (migration 118): structured address parts for print. */
+    village_bn?: string | null;
+    village_en?: string | null;
+    post_office?: string | null;
+    post_code?: string | null;
+    road_bn?: string | null;
+    road_en?: string | null;
+    holding_bn?: string | null;
+    holding_en?: string | null;
+    thana?: string | null;
+    house_name?: string | null;
+    house_known_as?: string | null;
+    present_village_bn?: string | null;
+    present_village_en?: string | null;
+    present_post_office?: string | null;
+    present_post_code?: string | null;
+    present_road_bn?: string | null;
+    present_road_en?: string | null;
+    present_holding_bn?: string | null;
+    present_holding_en?: string | null;
+    present_thana?: string | null;
   };
   payload: Record<string, unknown>;
   schema?: FormSchema;

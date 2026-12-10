@@ -173,9 +173,11 @@ test("Fix 4: initialize seeds configured-free fees; issuance then succeeds with 
   assert.equal(blocked.body?.error?.code ?? blocked.body?.code, "CERTIFICATE_FEE_NOT_CONFIGURED");
 
   // The deploy-time initialize seeds both keys as 0 (configured + free).
+  // initialize requires OWNER_EMAIL/OWNER_PASSWORD; the seeded owner already
+  // exists, so ON CONFLICT DO NOTHING preserves its password.
   execFileSync(process.execPath, ["--import", "tsx", "scripts/initialize.ts"], {
     cwd: process.cwd(),
-    env: process.env,
+    env: { ...process.env, OWNER_EMAIL: "owner@astra.demo.test", OWNER_PASSWORD: "Initialize-Seed-Test-2026!" },
     stdio: "pipe",
     timeout: 180_000,
   });

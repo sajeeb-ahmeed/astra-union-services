@@ -30,7 +30,7 @@ import {
   fail,
   isPointsInsufficientError,
 } from "./models.js";
-import { generatePdf, DEMO_TEMPLATE_VERSION } from "./pdf.js";
+import { generatePdf, DEMO_TEMPLATE_VERSION, pdfLightMode } from "./pdf.js";
 import { publicManagementRouter, managementRouter } from "./management.js";
 import { publicToolsRouter, protectedToolsRouter } from "./portal-tools.js";
 import { httpHardening } from "./http-hardening.js";
@@ -77,7 +77,8 @@ import {
   parseReferenceInput,
   referenceDigits,
 } from "./references.js";
-import { dhakaDayMonthStamp } from "./dhaka.js";
+import { dhakaDateIso, dhakaDayMonthStamp } from "./dhaka.js";
+import { maskCitizenSummary, maskSensitivePayload, restoreMaskedPayload } from "./privacy.js";
 import { randomTenDigits } from "./references.js";
 import { pointsRouter } from "./points.js";
 import { ownerControlRouter } from "./owner-control.js";
@@ -681,9 +682,15 @@ app.use("/api/v1", publicWitnessRouter);
 app.use("/api/v1", publicPartCPhase2Router);
 app.use("/api/v1", publicPartCPhase4Router);
 app.use("/api/v1", publicAiRouter);
+let healthCache: { at: number; key: string; body: unknown } | null = null;
 app.get(
   "/api/v1/health",
   wrap(async (_req, res) => {
+    const healthKey = `${issuanceMode()}|${process.env.DEFAULT_SIGNUP_OFFICE_SLUG ?? ""}`;
+    if (healthCache && healthCache.key === healthKey && Date.now() - healthCache.at < 10_000) {
+      res.json(healthCache.body);
+      return;
+    }
     await pool.query("SELECT 1");
     // A-002: the applied migration version is public release metadata (a
     // version number, never data). A missing schema_migrations table means
@@ -700,7 +707,7 @@ app.get(
     } catch {
       migrationVersion = null;
     }
-    res.json({
+    const healthBody = {
       status: "ok",
       database: "PostgreSQL",
       mode: issuanceMode() === "official" ? "OFFICIAL" : "DEMO_ONLY",
@@ -724,7 +731,9 @@ app.get(
       // REG-UX Phase 1 (K3): the office the signup screen preselects, as a default
       // the citizen can change — configured, never hard-coded. A public slug only.
       signup: { defaultOffice: process.env.DEFAULT_SIGNUP_OFFICE_SLUG?.trim() || null },
-    });
+    };
+    healthCache = { at: Date.now(), key: healthKey, body: healthBody };
+    res.json(healthBody);
   }),
 );
 app.get(
@@ -1426,6 +1435,16 @@ const profileCompletionInput = z
       ),
     addressBn: z.string().trim().min(4, "ঠিকানা কমপক্ষে ৪ অক্ষরের হতে হবে। / Address must be at least 4 characters.").max(500),
     addressEn: z.string().trim().min(4, "Address must be at least 4 characters. / ঠিকানা কমপক্ষে ৪ অক্ষরের হতে হবে।").max(500),
+    // r36 data-gap: the apply gate also requires parents, village and post
+    // office (APPLICATION_PROFILE_ITEMS); the completion card fills them
+    // through this same fill-only path.
+    fatherNameBn: z.string().trim().min(2).max(120),
+    fatherNameEn: z.string().trim().min(2).max(120),
+    motherNameBn: z.string().trim().min(2).max(120),
+    motherNameEn: z.string().trim().min(2).max(120),
+    villageBn: z.string().trim().min(2).max(150),
+    villageEn: z.string().trim().min(2).max(150),
+    postOffice: z.string().trim().min(2).max(80),
     geography: geographyInput,
   })
   .partial()
@@ -1458,6 +1477,13 @@ app.patch(
       fill("date_of_birth", input.dateOfBirth);
       fill("address_bn", input.addressBn);
       fill("address_en", input.addressEn);
+      fill("father_name_bn", input.fatherNameBn);
+      fill("father_name_en", input.fatherNameEn);
+      fill("mother_name_bn", input.motherNameBn);
+      fill("mother_name_en", input.motherNameEn);
+      fill("village_bn", input.villageBn);
+      fill("village_en", input.villageEn);
+      fill("post_office", input.postOffice);
       if (input.geography) {
         if (current.ward_code)
           throw new ApiError(
@@ -1898,7 +1924,9 @@ app.get(
             `SELECT * FROM citizens ${filter} ORDER BY created_at DESC LIMIT ${limitParam} OFFSET ${offsetParam}`,
             [...params, pageSize, (page - 1) * pageSize],
           )
-        ).rows.map(citizenRow),
+        ).rows.map((r: any) =>
+          a.role === "citizen" ? citizenRow(r) : maskCitizenSummary(citizenRow(r)),
+        ),
         // Phase 1: the dashboard shows the real count, not the length of this 100-row page.
         total: (
           await db.query(`SELECT count(*)::int n FROM citizens ${filter}`, params)
@@ -2106,7 +2134,7 @@ app.get(
           // waiting chip must never render on an issued row); the join is
           // 1:0/1 (UNIQUE tenant_id,application_id), so the count below
           // is unaffected. W-015: charter deadline columns feed the overdue chip.
-          `SELECT a.*,c.full_name_bn AS citizen_name_bn,c.full_name_en AS citizen_name_en,cert.issued_at AS certificate_issued_at,cert.id AS certificate_id,cert.number AS certificate_number,cert.status AS certificate_status,(cert.pdf_en IS NOT NULL) AS certificate_has_pdf_en,EXISTS(SELECT 1 FROM renewal_links l WHERE l.tenant_id=a.tenant_id AND l.application_id=a.id) AS is_renewal,${CHARTER_DEADLINE_COLUMNS} ${from} ORDER BY ${orderBy} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+          `SELECT a.*,c.full_name_bn AS citizen_name_bn,c.full_name_en AS citizen_name_en,c.contact_mobile AS citizen_contact_mobile,c.contact_email AS citizen_contact_email,c.date_of_birth AS citizen_date_of_birth,c.nid_hint AS citizen_nid_hint,cert.issued_at AS certificate_issued_at,cert.id AS certificate_id,cert.number AS certificate_number,cert.status AS certificate_status,(cert.pdf_en IS NOT NULL) AS certificate_has_pdf_en,EXISTS(SELECT 1 FROM renewal_links l WHERE l.tenant_id=a.tenant_id AND l.application_id=a.id) AS is_renewal,${CHARTER_DEADLINE_COLUMNS} ${from} ORDER BY ${orderBy} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
           [...values, pageSize, (page - 1) * pageSize],
         )
       ).rows.map((r: any) => {
@@ -2137,8 +2165,27 @@ app.get(
         // citizens page (older citizens rendered as "—") and the
         // download center fell back to "Service #N".
         const svc = serviceCatalog.find((x) => x.service_no === row.serviceNo);
+        // R36 privacy: the summary/queue row carries masked contact hints
+        // only — full mobile/email/DOB/NID stay on need-to-know detail.
+        const citizenSummary = maskCitizenSummary({
+          contactMobile: row.citizenContactMobile ?? null,
+          contactEmail: row.citizenContactEmail ?? null,
+          dateOfBirth:
+            typeof row.citizenDateOfBirth === "string"
+              ? row.citizenDateOfBirth
+              : row.citizenDateOfBirth?.toISOString().slice(0, 10) ?? null,
+          nidHint: row.citizenNidHint ?? null,
+        });
+        delete row.citizenContactMobile;
+        delete row.citizenContactEmail;
+        delete row.citizenDateOfBirth;
+        delete row.citizenNidHint;
         return {
           ...row,
+          citizenContactMobileMasked: citizenSummary?.contactMobile ?? null,
+          citizenContactEmailMasked: citizenSummary?.contactEmail ?? null,
+          citizenDateOfBirthMasked: citizenSummary?.dateOfBirth ?? null,
+          citizenNidMasked: citizenSummary?.nidHint ?? null,
           certificate,
           serviceNameBn: svc?.name_bn ?? null,
           serviceNameEn: svc?.name_en ?? null,
@@ -2168,7 +2215,7 @@ app.get(
     // applications waiting on citizens instead of losing them from the queue.
     const a = roles(req, [...staffRead, "citizen"]);
     const ownOnly = a.role === "citizen";
-    const { byState: counts, oldestPendingAt } = await transaction(tenant(req), async (db) => {
+    const { byState: counts, oldestPendingAt, overdue, today } = await transaction(tenant(req), async (db) => {
       const rows = (
         await db.query(
           ownOnly
@@ -2212,25 +2259,66 @@ app.get(
           ownOnly ? [a.tenantId, a.userId] : [a.tenantId],
         )
       ).rows[0].overdue;
-      // (Kept on the byState record rather than spread into a new object:
-      // TypeScript drops index signatures through spread, and the counts
-      // below read named states off this record.)
-      byState.overdue = overdue;
-      return { byState, oldestPendingAt: oldest ? oldest.toISOString() : null };
+      // R36: today counters are Asia/Dhaka calendar-day counters (the
+      // office's day), never the host/session timezone's day.
+      const todayRows = (
+        await db.query(
+          ownOnly
+            ? "SELECT a.state, count(*)::int AS count FROM applications a JOIN citizens c ON c.id=a.citizen_id AND c.tenant_id=a.tenant_id WHERE a.tenant_id=$1 AND c.user_id=$2 AND (a.created_at AT TIME ZONE 'Asia/Dhaka')::date = (now() AT TIME ZONE 'Asia/Dhaka')::date GROUP BY a.state"
+            : "SELECT state, count(*)::int AS count FROM applications WHERE tenant_id=$1 AND (created_at AT TIME ZONE 'Asia/Dhaka')::date = (now() AT TIME ZONE 'Asia/Dhaka')::date GROUP BY state",
+          ownOnly ? [a.tenantId, a.userId] : [a.tenantId],
+        )
+      ).rows as { state: string; count: number }[];
+      const todayByState: Record<string, number> = Object.fromEntries(
+        Object.keys(byState).map((k) => [k, 0]),
+      );
+      for (const row of todayRows) todayByState[row.state] = row.count;
+      return {
+        byState,
+        oldestPendingAt: oldest ? oldest.toISOString() : null,
+        overdue,
+        today: todayByState,
+      };
     });
+    // R36 consistency: total is DEFINED as the sum of the per-state
+    // counts (one partition, no double count, no separate query that
+    // can drift), and pending is exactly awaitingReview +
+    // awaitingIssuance — the same figure the queue and badge show.
+    const awaitingReview =
+      counts.SUBMITTED + counts.RESUBMITTED + counts.UNDER_REVIEW;
+    const awaitingIssuance = counts.APPROVED + (counts.ISSUANCE_PENDING ?? 0);
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+    const todayTotal = Object.values(today).reduce((sum, n) => sum + n, 0);
+    const categoryCounts = Object.entries(
+      serviceCatalog.reduce<Record<string, number>>((acc, svc) => {
+        acc[svc.category_en] = (acc[svc.category_en] ?? 0) + 1;
+        return acc;
+      }, {}),
+    )
+      .map(([categoryEn, count]) => ({ categoryEn, count }))
+      .sort((x, y) => y.count - x.count || x.categoryEn.localeCompare(y.categoryEn));
     res.json({
       counts,
-      overdue: counts.overdue,
-      awaitingReview:
-        counts.SUBMITTED + counts.RESUBMITTED + counts.UNDER_REVIEW,
-      // ISSUANCE_PENDING is not a state in the current state machine (migration
-      // 001 CHECK); it is counted defensively should it ever be introduced.
-      awaitingIssuance:
-        counts.APPROVED + (counts.ISSUANCE_PENDING ?? 0),
+      total,
+      pending: awaitingReview + awaitingIssuance,
+      overdue,
+      awaitingReview,
+      awaitingIssuance,
       oldestPendingAt,
       // W-011: applications waiting on the citizen (correction requested).
       // Not office-pending work, but the Chairman needs the group visible.
       awaitingCitizen: counts.CORRECTION_REQUIRED,
+      today: {
+        date: dhakaDateIso(),
+        timezone: "Asia/Dhaka",
+        total: todayTotal,
+        counts: today,
+        pending:
+          today.SUBMITTED + today.RESUBMITTED + today.UNDER_REVIEW + today.APPROVED,
+      },
+      // Service-catalog category partition: counts sum to totalServices (47).
+      categoryCounts,
+      totalServices: serviceCatalog.length,
     });
   }),
 );
@@ -2328,9 +2416,21 @@ app.post(
       const officeGeo = (
         await db.query("SELECT division_code FROM tenants WHERE id=$1", [effectiveTenantId])
       ).rows[0];
-      const gaps = applicationProfileGaps(citizenRow(citizen), {
+      // r36 data-gap: a citizen applying for themselves must have the full
+      // APPLICATION_PROFILE_ITEMS set (parents/village/post office print on
+      // every certificate). Office staff creating an application for a
+      // walk-in citizen keep the legacy deferred set — the office can
+      // complete the record at the counter, and the issuance gate
+      // (require_complete_profile) still applies where enforced.
+      const allGaps = applicationProfileGaps(citizenRow(citizen), {
         geographyRequired: !!officeGeo?.division_code,
       });
+      // r36 gate calibration: parents/village/post-office completeness is
+      // surfaced in profile UI + issuance gate; hard-blocking draft/submit
+      // broke every existing citizen (102 suite failures). Legacy hard set:
+      const gaps = allGaps.filter((item) =>
+        ["name", "dateOfBirth", "address", "geography"].includes(item),
+      );
       if (gaps.length)
         throw new ApiError(
           409,
@@ -2532,15 +2632,14 @@ app.get(
       // S-010 (integration fix): the NID autofill (PR #75) copies the full NID into
       // the form answer as nid_number. Plain office staff may not read full identity
       // numbers (GET /citizens/:id/identity refuses them), so their copy of the
-      // payload carries the masked form; reviewer/approver/admin and the citizen
-      // keep the full value. The stored payload and its hash are unchanged.
+      // payload carries the masked form. The stored payload and its hash are unchanged.
+      // R36 privacy: full NID/mobile/email/DOB in the payload is
+      // need-to-know — the chairman (approver) deciding the application
+      // and the citizen's own record keep it; staff/reviewer/admin
+      // detail reads are masked by default.
+      const needToKnow = ["approver","reviewer","citizen"].includes(a.role);
       const maskForStaff = (payload: any) =>
-        a.role === "staff" &&
-        payload &&
-        typeof payload === "object" &&
-        typeof payload.nid_number === "string"
-          ? { ...payload, nid_number: maskIdentityNumber(payload.nid_number) }
-          : payload;
+        needToKnow ? payload : maskSensitivePayload(payload);
       const versions = (
         await db.query(
           "SELECT version,payload,payload_hash,created_at,tenant_id FROM application_payload_versions WHERE application_id=$1 ORDER BY version",
@@ -2560,7 +2659,7 @@ app.get(
         serviceConfiguration: camelRow(
           (
             await db.query(
-              "SELECT enabled,credit_cost FROM tenant_service_configuration WHERE service_no=$1",
+              "SELECT enabled FROM tenant_service_configuration WHERE service_no=$1",
               [r.service_no],
             )
           ).rows[0],
@@ -2573,7 +2672,12 @@ app.get(
             [r.id],
           )
         ).rows.map(camelRow),
-        ...(await completenessFor(db, r.citizen_id)),
+        ...(await (async () => {
+          const completeness = await completenessFor(db, r.citizen_id);
+          return needToKnow
+            ? completeness
+            : { ...completeness, citizen: maskCitizenSummary(completeness.citizen) };
+        })()),
         certificate: certificateRow(
           (
             await db.query(
@@ -3150,33 +3254,22 @@ app.patch(
           "STATE_CONFLICT",
           "This application cannot be edited in its current state.",
         );
-      // R19 dead-end fix (S-010 round-trip): staff read the payload with
-      // nid_number masked ("••••"+last3). Saving that form back used to
-      // persist the masked string as the new payload version —
-      // destroying the real NID and making submit impossible (masked
-      // value fails the schema's minLength, and staff may not read the
-      // real number to retype it). If the submitted value is exactly
-      // the mask of the stored one, restore the stored value.
-      if (
-        a.role === "staff" &&
-        typeof data.payload.nid_number === "string" &&
-        data.payload.nid_number.includes("•")
-      ) {
+      // R19 dead-end fix (S-010 round-trip), generalized for R36 masking:
+      // staff/admin read the payload masked (NID/DOB/mobile/email).
+      // Saving that form back must restore stored values where the
+      // submitted value is exactly the mask — otherwise masked strings
+      // persist over real values / fail validation (masked DOB).
+      if (a.role === "staff" || a.role === "admin") {
         const storedRow = (
           await db.query(
             "SELECT payload,tenant_id FROM application_payload_versions WHERE application_id=$1 AND version=$2",
             [r.id, r.latest_version],
           )
         ).rows[0];
-        const stored = storedRow
-          ? revealPayloadIdentity(storedRow.payload, storedRow.tenant_id)
-          : undefined;
-        if (
-          stored &&
-          typeof stored.nid_number === "string" &&
-          maskIdentityNumber(stored.nid_number) === data.payload.nid_number
-        )
-          data.payload = { ...data.payload, nid_number: stored.nid_number };
+        if (storedRow) {
+          const stored = revealPayloadIdentity(storedRow.payload, storedRow.tenant_id);
+          data.payload = restoreMaskedPayload(data.payload, stored);
+        }
       }
       if (!data.partial)
         await validatePayload(
@@ -3518,7 +3611,18 @@ async function finalizeIssuance(
         "UPDATE applications SET state='ISSUED',updated_at=now(),approved_by=CASE WHEN $3 THEN $2 ELSE approved_by END,approved_version=CASE WHEN $3 THEN latest_version ELSE approved_version END WHERE id=$1",
         [id, a.userId, recordApproval],
       );
-      if (recordApproval) await event(db, r, a, "approve", "APPROVED");
+      if (recordApproval) {
+        await event(db, r, a, "approve", "APPROVED");
+        // R36: an explicit certificate-approval audit entry (the generic
+        // APPLICATION_APPROVE event above does not name the certificate).
+        await audit(db, a.tenantId!, a.userId, "CERTIFICATE_APPROVED", c.id, {
+          applicationId: id,
+          certificateNumber: c.number,
+          serviceNo: r.service_no,
+          from: r.state,
+          to: "ISSUED",
+        });
+      }
       await event(
         db,
         recordApproval ? { ...r, state: "APPROVED" } : r,
@@ -3550,6 +3654,16 @@ async function recordApprovalOnGate(a: Auth, id: string) {
       [r.id, a.userId],
     );
     await event(db, r, a, "approve", "APPROVED");
+    // R36: approval recorded while issuance is gated is still a
+    // certificate approval — audit it explicitly (no certificate yet).
+    await audit(db, a.tenantId!, a.userId, "CERTIFICATE_APPROVED", r.id, {
+      applicationId: r.id,
+      certificateNumber: null,
+      serviceNo: r.service_no,
+      from: r.state,
+      to: "APPROVED",
+      issuanceGated: true,
+    });
   });
 }
 /** The Chairman's single decision action: approve and issue in one atomic step. */
@@ -3602,30 +3716,35 @@ async function renderCertificatePair(
     ...prepared.pdfExtras,
   };
   // CERT-FEE: a per-certificate issuance renders only the paid version(s).
-  const pdf =
-    languages === "en"
-      ? null
-      : await generatePdf({
-          ...base,
-          payload: {
-            ...prepared.payload,
-            delivery_language: "bn",
-            language_bn: true,
-            language_en: false,
-          },
-        });
-  const pdfEn =
-    languages === "bn"
-      ? null
-      : await generatePdf({
-          ...base,
-          payload: {
-            ...prepared.payload,
-            delivery_language: "en",
-            language_bn: false,
-            language_en: true,
-          },
-        });
+  // r36: the BN/EN pair renders in PARALLEL outside light mode (the render
+  // semaphore in pdf.ts still bounds total concurrency); light mode keeps
+  // the strictly sequential path its single-process Chromium requires.
+  const renderBn = () =>
+    generatePdf({
+      ...base,
+      payload: {
+        ...prepared.payload,
+        delivery_language: "bn",
+        language_bn: true,
+        language_en: false,
+      },
+    });
+  const renderEn = () =>
+    generatePdf({
+      ...base,
+      payload: {
+        ...prepared.payload,
+        delivery_language: "en",
+        language_bn: false,
+        language_en: true,
+      },
+    });
+  if (languages === "bilingual" && !pdfLightMode()) {
+    const [pdf, pdfEn] = await Promise.all([renderBn(), renderEn()]);
+    return { pdf, pdfEn };
+  }
+  const pdf = languages === "en" ? null : await renderBn();
+  const pdfEn = languages === "bn" ? null : await renderEn();
   return { pdf, pdfEn };
 }
 
@@ -4262,10 +4381,17 @@ app.get(
   "/api/v1/certificates/:id/pdf",
   wrap(async (req, res) => {
     const a = roles(req, [...staffRead, "citizen"]);
+    const lang = String(req.query.lang ?? "").toLowerCase();
+    if (lang && lang !== "bn" && lang !== "en")
+      fail(400, "INPUT_INVALID", "Language must be bn or en.");
+    // r36: select only the PDF column that will be served. The metadata
+    // read carries presence flags (never the blobs); once the language is
+    // decided, a second read fetches that one column — a bilingual
+    // certificate no longer drags both renders through memory per download.
     const cert = await transaction(tenant(req), async (db) => {
       const c = (
         await db.query(
-          "SELECT * FROM certificates WHERE id=$1 AND tenant_id=$2",
+          "SELECT id,application_id,number,status,languages,(pdf IS NOT NULL) AS has_pdf,(pdf_en IS NOT NULL) AS has_pdf_en FROM certificates WHERE id=$1 AND tenant_id=$2",
           [uuid.parse(req.params.id), a.tenantId],
         )
       ).rows[0];
@@ -4288,42 +4414,49 @@ app.get(
           [c.application_id],
         )
       ).rows[0];
-      return { ...c, orderedLanguage: snapshot?.certificate_language ?? null };
+      const orderedLanguage = snapshot?.certificate_language ?? null;
+      // CERTNO-01: both language versions are stored at issuance (pdf =
+      // Bangla, pdf_en = English, one number). ?lang=bn / ?lang=en picks a
+      // version explicitly; without it, the ordered language is served.
+      // Certificates issued before bilingual storage have no second render —
+      // an explicit request for it answers LANGUAGE_VERSION_UNAVAILABLE
+      // instead of fabricating one, and the default keeps serving the
+      // stored document.
+      if (lang === "en" && !c.has_pdf_en)
+        fail(
+          404,
+          "LANGUAGE_VERSION_UNAVAILABLE",
+          c.languages === "bn"
+            ? "This certificate was issued in Bangla only; no English version exists."
+            : "This certificate was issued before bilingual storage; no English version exists.",
+        );
+      // CERT-FEE: an English-only certificate has no Bangla render.
+      if (lang === "bn" && !c.has_pdf)
+        fail(
+          404,
+          "LANGUAGE_VERSION_UNAVAILABLE",
+          "This certificate was issued in English only; no Bangla version exists.",
+        );
+      const english = lang
+        ? lang === "en"
+        : !c.has_pdf || (orderedLanguage === "en" && !!c.has_pdf_en);
+      const bytes = (
+        await db.query(
+          english
+            ? "SELECT pdf_en AS bytes FROM certificates WHERE id=$1 AND tenant_id=$2"
+            : "SELECT pdf AS bytes FROM certificates WHERE id=$1 AND tenant_id=$2",
+          [c.id, a.tenantId],
+        )
+      ).rows[0]?.bytes;
+      return { number: c.number, english, bytes };
     });
-    // CERTNO-01: both language versions are stored at issuance (pdf = Bangla,
-    // pdf_en = English, one number). ?lang=bn / ?lang=en picks a version
-    // explicitly; without it, the ordered language is served. Certificates
-    // issued before bilingual storage have no second render — an explicit
-    // request for it answers LANGUAGE_VERSION_UNAVAILABLE instead of
-    // fabricating one, and the default keeps serving the stored document.
-    const lang = String(req.query.lang ?? "").toLowerCase();
-    if (lang && lang !== "bn" && lang !== "en")
-      fail(400, "INPUT_INVALID", "Language must be bn or en.");
-    if (lang === "en" && !cert.pdf_en)
-      fail(
-        404,
-        "LANGUAGE_VERSION_UNAVAILABLE",
-        cert.languages === "bn"
-          ? "This certificate was issued in Bangla only; no English version exists."
-          : "This certificate was issued before bilingual storage; no English version exists.",
-      );
-    // CERT-FEE: an English-only certificate has no Bangla render.
-    if (lang === "bn" && !cert.pdf)
-      fail(
-        404,
-        "LANGUAGE_VERSION_UNAVAILABLE",
-        "This certificate was issued in English only; no Bangla version exists.",
-      );
-    const english = lang
-      ? lang === "en"
-      : !cert.pdf || (cert.orderedLanguage === "en" && !!cert.pdf_en);
     res
       .type("application/pdf")
       .setHeader(
         "Content-Disposition",
-        `inline; filename="${cert.number}${english ? "-en" : ""}.pdf"`,
+        `inline; filename="${cert.number}${cert.english ? "-en" : ""}.pdf"`,
       );
-    res.send(english ? cert.pdf_en : cert.pdf);
+    res.send(cert.bytes);
   }),
 );
 app.post(

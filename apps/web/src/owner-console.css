@@ -594,3 +594,17 @@
   font-weight: 700;
   color: var(--du-green-700);
 }
+
+/* R36: AI slots table must fit narrow owner layouts — wrap long model ids,
+   keep actions compact, never force horizontal page scroll. */
+.ai-slots-wrap { overflow-x: auto; max-width: 100%; }
+.ai-slots-table { width: 100%; table-layout: auto; }
+.ai-slots-table th, .ai-slots-table td { overflow-wrap: anywhere; word-break: break-word; vertical-align: top; }
+.ai-slots-table code { overflow-wrap: anywhere; word-break: break-all; white-space: normal; }
+.ai-slots-table td.actions { min-width: 132px; }
+.ai-slots-table td.actions button { margin: 0 4px 4px 0; padding: 6px 10px; min-height: 36px; }
+@media (max-width: 720px) {
+  .ai-slots-table th:nth-child(4), .ai-slots-table td:nth-child(4),
+  .ai-slots-table th:nth-child(6), .ai-slots-table td:nth-child(6) { display: none; }
+  .ai-slots-table td.actions { min-width: 104px; }
+}

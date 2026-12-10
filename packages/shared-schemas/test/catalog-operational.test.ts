@@ -179,14 +179,16 @@ test("published historical versions remain pinned while new applications select 
   // + svc42 বাড়ি FIELDS (BUG-11, owner product decision 8 Dec 2026):
   // আপনার বাড়ি + বাড়ি কি নামে পরিচিত join Tab 3 as v12 — a deliberate
   // deviation from Prottoyon (330 + 1 = 331).
-  assert.equal(allServiceSchemaVersions.length, 331);
+  // + R36 live-QA fixes (10 Dec 2026): svc17 v7 (profession duplicate)
+  // and svc39 v8 (document fields) (331 + 2 = 333).
+  assert.equal(allServiceSchemaVersions.length, 333);
   assert.equal(
     new Set(
       allServiceSchemaVersions.map(
         (schema) => `${schema.serviceNo}:${schema.version}`,
       ),
     ).size,
-    331,
+    333,
   );
   for (const historical of legacyOperationalSchemas) {
     assert.equal(historical.version, 1);
@@ -243,7 +245,9 @@ test("published historical versions remain pinned while new applications select 
         // REFMATCH: one more version for every service.
         1 +
         // SAME-TO-SAME: one more version for every service.
-        1,
+        1 +
+        // R36: svc17 + svc39 live-QA fix versions.
+        ([17, 39].includes(historical.serviceNo) ? 1 : 0),
     );
     assert.throws(() => getServiceSchema(historical.serviceNo, 99), RangeError);
   }

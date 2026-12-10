@@ -69,10 +69,21 @@ type Draft = {
 };
 
 const blankDraft = (item: ChairmanFeeItem): Draft => ({
+  // R36: show the CURRENT effective fee as the input value (stored, else
+  // the policy-bridge fee citizens actually pay) — never an empty box
+  // with an example placeholder hiding the live amount.
   feeTaka:
-    item.stored != null ? formatMinorAsTaka(item.stored.feeMinor) : "",
+    item.stored != null
+      ? formatMinorAsTaka(item.stored.feeMinor)
+      : item.effective.feeMinor != null
+        ? formatMinorAsTaka(item.effective.feeMinor)
+        : "",
   charterDays:
-    item.stored?.charterDays != null ? String(item.stored.charterDays) : "",
+    item.stored?.charterDays != null
+      ? String(item.stored.charterDays)
+      : item.effective.charterDays != null
+        ? String(item.effective.charterDays)
+        : "",
   reason: "",
   saving: false,
   message: "",

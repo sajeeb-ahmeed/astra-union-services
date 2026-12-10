@@ -167,8 +167,8 @@ test("CHAIRMAN-DASH-01: the applications list filters by service and composes wi
 test("CHAIRMAN-DASH-01: counts are per-state, grouped for the queue, and tenant-scoped", async () => {
   const betaBefore = await counts(s.betaStaff);
   const before = await counts(s.staff);
-  // The response always carries every state, zero-filled, plus the W-015
-  // overdue total (a cross-state count, not a state — hence lowercase).
+  // R36 counts: counts is the per-state partition only (sums to total);
+  // the W-015 overdue total is top-level, not inside counts.
   assert.deepEqual(Object.keys(before.counts).sort(), [
     "APPROVED",
     "CANCELLED",
@@ -180,8 +180,8 @@ test("CHAIRMAN-DASH-01: counts are per-state, grouped for the queue, and tenant-
     "REVOKED",
     "SUBMITTED",
     "UNDER_REVIEW",
-    "overdue",
   ]);
+  assert.equal(typeof (before as any).overdue, "number", "overdue is top-level (R36)");
 
   // Build one application per reachable state in the alpha office.
   await createApplication(45); // stays DRAFT

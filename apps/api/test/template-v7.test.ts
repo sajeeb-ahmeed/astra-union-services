@@ -481,7 +481,7 @@ test("v7 trade licence (EN): Prottoyon-matched form — numbered rows 1–14, tw
     "Business Organization Name", "Owner&#39;s/Proprietor&#39;s Name", "Mother&#39;s Name", "Father&#39;s Name",
     "Spouse&#39;s Name (If applicable)", "Nature of Business (Individual/Joint/Others)", "Business Type",
     "Address of Business Organization", "Birth Registration/NID/Passport", "TIN", "BIN",
-    "Telephone/Mobile Number", "E-mail", "Fiscal Year", "Business Starting Date",
+    "Telephone/Mobile Number", "Fiscal Year", "Business Starting Date",
     // TRADE-42: owner address blocks under owner heads; the tax-schedule
     // serial row is new.
     "Present Address of Owner/Proprietor", "Permanent Address of Owner/Proprietor",
@@ -489,6 +489,9 @@ test("v7 trade licence (EN): Prottoyon-matched form — numbered rows 1–14, tw
     "Trade License Fee (New/Renewal)",
   ])
     assert.ok(html.includes(label), `field label present: ${label}`);
+  // R36 privacy: email is not printed on the certificate.
+  assert.ok(!html.includes("a@b.test"), "email value not printed");
+  assert.ok(!html.includes("E-mail"), "email label not printed");
   assert.ok(html.includes("According to Union Parishad Model Tax Schedule 2013"));
   assert.ok(html.includes("2026–2027"));
   assert.ok(html.includes("14th March 2024"));

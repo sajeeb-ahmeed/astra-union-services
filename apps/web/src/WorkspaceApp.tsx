@@ -1119,6 +1119,22 @@ export function WorkspaceApp({
         setCitizenTotal(citizenResult.total ?? items(citizenResult).length);
       }
       setLoadErrors(errors);
+      // R36: badges update live after approve/submit — refresh() is the
+      // post-transition reload, so it also reloads the pending counts
+      // (sidebar badge) and unread notifications (bell badge), guarded
+      // so a failure keeps the previous badge instead of zeroing it.
+      if (!["owner", "finance"].includes(role))
+        void api("/applications/counts")
+          .then((counts) => {
+            if (epoch === refreshEpoch.current) setPendingCounts(counts);
+          })
+          .catch(() => {});
+      void api("/notifications")
+        .then((r) => {
+          if (epoch === refreshEpoch.current)
+            setUnreadCount(items(r).filter((n: any) => !n.readAt).length);
+        })
+        .catch(() => {});
     } finally {
       if (epoch === refreshEpoch.current && loadsApplications)
         setAppListLoading(false);
@@ -1227,8 +1243,18 @@ export function WorkspaceApp({
       .catch(() => {
         if (active) setUnreadCount(-1);
       });
+    const onNotificationsChanged = () => {
+      api("/notifications")
+        .then((r) => {
+          if (active)
+            setUnreadCount(items(r).filter((n: any) => !n.readAt).length);
+        })
+        .catch(() => {});
+    };
+    addEventListener("astra:notifications-changed", onNotificationsChanged);
     return () => {
       active = false;
+      removeEventListener("astra:notifications-changed", onNotificationsChanged);
     };
   }, [page]);
   useEffect(() => {

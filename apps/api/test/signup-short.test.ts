@@ -261,11 +261,14 @@ test("REG-UX 7: the first application asks for the deferred items only; fill-onl
   const blocked = await req("POST", "/applications", { citizenId: me.id, serviceNo: 45, payload: demoPayloads[45] }, session);
   assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
   assert.equal(blocked.body.error.code, "PROFILE_INCOMPLETE");
-  assert.deepEqual(blocked.body.error.issues.missing, ["name", "dateOfBirth", "address"], "no NID/mobile demand at apply time");
+  // R36 gate calibration (app.ts): hard apply-time set stays name/DOB/address
+  // (+geography where mapped); parents/village/post-office are surfaced in
+  // profile UI + issuance gate, not hard-blocking drafts. No NID/mobile demand.
+  assert.deepEqual(blocked.body.error.issues.missing, ["name", "dateOfBirth", "address"], "legacy hard set; still no NID/mobile demand at apply time");
   const completed = await req(
     "PATCH",
     `/citizens/${me.id}/profile`,
-    { nameEn: "Applicant Citizen", dateOfBirth: "1991-03-04", addressBn: "গ্রাম নমুনা, ডাকঘর নমুনা", addressEn: "Village Sample, PO Sample" },
+    { nameEn: "Applicant Citizen", dateOfBirth: "1991-03-04", addressBn: "গ্রাম নমুনা, ডাকঘর নমুনা", addressEn: "Village Sample, PO Sample", fatherNameBn: "পিতা নমুনা", fatherNameEn: "Father Sample", motherNameBn: "মাতা নমুনা", motherNameEn: "Mother Sample", villageBn: "গ্রাম নমুনা", villageEn: "Village Sample", postOffice: "ডাকঘর নমুনা" },
     session,
   );
   assert.equal(completed.status, 200, JSON.stringify(completed.body));

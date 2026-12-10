@@ -218,7 +218,8 @@ test("Part C Phase 1: Owner-only 47-service fee matrix blocks Chairman/Admin/Cit
   assert.equal(prev.body.breakdowns.bn.serviceFeeSource, "chairman");
   assert.equal(prev.body.breakdowns.bn.charterDays, 5);
   assert.equal(prev.body.breakdowns.bn.totalMinor, 5500, "chairman ৳40 + system ৳15");
-  assert.equal(prev.body.breakdowns.bn.commissionMinor, 0, "no schedule commission anymore");
+  // R36 two-fee model: no legacy commission leg on any fee surface.
+  assert.equal(prev.body.breakdowns.bn.commissionMinor, undefined, "no schedule commission anymore");
   assert.equal(prev.body.breakdowns.en.totalMinor, 5500);
   assert.equal(prev.body.breakdowns.bilingual.totalMinor, 7000, "chairman ৳40 + system ৳15 + ৳15");
 });

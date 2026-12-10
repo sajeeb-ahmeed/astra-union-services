@@ -64,6 +64,19 @@ export const CITIZEN_FIELD_SOURCES: Record<string, string> = {
   business_village_en: "villageEn",
   post_office_id: "postOffice",
   business_post_code: "postCode",
+  // r36 data-gap: road/holding/thana + house parts from the profile
+  // (migration 118) prefill the licence address fields (editable). The
+  // single-language licence fields take the Bangla part, falling back to
+  // English in citizenFormDefaults below.
+  business_road: "roadBn",
+  business_road_bn: "roadBn",
+  business_road_en: "roadEn",
+  business_holding: "holdingBn",
+  business_holding_bn: "holdingBn",
+  business_holding_en: "holdingEn",
+  business_thana: "thana",
+  house_name: "houseName",
+  house_known_as: "houseKnownAs",
 };
 
 /**
@@ -185,6 +198,13 @@ export function normalizeCitizenPrefillRecord(raw: any): Record<string, any> | n
     villageEn: pickStr(raw.villageEn, raw.village_en),
     postOffice: pickStr(raw.postOffice, raw.post_office),
     postCode: pickStr(raw.postCode, raw.post_code),
+    roadBn: pickStr(raw.roadBn, raw.road_bn),
+    roadEn: pickStr(raw.roadEn, raw.road_en),
+    holdingBn: pickStr(raw.holdingBn, raw.holding_bn),
+    holdingEn: pickStr(raw.holdingEn, raw.holding_en),
+    thana: pickStr(raw.thana),
+    houseName: pickStr(raw.houseName, raw.house_name),
+    houseKnownAs: pickStr(raw.houseKnownAs, raw.house_known_as),
   };
 }
 
@@ -310,7 +330,11 @@ export function citizenFormDefaults(
       const value =
         field.id === "business_village"
           ? citizen.villageBn?.trim() || citizen.villageEn?.trim()
-          : citizen[source];
+          : field.id === "business_road"
+            ? citizen.roadBn?.trim() || citizen.roadEn?.trim()
+            : field.id === "business_holding"
+              ? citizen.holdingBn?.trim() || citizen.holdingEn?.trim()
+              : citizen[source];
       if (typeof value === "string" && value.trim()) defaults[field.id] = value.trim();
     }
   return defaults;

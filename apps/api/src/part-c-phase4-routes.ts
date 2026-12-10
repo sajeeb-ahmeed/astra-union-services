@@ -304,7 +304,7 @@ partCPhase4Router.get(
       await pool.query(
         "SELECT value_json FROM platform_runtime_settings WHERE key = 'commission'",
       )
-    ).rows[0]?.value_json ?? { defaultBps: 500 };
+    ).rows[0]?.value_json ?? { defaultBps: 0 } // R36: no invented 5% commission default;
 
     res.json({
       daily: overview.daily ?? [],
@@ -313,7 +313,7 @@ partCPhase4Router.get(
         totalApplyMinor: Number(overview.commission?.totalApplyMinor ?? 0),
         totalCommissionMinor: Number(overview.commission?.totalCommissionMinor ?? 0),
         paymentCount: Number(overview.commission?.paymentCount ?? 0),
-        defaultCommissionBps: Number(commissionSetting.defaultBps ?? 500),
+        defaultCommissionBps: Number(commissionSetting.defaultBps ?? 0),
       },
       platformReadiness: {
         digitalSignatureOffices: Number(overview.signatureOffices ?? 0),

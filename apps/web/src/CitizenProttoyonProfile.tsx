@@ -14,6 +14,7 @@ import { formatDate, localDigits } from "./ui/fmt.js";
 import { useModalFocusTrap } from "./ui/useModalFocusTrap.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { CitizenDocumentsVault } from "./CitizenDocumentsVault.js";
+import { SignInIdentifiers } from "./SignInIdentifiers.js";
 import "./citizen-prottoyon-profile.css";
 
 type ProfileTab = "general" | "present" | "permanent" | "education" | "work";
@@ -151,6 +152,13 @@ export function CitizenProttoyonProfile({
     addressEn: string;
     villageBn: string;
     villageEn: string;
+    roadBn: string;
+    roadEn: string;
+    holdingBn: string;
+    holdingEn: string;
+    thana: string;
+    houseName: string;
+    houseKnownAs: string;
     ownershipType: "owner" | "tenant" | "";
   }>({
     sameAsPermanent: false,
@@ -162,6 +170,13 @@ export function CitizenProttoyonProfile({
     addressEn: "",
     villageBn: "",
     villageEn: "",
+    roadBn: "",
+    roadEn: "",
+    holdingBn: "",
+    holdingEn: "",
+    thana: "",
+    houseName: "",
+    houseKnownAs: "",
     ownershipType: "owner",
   });
 
@@ -187,16 +202,23 @@ export function CitizenProttoyonProfile({
         ? "UNION"
         : ((profile?.presentAddressType as "UNION" | "MUNICIPALITY" | "CITY_CORPORATION") || "UNION"),
       geography: currentPresentGeo,
-      postOffice: same ? (profile?.postOffice || "") : (profile?.presentPostOffice || profile?.postOffice || ""),
-      postCode: same ? (profile?.postCode || "") : (profile?.presentPostCode || profile?.postCode || ""),
+      postOffice: same ? (profile?.postOffice || "") : (profile?.presentPostOffice || ""),
+      postCode: same ? (profile?.postCode || "") : (profile?.presentPostCode || ""),
       addressBn: same
         ? permanentAddressBnVal
-        : (profile?.presentAddress?.addressBn || permanentAddressBnVal || ""),
+        : (profile?.presentAddress?.addressBn || ""),
       addressEn: same
         ? permanentAddressEnVal
-        : (profile?.presentAddress?.addressEn || permanentAddressEnVal || ""),
-      villageBn: profile?.villageBn || "",
-      villageEn: profile?.villageEn || "",
+        : (profile?.presentAddress?.addressEn || ""),
+      villageBn: same ? (profile?.villageBn || "") : (profile?.presentVillageBn || ""),
+      villageEn: same ? (profile?.villageEn || "") : (profile?.presentVillageEn || ""),
+      roadBn: same ? (profile?.roadBn || "") : (profile?.presentRoadBn || ""),
+      roadEn: same ? (profile?.roadEn || "") : (profile?.presentRoadEn || ""),
+      holdingBn: same ? (profile?.holdingBn || "") : (profile?.presentHoldingBn || ""),
+      holdingEn: same ? (profile?.holdingEn || "") : (profile?.presentHoldingEn || ""),
+      thana: same ? (profile?.thana || "") : (profile?.presentThana || ""),
+      houseName: profile?.houseName || "",
+      houseKnownAs: profile?.houseKnownAs || "",
       ownershipType: (profile?.presentOwnershipType as "owner" | "tenant") || "owner",
     });
     setModal("present");
@@ -353,10 +375,35 @@ export function CitizenProttoyonProfile({
       const geo = geographyPayload(presentDraft.geography);
       const addrBn = presentDraft.addressBn.trim();
       const addrEn = presentDraft.addressEn.trim() || addrBn;
+      // r36: the two branches write disjoint column sets. SAME writes the
+      // permanent parts (village/post/road/holding/thana) from the draft
+      // and clears every present variant. DIFFERENT writes only the
+      // present variants — it must never overwrite the permanent village/
+      // post office with present-address text (the old branch copied the
+      // full present address into villageBn/villageEn and the present
+      // post office/code over the permanent ones).
       const body = presentDraft.sameAsPermanent && hasPermanentAddress
         ? {
             displayName: profile.displayName || profile.citizenNameEn || "Citizen",
             presentAddressType: "UNION" as const,
+            villageBn: presentDraft.villageBn.trim() || null,
+            villageEn: presentDraft.villageEn.trim() || null,
+            postOffice: presentDraft.postOffice.trim() || null,
+            postCode: presentDraft.postCode.trim() || null,
+            roadBn: presentDraft.roadBn.trim() || null,
+            roadEn: presentDraft.roadEn.trim() || null,
+            holdingBn: presentDraft.holdingBn.trim() || null,
+            holdingEn: presentDraft.holdingEn.trim() || null,
+            thana: presentDraft.thana.trim() || null,
+            houseName: presentDraft.houseName.trim() || null,
+            houseKnownAs: presentDraft.houseKnownAs.trim() || null,
+            presentVillageBn: null,
+            presentVillageEn: null,
+            presentRoadBn: null,
+            presentRoadEn: null,
+            presentHoldingBn: null,
+            presentHoldingEn: null,
+            presentThana: null,
             presentPostOffice: null,
             presentPostCode: null,
             presentAddress: { sameAsPermanent: true },
@@ -367,10 +414,15 @@ export function CitizenProttoyonProfile({
             presentPostOffice: presentDraft.postOffice.trim() || null,
             presentPostCode: presentDraft.postCode.trim() || null,
             presentOwnershipType: presentDraft.ownershipType || null,
-            villageBn: addrBn || presentDraft.villageBn.trim() || null,
-            villageEn: addrEn || presentDraft.villageEn.trim() || null,
-            postOffice: presentDraft.postOffice.trim() || null,
-            postCode: presentDraft.postCode.trim() || null,
+            presentVillageBn: presentDraft.villageBn.trim() || null,
+            presentVillageEn: presentDraft.villageEn.trim() || null,
+            presentRoadBn: presentDraft.roadBn.trim() || null,
+            presentRoadEn: presentDraft.roadEn.trim() || null,
+            presentHoldingBn: presentDraft.holdingBn.trim() || null,
+            presentHoldingEn: presentDraft.holdingEn.trim() || null,
+            presentThana: presentDraft.thana.trim() || null,
+            houseName: presentDraft.houseName.trim() || null,
+            houseKnownAs: presentDraft.houseKnownAs.trim() || null,
             presentAddress: {
               sameAsPermanent: false,
               addressBn: addrBn,
@@ -708,8 +760,8 @@ export function CitizenProttoyonProfile({
                 <h3>{choose({ bn: "সাধারণ তথ্য", en: "General information" })}</h3>
                 <p className="hint">
                   {choose({
-                    bn: "ফোন নম্বর এবং জাতীয় পরিচয়পত্র নম্বর সুরক্ষিত (সরাসরি পরিবর্তনযোগ্য নয়)।",
-                    en: "Phone number and NID are protected (read-only in edit).",
+                    bn: "জাতীয় পরিচয়পত্র নম্বর সুরক্ষিত। মোবাইল নম্বর নিচের যাচাইকরণ অংশ থেকে কোড দিয়ে বদলানো যাবে।",
+                    en: "NID is protected. Change the mobile number with a verification code in the section below.",
                   })}
                 </p>
               </div>
@@ -733,6 +785,14 @@ export function CitizenProttoyonProfile({
                   </div>
                 </div>
               ))}
+            </div>
+            {/* R36: mobile verify/change lives in the citizen profile —
+                send code, enter code, Save enables on the verified
+                mobile alone. The grid above only ever shows the saved
+                number; a verified-but-unsaved number is labelled as such
+                inside SignInIdentifiers. */}
+            <div data-testid="profile-mobile-verify">
+              <SignInIdentifiers />
             </div>
           </div>
         )}
@@ -793,11 +853,11 @@ export function CitizenProttoyonProfile({
                   <span>{choose({ bn: "ডাকঘর", en: "Post office" })}</span>
                 </div>
                 <div
-                  className={`cp-info-value${(presentMirrorsPermanent ? profile?.postOffice : profile?.presentPostOffice || profile?.postOffice) ? "" : " empty"}`}
+                  className={`cp-info-value${(presentMirrorsPermanent ? profile?.postOffice : profile?.presentPostOffice) ? "" : " empty"}`}
                 >
                   {(presentMirrorsPermanent
                     ? profile?.postOffice
-                    : profile?.presentPostOffice || profile?.postOffice) || emptyText}
+                    : profile?.presentPostOffice) || emptyText}
                 </div>
               </div>
               <div className="cp-info-cell">
@@ -805,11 +865,11 @@ export function CitizenProttoyonProfile({
                   <span>{choose({ bn: "পোস্ট কোড", en: "Post code" })}</span>
                 </div>
                 <div
-                  className={`cp-info-value${(presentMirrorsPermanent ? profile?.postCode : profile?.presentPostCode || profile?.postCode) ? "" : " empty"}`}
+                  className={`cp-info-value${(presentMirrorsPermanent ? profile?.postCode : profile?.presentPostCode) ? "" : " empty"}`}
                 >
                   {(presentMirrorsPermanent
                     ? profile?.postCode
-                    : profile?.presentPostCode || profile?.postCode) || emptyText}
+                    : profile?.presentPostCode) || emptyText}
                 </div>
               </div>
               <div className="cp-info-cell">
@@ -835,6 +895,19 @@ export function CitizenProttoyonProfile({
                   OWNERSHIP_LABELS[profile.presentOwnershipType]
                     ? choose(OWNERSHIP_LABELS[profile.presentOwnershipType])
                     : emptyText}
+                </div>
+              </div>
+              <div className="cp-info-cell">
+                <div className="cp-info-label">
+                  <span>{choose({ bn: "বাড়ি / গ্রাম / রাস্তা / হোল্ডিং / থানা", en: "House / village / road / holding / thana" })}</span>
+                </div>
+                <div className="cp-info-value">
+                  {(presentMirrorsPermanent
+                    ? [profile?.houseName, profile?.villageBn, profile?.roadBn, profile?.holdingBn, profile?.thana]
+                    : [profile?.houseName, profile?.presentVillageBn, profile?.presentRoadBn, profile?.presentHoldingBn, profile?.presentThana]
+                  )
+                    .filter(Boolean)
+                    .join(", ") || emptyText}
                 </div>
               </div>
             </div>
@@ -904,7 +977,15 @@ export function CitizenProttoyonProfile({
                   <span>{choose({ bn: "গ্রাম ও ডাকঘর", en: "Village & post office" })}</span>
                 </div>
                 <div className="cp-info-value">
-                  {[profile?.villageBn, profile?.postOffice, profile?.postCode]
+                  {[
+                    profile?.houseName,
+                    profile?.villageBn,
+                    profile?.roadBn,
+                    profile?.holdingBn,
+                    profile?.postOffice,
+                    profile?.postCode,
+                    profile?.thana,
+                  ]
                     .filter(Boolean)
                     .join(", ") || emptyText}
                 </div>
@@ -1567,6 +1648,13 @@ export function CitizenProttoyonProfile({
                           postCode: profile?.postCode || "",
                           addressBn: permanentAddressBnVal,
                           addressEn: permanentAddressEnVal,
+                          villageBn: profile?.villageBn || "",
+                          villageEn: profile?.villageEn || "",
+                          roadBn: profile?.roadBn || "",
+                          roadEn: profile?.roadEn || "",
+                          holdingBn: profile?.holdingBn || "",
+                          holdingEn: profile?.holdingEn || "",
+                          thana: profile?.thana || "",
                         });
                       } else {
                         setPresentDraft({ ...presentDraft, sameAsPermanent: false });
@@ -1663,12 +1751,10 @@ export function CitizenProttoyonProfile({
                     <input
                       id="present-post-office"
                       value={presentDraft.postOffice}
-                      readOnly={presentDraft.sameAsPermanent}
-                      disabled={presentDraft.sameAsPermanent}
                       onChange={(e) =>
                         setPresentDraft({ ...presentDraft, postOffice: e.target.value })
                       }
-                      required={!presentDraft.sameAsPermanent}
+                      required
                     />
                   </label>
                   <label htmlFor="present-post-code">
@@ -1676,8 +1762,6 @@ export function CitizenProttoyonProfile({
                     <input
                       id="present-post-code"
                       value={presentDraft.postCode}
-                      readOnly={presentDraft.sameAsPermanent}
-                      disabled={presentDraft.sameAsPermanent}
                       onChange={(e) =>
                         setPresentDraft({ ...presentDraft, postCode: e.target.value })
                       }
@@ -1707,6 +1791,105 @@ export function CitizenProttoyonProfile({
                       onChange={(e) =>
                         setPresentDraft({ ...presentDraft, addressEn: e.target.value })
                       }
+                    />
+                  </label>
+                  <label htmlFor="present-village-bn">
+                    {choose({ bn: "গ্রাম (বাংলা) *", en: "Village (Bangla) *" })}
+                    <input
+                      id="present-village-bn"
+                      value={presentDraft.villageBn}
+                      onChange={(e) =>
+                        setPresentDraft({ ...presentDraft, villageBn: e.target.value })
+                      }
+                      required
+                    />
+                  </label>
+                  <label htmlFor="present-village-en">
+                    {choose({ bn: "গ্রাম (ইংরেজি) *", en: "Village (English) *" })}
+                    <input
+                      id="present-village-en"
+                      value={presentDraft.villageEn}
+                      onChange={(e) =>
+                        setPresentDraft({ ...presentDraft, villageEn: e.target.value })
+                      }
+                      required
+                    />
+                  </label>
+                  <label htmlFor="present-road-part-bn">
+                    {choose({ bn: "রাস্তা (বাংলা)", en: "Road (Bangla)" })}
+                    <input
+                      id="present-road-part-bn"
+                      value={presentDraft.roadBn}
+                      onChange={(e) =>
+                        setPresentDraft({ ...presentDraft, roadBn: e.target.value })
+                      }
+                      
+                    />
+                  </label>
+                  <label htmlFor="present-road-part-en">
+                    {choose({ bn: "রাস্তা (ইংরেজি)", en: "Road (English)" })}
+                    <input
+                      id="present-road-part-en"
+                      value={presentDraft.roadEn}
+                      onChange={(e) =>
+                        setPresentDraft({ ...presentDraft, roadEn: e.target.value })
+                      }
+                      
+                    />
+                  </label>
+                  <label htmlFor="present-holding-bn">
+                    {choose({ bn: "হোল্ডিং নম্বর (বাংলা)", en: "Holding number (Bangla)" })}
+                    <input
+                      id="present-holding-bn"
+                      value={presentDraft.holdingBn}
+                      onChange={(e) =>
+                        setPresentDraft({ ...presentDraft, holdingBn: e.target.value })
+                      }
+                      
+                    />
+                  </label>
+                  <label htmlFor="present-holding-en">
+                    {choose({ bn: "হোল্ডিং নম্বর (ইংরেজি)", en: "Holding number (English)" })}
+                    <input
+                      id="present-holding-en"
+                      value={presentDraft.holdingEn}
+                      onChange={(e) =>
+                        setPresentDraft({ ...presentDraft, holdingEn: e.target.value })
+                      }
+                      
+                    />
+                  </label>
+                  <label htmlFor="present-thana">
+                    {choose({ bn: "থানা", en: "Police station (thana)" })}
+                    <input
+                      id="present-thana"
+                      value={presentDraft.thana}
+                      onChange={(e) =>
+                        setPresentDraft({ ...presentDraft, thana: e.target.value })
+                      }
+                      
+                    />
+                  </label>
+                  <label htmlFor="present-house-name">
+                    {choose({ bn: "আপনার বাড়ি", en: "Your house" })}
+                    <input
+                      id="present-house-name"
+                      value={presentDraft.houseName}
+                      onChange={(e) =>
+                        setPresentDraft({ ...presentDraft, houseName: e.target.value })
+                      }
+                      
+                    />
+                  </label>
+                  <label htmlFor="present-house-known-as">
+                    {choose({ bn: "বাড়ি কি নামে পরিচিত", en: "What is the house known as" })}
+                    <input
+                      id="present-house-known-as"
+                      value={presentDraft.houseKnownAs}
+                      onChange={(e) =>
+                        setPresentDraft({ ...presentDraft, houseKnownAs: e.target.value })
+                      }
+                      
                     />
                   </label>
                 </div>

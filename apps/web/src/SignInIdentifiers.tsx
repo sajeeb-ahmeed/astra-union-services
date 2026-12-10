@@ -76,6 +76,8 @@ export function SignInIdentifiers() {
   const [otpCode, setOtpCode] = useState("");
   const [verifiedOtp, setVerifiedOtp] = useState<{ mobile: string; token: string } | null>(null);
   const [waitUntil, setWaitUntil] = useState(0);
+  // R36: which field is in error (highlighted with aria-invalid).
+  const [fieldError, setFieldError] = useState<"value" | "code" | "password" | null>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (waitUntil <= Date.now()) return;
@@ -356,6 +358,7 @@ export function SignInIdentifiers() {
             // S-001: a mobile is saved only with a code proven for the new
             // number (verified below, before this submit).
             if (!removing && kind === "mobile" && !(verifiedOtp && verifiedOtp.mobile === value)) {
+              setFieldError("value");
               setMessage(
                 choose({
                   bn: "প্রথমে নম্বরটিতে পাঠানো কোড দিয়ে যাচাই করুন।",
@@ -388,8 +391,11 @@ export function SignInIdentifiers() {
                 autoComplete="off"
                 placeholder={kinds.find((k) => k.kind === editing)!.example}
                 value={value}
+                aria-invalid={fieldError === "value" || undefined}
+                className={fieldError === "value" ? "field-error-input" : undefined}
                 onChange={(e) => {
                   setValue(e.target.value);
+                  setFieldError(null);
                   if (verifiedOtp && verifiedOtp.mobile !== e.target.value) setVerifiedOtp(null);
                 }}
                 required
@@ -403,7 +409,9 @@ export function SignInIdentifiers() {
               type="password"
               autoComplete="current-password"
               value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
+              aria-invalid={fieldError === "password" || undefined}
+              className={fieldError === "password" ? "field-error-input" : undefined}
+              onChange={(e) => { setCurrentPassword(e.target.value); setFieldError(null); }}
               required
             />
           </label>
@@ -417,7 +425,7 @@ export function SignInIdentifiers() {
               </p>
               {verifiedOtp && verifiedOtp.mobile === value ? (
                 <p role="status">
-                  {choose({ bn: "যাচাই হয়েছে: ", en: "Verified: " })}
+                  {choose({ bn: "যাচাই হয়েছে, এখনো সংরক্ষণ হয়নি: ", en: "Verified, not saved yet: " })}
                   <strong>{value}</strong>
                 </p>
               ) : (
@@ -467,7 +475,9 @@ export function SignInIdentifiers() {
                           autoComplete="one-time-code"
                           maxLength={6}
                           value={otpCode}
-                          onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                          aria-invalid={fieldError === "code" || undefined}
+                          className={fieldError === "code" ? "field-error-input" : undefined}
+                          onChange={(e) => { setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setFieldError(null); }}
                         />
                       </label>
                       <div className="actions">
@@ -480,8 +490,10 @@ export function SignInIdentifiers() {
                             try {
                               await api("/auth/otp/verify", "POST", { challengeToken: otpChallenge, code: otpCode });
                               setVerifiedOtp({ mobile: value, token: otpChallenge });
-                              setMessage(choose({ bn: "যাচাই হয়েছে। এখন সংরক্ষণ করুন।", en: "Verified. Now save." }));
+                              setFieldError(null);
+                              setMessage(choose({ bn: "যাচাই হয়েছে, এখনো সংরক্ষণ হয়নি। সংরক্ষণ বোতাম চাপুন।", en: "Verified, not saved yet. Press Save." }));
                             } catch (error) {
+                              setFieldError("code");
                               setMessage(formatOtpError(error, language));
                             } finally {
                               setBusy(false);
@@ -498,7 +510,16 @@ export function SignInIdentifiers() {
             </>
           )}
           <div className="actions">
-            <button disabled={busy}>
+            <button
+              disabled={
+                busy ||
+                !currentPassword ||
+                (!editing.startsWith("remove:") &&
+                  (!value.trim() ||
+                    (editing === "mobile" &&
+                      !(verifiedOtp && verifiedOtp.mobile === value))))
+              }
+            >
               {editing.startsWith("remove:")
                 ? choose({ bn: "সরিয়ে ফেলুন", en: "Remove identifier" })
                 : choose({ bn: "সংরক্ষণ করুন", en: "Save identifier" })}

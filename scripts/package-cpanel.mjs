@@ -155,6 +155,7 @@ for (const file of [
 ])
   copy(file);
 copy(path.join("scripts", "backup"));
+copy(path.join("scripts", "reset-owner-only.mjs"));
 copy(path.join("scripts", "scanner"));
 // The operator runbook travels with the bundle.
 fs.mkdirSync(path.join(out, "docs"), { recursive: true });

@@ -181,6 +181,7 @@ const CITIZEN_EXPORT_COLUMNS = [
   "father_name_bn", "father_name_en", "mother_name_bn", "mother_name_en",
   "spouse_name_bn", "spouse_name_en", "blood_group", "contact_mobile",
   "no_mobile", "identity_document_kind", "created_at",
+  "road_bn", "road_en", "holding_bn", "holding_en", "thana", "house_name", "house_known_as", "present_village_bn", "present_village_en", "present_road_bn", "present_road_en", "present_holding_bn", "present_holding_en", "present_thana", "present_post_office", "present_post_code",
 ] as const;
 
 const citizenImportRow = z
@@ -220,6 +221,22 @@ const citizenImportRow = z
     contactMobile: z.string().max(30).nullish(),
     noMobile: z.boolean().optional().default(false),
     identityDocumentKind: z.string().max(30).nullish(),
+    roadBn: z.string().max(150).nullish(),
+    roadEn: z.string().max(150).nullish(),
+    holdingBn: z.string().max(50).nullish(),
+    holdingEn: z.string().max(50).nullish(),
+    thana: z.string().max(80).nullish(),
+    houseName: z.string().max(150).nullish(),
+    houseKnownAs: z.string().max(150).nullish(),
+    presentVillageBn: z.string().max(150).nullish(),
+    presentVillageEn: z.string().max(150).nullish(),
+    presentRoadBn: z.string().max(150).nullish(),
+    presentRoadEn: z.string().max(150).nullish(),
+    presentHoldingBn: z.string().max(50).nullish(),
+    presentHoldingEn: z.string().max(50).nullish(),
+    presentThana: z.string().max(80).nullish(),
+    presentPostOffice: z.string().max(120).nullish(),
+    presentPostCode: z.string().max(20).nullish(),
   })
   .passthrough();
 
@@ -345,6 +362,7 @@ ownerControlRouter.post(
           c.spouseNameBn ?? null, c.spouseNameEn ?? null,
           c.bloodGroup ?? null, c.contactMobile ?? null, c.noMobile ?? false,
           c.identityDocumentKind ?? null,
+          c.roadBn ?? null, c.roadEn ?? null, c.holdingBn ?? null, c.holdingEn ?? null, c.thana ?? null, c.houseName ?? null, c.houseKnownAs ?? null, c.presentVillageBn ?? null, c.presentVillageEn ?? null, c.presentRoadBn ?? null, c.presentRoadEn ?? null, c.presentHoldingBn ?? null, c.presentHoldingEn ?? null, c.presentThana ?? null, c.presentPostOffice ?? null, c.presentPostCode ?? null,
         ];
         if (existing) {
           await db.query(
@@ -356,8 +374,24 @@ ownerControlRouter.post(
              present_union_code=$22,present_ward_code=$23,gender=$24,
              father_name_bn=$25,father_name_en=$26,mother_name_bn=$27,mother_name_en=$28,
              spouse_name_bn=$29,spouse_name_en=$30,blood_group=$31,contact_mobile=$32,
-             no_mobile=$33,identity_document_kind=$34
-             WHERE tenant_id=$1 AND id=$35`,
+             no_mobile=$33,identity_document_kind=$34,
+             road_bn=$35,
+             road_en=$36,
+             holding_bn=$37,
+             holding_en=$38,
+             thana=$39,
+             house_name=$40,
+             house_known_as=$41,
+             present_village_bn=$42,
+             present_village_en=$43,
+             present_road_bn=$44,
+             present_road_en=$45,
+             present_holding_bn=$46,
+             present_holding_en=$47,
+             present_thana=$48,
+             present_post_office=$49,
+             present_post_code=$50
+             WHERE tenant_id=$1 AND id=$51`,
             [tenantId, ...values, existing.id],
           );
           citizensUpdated++;
@@ -384,8 +418,8 @@ ownerControlRouter.post(
                present_upazila_code,present_union_code,present_ward_code,gender,
                father_name_bn,father_name_en,mother_name_bn,mother_name_en,
                spouse_name_bn,spouse_name_en,blood_group,contact_mobile,no_mobile,
-               identity_document_kind,synthetic_reference)
-               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35)
+               identity_document_kind,road_bn,road_en,holding_bn,holding_en,thana,house_name,house_known_as,present_village_bn,present_village_en,present_road_bn,present_road_en,present_holding_bn,present_holding_en,present_thana,present_post_office,present_post_code,synthetic_reference)
+               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51)
                RETURNING id`,
               [tenantId, ...values, reference],
             )

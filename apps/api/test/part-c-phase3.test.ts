@@ -130,7 +130,7 @@ test("Part C Phase 3: Certificate Builder is Owner-only and covers all 47 servic
   const ok = await req("GET", "/owner/certificate-templates", undefined, ownerSession);
   assert.equal(ok.status, 200);
   assert.equal(ok.body.templates.length, 47);
-  assert.equal(ok.body.lockedChrome.paperBackground, "#FCF9EC");
+  assert.equal(ok.body.lockedChrome.paperBackground, "#FFFFFF"); // R36: white paper (sample-certificate match)
   assert.equal(ok.body.lockedChrome.qrCorner, "top-left");
   assert.equal(ok.body.lockedChrome.photoCorner, "top-right");
   assert.equal(ok.body.lockedChrome.sonodDigits, 14);
@@ -169,7 +169,7 @@ test("Part C Phase 3: Edit, preview (HTML + PDF + XSS escaping), copy, toggle, h
   );
   assert.equal(previewBn.status, 200);
   const html = String(previewBn.body.html);
-  assert.match(html, /#FCF9EC/);
+  assert.match(html, /#FFFFFF/); // R36 white paper
   assert.match(html, /head-side/);
   assert.match(html, /head-side-r/);
   assert.match(html, /কাস্টম সাভার ইউনিয়ন পরিষদ/);

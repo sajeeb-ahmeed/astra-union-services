@@ -108,6 +108,20 @@ export function AdditionalWorkspace({
     villageEn: "",
     postOffice: "",
     postCode: "",
+    roadBn: "",
+    roadEn: "",
+    holdingBn: "",
+    holdingEn: "",
+    thana: "",
+    houseName: "",
+    houseKnownAs: "",
+    presentVillageBn: "",
+    presentVillageEn: "",
+    presentRoadBn: "",
+    presentRoadEn: "",
+    presentHoldingBn: "",
+    presentHoldingEn: "",
+    presentThana: "",
   });
   // Citizen dashboard + profile (2026-11-26): the citizen profile page is
   // ONE form over two existing endpoints. `details` is the typed draft for
@@ -789,6 +803,7 @@ export function AdditionalWorkspace({
                   onClick={() =>
                     void run(async () => {
                       await api("/notifications/read-all", "POST", {});
+                      dispatchEvent(new Event("astra:notifications-changed"));
                       setNotifications(items(await api("/notifications")));
                     })
                   }
@@ -924,6 +939,7 @@ export function AdditionalWorkspace({
                                 "POST",
                                 {},
                               );
+                              dispatchEvent(new Event("astra:notifications-changed"));
                               setNotifications(
                                 items(await api("/notifications")),
                               );

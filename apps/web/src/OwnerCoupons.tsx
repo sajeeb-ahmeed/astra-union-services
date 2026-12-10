@@ -3,6 +3,7 @@ import { api } from "./api.js";
 import { choose, useLanguage } from "./i18n.js";
 import { formatDate, formatDateTime, localDigits } from "./ui/fmt.js";
 import { StatusBadge } from "./OwnerUi.js";
+import { ConfirmDialog } from "./ConfirmDialog.js";
 
 const label = (bn: string, en: string) => choose({ bn, en });
 const bnDigits = (v: string) => v.replace(/\d/g, (d) => "০১২৩৪৫৬৭৮৯"[Number(d)]);
@@ -69,6 +70,7 @@ export function OwnerCoupons() {
   const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [history, setHistory] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -215,6 +217,17 @@ export function OwnerCoupons() {
     } finally {
       setBusy(false);
     }
+  };
+  const deleteCoupon = async () => {
+    if (!deleteTarget || !validReason()) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await api(`/owner/coupons/${deleteTarget.code}`, "DELETE", { reason: reason.trim() });
+      setMessage(label("কুপন মুছে ফেলা হয়েছে।", "Coupon deleted."));
+      setReason(""); setDeleteTarget(null);
+      if (editingCode === deleteTarget.code) cancelForm();
+      await load();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const showHistory = async (coupon: any) => {
     if (historyFor === coupon.code) {
@@ -462,6 +475,9 @@ export function OwnerCoupons() {
                     <button type="button" className="secondary" disabled={busy} onClick={() => void showHistory(c)}>
                       {label("ইতিহাস", "History")}
                     </button>
+                    <button type="button" className="danger" disabled={busy} data-testid={`coupon-delete-${c.code}`} onClick={() => setDeleteTarget(c)}>
+                      {label("মুছুন", "Delete")}
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -488,7 +504,9 @@ export function OwnerCoupons() {
           </h4>
           {history.map((h, i) => (
             <p key={i} className="hint">
-              {h.action === "activate"
+              {h.action === "DELETE"
+                ? label("মুছে ফেলা হয়েছে", "Deleted")
+                : h.action === "activate"
                 ? label("চালু", "Activated")
                 : h.action === "deactivate"
                   ? label("বন্ধ", "Deactivated")
@@ -540,6 +558,16 @@ export function OwnerCoupons() {
           </tbody>
         </table>
       </div>
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title={{ bn: "কুপন মুছে ফেলবেন?", en: "Delete this coupon?" }}
+        message={{ bn: `“${deleteTarget?.code ?? ""}” স্থায়ীভাবে মুছে যাবে। অর্ডারে ব্যবহৃত কুপন মুছা যাবে না — সেটি বন্ধ করুন। উপরে কারণ লিখুন (কমপক্ষে ৮ অক্ষর)।`, en: `“${deleteTarget?.code ?? ""}” will be permanently deleted. A coupon used on an order cannot be deleted — switch it off instead. Write the reason above (at least 8 characters).` }}
+        confirmLabel={{ bn: "হ্যাঁ, মুছুন", en: "Yes, delete" }}
+        cancelLabel={{ bn: "বাতিল", en: "Cancel" }}
+        danger busy={busy}
+        onConfirm={() => void deleteCoupon()}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

@@ -28,6 +28,8 @@ let activeRenders = 0;
  * render launches (and closes) its own browser — see renderHtmlPdf.
  */
 const lightMode = process.env.PDF_LIGHT_MODE === "1";
+/** r36: pair renders may run in parallel only outside light mode. */
+export const pdfLightMode = () => lightMode;
 /**
  * Security Audit 01, F3: Chromium's OS-level sandbox is off today (Playwright's
  * default, plus an explicit --no-sandbox in light mode) because the cPanel host
@@ -64,7 +66,10 @@ export function pdfLightLaunchArgs(
     ...(pdfChromiumSandboxEnabled(env) ? [] : ["--no-sandbox"]),
   ];
 }
-const configuredRenderLimit = Number(process.env.PDF_MAX_CONCURRENCY ?? 4);
+// r36: default 2 (was 4) — shared hosting (cPanel/LVE) cannot sustain four
+// concurrent Chromium page renders; operators on bigger hosts may still
+// raise PDF_MAX_CONCURRENCY up to the hard cap of 4.
+const configuredRenderLimit = Number(process.env.PDF_MAX_CONCURRENCY ?? 2);
 if (
   !Number.isInteger(configuredRenderLimit) ||
   configuredRenderLimit < 1 ||

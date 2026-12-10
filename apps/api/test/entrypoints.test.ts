@@ -23,13 +23,17 @@ test("A-019: repo-root app.js is the lsnode entry point for the real server", ()
 });
 
 test("A-019: dist-cpanel bundle entry loads the pre-compiled server", () => {
-  const packaged = fs.readFileSync(
-    path.join(root, "dist-cpanel", "app.js"),
+  // dist-cpanel/ is a build artifact (absent in a source tree); its app.js
+  // is a verbatim copy of app.compiled.js made by package-cpanel.mjs, so
+  // pin the source entry + the copy step, and the artifact when present.
+  const packaged = fs.readFileSync(path.join(root, "app.compiled.js"), "utf8");
+  assert.match(packaged, /apps\/api\/dist\/server\.js/);
+  const packager = fs.readFileSync(
+    path.join(root, "scripts", "package-cpanel.mjs"),
     "utf8",
   );
-  assert.match(packaged, /apps\/api\/dist\/server\.js/);
-  assert.ok(
-    fs.existsSync(path.join(root, "scripts", "package-cpanel.mjs")),
-    "package-cpanel.mjs assembles dist-cpanel/",
-  );
+  assert.match(packager, /app\.compiled\.js.*dist-cpanel|copyFileSync\(path\.join\(root, "app\.compiled\.js"\), path\.join\(out, "app\.js"\)\)/s);
+  const artifact = path.join(root, "dist-cpanel", "app.js");
+  if (fs.existsSync(artifact))
+    assert.equal(fs.readFileSync(artifact, "utf8"), packaged);
 });

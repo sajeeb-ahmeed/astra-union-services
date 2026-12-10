@@ -104,6 +104,9 @@ function detailText(
       if (value === true) return choose({ bn: "হ্যাঁ", en: "Yes" });
       if (value === false) return choose({ bn: "না", en: "No" });
       return null;
+    // R36: radio answers (svc23/svc39 হ্যাঁ/না) read as their Bangla
+    // option label in the summary, never the raw stored yes/no.
+    case "radio":
     case "select": {
       const option = field.options?.find((item) => item.value === value);
       // BUG-12 Defect 6: a stored value matching no current option
@@ -242,6 +245,9 @@ export function PayloadDetails({
   payload: Record<string, any>;
 }) {
   const { date: formatDate } = useFormatters();
+  // R36: long heir/family lists collapse to a preview with an explicit
+  // expand control instead of truncating/dominating the summary.
+  const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(new Set());
   const sections = schema.sections
     .map((section) => ({
       section,
@@ -292,7 +298,9 @@ export function PayloadDetails({
               return (
                 <React.Fragment key={row.field.id}>
                   <dt className={wide ? "wide" : undefined}>
-                    {choose(row.field.label)}
+                    {schema.serviceNo === 33 && row.field.id === "correction_type"
+                      ? choose({ bn: "সংশোধনের নথির ধরন", en: "Document to correct" })
+                      : choose(row.field.label)}
                   </dt>
                   <dd
                     className={
@@ -303,6 +311,34 @@ export function PayloadDetails({
                   >
                     {row.field.type === "geography" && row.text === "geography" ? (
                       <GeographyDetailText value={payload[row.field.id]} />
+                    ) : row.field.type === "repeatable" &&
+                      typeof row.text === "string" &&
+                      row.text.split("\n").length > 4 ? (
+                      <>
+                        {expandedRows.has(row.field.id)
+                          ? row.text
+                          : row.text.split("\n").slice(0, 4).join("\n")}
+                        <button
+                          type="button"
+                          className="secondary ax-flow-expand"
+                          aria-expanded={expandedRows.has(row.field.id)}
+                          onClick={() =>
+                            setExpandedRows((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(row.field.id)) next.delete(row.field.id);
+                              else next.add(row.field.id);
+                              return next;
+                            })
+                          }
+                        >
+                          {expandedRows.has(row.field.id)
+                            ? choose({ bn: "কম দেখুন", en: "Show less" })
+                            : choose({
+                                bn: `আরও ${row.text.split("\n").length - 4}টি দেখুন`,
+                                en: `Show ${row.text.split("\n").length - 4} more`,
+                              })}
+                        </button>
+                      </>
                     ) : (
                       row.text
                     )}

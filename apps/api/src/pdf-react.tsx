@@ -65,6 +65,7 @@ import {
   officeLine,
   permanentAddress,
   presentAddress,
+  citizenPrintAddressParts,
   selectLabel,
   tableAge,
   tableRelation,
@@ -1816,6 +1817,9 @@ function renderGFields(
       (f) =>
         isFieldVisible(f, values) &&
         values[f.id] !== undefined &&
+        values[f.id] !== null &&
+        !(typeof values[f.id] === "string" && !(values[f.id] as string).trim()) &&
+        !(Array.isArray(values[f.id]) && !(values[f.id] as unknown[]).length) &&
         !["delivery_language", "language_bn", "language_en", "confirmation", "supporting_documents", "attachments"].includes(f.id) &&
         !(bn && (f.id.endsWith("_en") || /\(English\)$/i.test(f.label.en))) &&
         !(!bn && (f.id.endsWith("_bn") || /\(Bangla\)$/i.test(f.label.bn))),
@@ -2143,9 +2147,11 @@ function premisesLicenceBody(ctx: DocContext, base: CertFamily) {
     <View style={gfStyles.wrap}>
       {/* CERT-REFINE-02: the meta line renders full-width in
           CertificateDocument, above the body/photo row. */}
-      {fields.map((f, i) => (
-        <PremisesRow key={i} field={f} />
-      ))}
+      {fields
+        .filter((f) => present(f.value))
+        .map((f, i) => (
+          <PremisesRow key={i} field={f} />
+        ))}
       {/* CERT-REFINE-02 (R2-21): validity + grant form one 11.5 pt
           closing paragraph, the validity sentence bold. */}
       <Para
@@ -2331,18 +2337,8 @@ function tradeLicenceBody(ctx: DocContext, base: CertFamily) {
       which === "present" && input.citizen.present_same_as_permanent !== false
         ? (input.citizenGeography?.present ?? input.citizenGeography?.permanent)
         : input.citizenGeography?.[which];
-    const free =
-      which === "permanent"
-        ? bn
-          ? input.citizen.address_bn
-          : input.citizen.address_en
-        : input.citizen.present_same_as_permanent === false
-          ? bn
-            ? input.citizen.present_address_bn
-            : input.citizen.present_address_en
-          : bn
-            ? input.citizen.address_bn
-            : input.citizen.address_en;
+    // r36: structured parts from the citizen record (see v7 helper).
+    const addr = citizenPrintAddressParts(input, bn, which);
     const lang = bn ? "bn" : "en";
     // CERT-REFINE-02 (owner refinement round): per-part fallback — a
     // present-address part left empty in the record falls back to the
@@ -2354,7 +2350,12 @@ function tradeLicenceBody(ctx: DocContext, base: CertFamily) {
     const pick = (part: "upazila" | "district" | "division") =>
       parts?.[part]?.[lang] || (which === "present" ? (perm?.[part]?.[lang] ?? "") : "");
     return {
-      free: text(free),
+      holding: bn ? bnDigits(addr.holding) : addr.holding,
+      road: addr.road,
+      village: addr.village || addr.free,
+      postOffice: addr.postOffice,
+      postCode: bn ? bnDigits(addr.postCode) : addr.postCode,
+      thana: addr.thana,
       upazila: pick("upazila"),
       district: pick("district"),
       division: pick("division"),
@@ -2480,12 +2481,13 @@ function tradeLicenceBody(ctx: DocContext, base: CertFamily) {
     </View>
   );
   // ১২: the reference's two-column address sub-table — ten sub-rows,
-  // present | permanent. Only the geography parts exist in the data model
-  // (holding/road/post-office/postcode/thana have no fields — blank).
+  // present | permanent. r36: holding/road/village/post office/postcode/
+  // thana populate from the citizen record's structured parts.
   const presentAddr = addrParts("present");
   const permanentAddr = addrParts("permanent");
   const addrValues = (a: ReturnType<typeof addrParts>) => [
-    "", "", a.free, "", "", "", a.upazila, a.district, a.division, a.country,
+    a.holding, a.road, a.village, a.postOffice, a.postCode, a.thana,
+    a.upazila, a.district, a.division, a.country,
   ];
   const presentVals = addrValues(presentAddr);
   const permanentVals = addrValues(permanentAddr);
@@ -2581,8 +2583,8 @@ function tradeLicenceBody(ctx: DocContext, base: CertFamily) {
           10,
           L.idD,
           present(p.mobile) ? (bn ? bnDigits(p.mobile) : text(p.mobile)) : "",
-          L.idE,
-          text(p.trade_license_email),
+          "",
+          "",
         )}
         {halfRow(
           11,

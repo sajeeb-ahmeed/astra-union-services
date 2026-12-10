@@ -5,6 +5,7 @@ import { fail } from "./models.js";
 import type { Auth } from "./app.js";
 import { normalizeIdentifier } from "./identifiers.js";
 import { createRateLimiter } from "./http-hardening.js";
+import { maskQueueContacts } from "./privacy.js";
 
 /**
  * Phase 6b: public requests to include an office in Astra, reviewed by the platform owner. Accepting a
@@ -94,7 +95,9 @@ ownerInclusionRouter.get(
         status ? [status] : [],
       )
     ).rows;
-    res.json({ items: rows.map(view) });
+    // R36: queue list masked; the decide response below is the
+    // owner's need-to-know detail and keeps the contact.
+    res.json({ items: rows.map((r: any) => maskQueueContacts(view(r))) });
   }),
 );
 ownerInclusionRouter.post(

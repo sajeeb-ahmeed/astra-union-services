@@ -155,6 +155,76 @@ export function resetOtpSessionCountsForTest() {
   sessionOtpTimestamps.clear();
 }
 
+/** R36: issue one mobile OTP challenge (shared by signup + account mobile verify-and-save). */
+export async function sendMobileOtpChallenge(
+  mobile: string,
+  input: { previousChallengeToken?: string; sessionKey?: string } = {},
+): Promise<{ challengeToken: string; expiresAt: unknown; resendAfterSeconds: number }> {
+  if (!otpAvailable())
+    fail(503, "OTP_UNAVAILABLE", "Mobile verification is not enabled on this server.");
+  const now = Date.now();
+  if (input.sessionKey) {
+    const used = recentSessionTimestamps(input.sessionKey, now);
+    if (used.length >= SESSION_HOURLY_LIMIT)
+      fail(
+        429,
+        "OTP_RATE_LIMIT",
+        "এই সেশনে অনেকবার যাচাই কোড চাওয়া হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন। / Too many verification codes requested in this session. Please try again later.",
+      );
+  }
+  const identifier = identifierDigest("mobile", mobile);
+  const recent = (
+    await pool.query(
+      `SELECT count(*) FILTER (WHERE created_at > clock_timestamp() - make_interval(secs => $2))::int AS last_minute,
+              count(*)::int AS last_hour
+         FROM otp_challenges WHERE identifier_digest=$1 AND created_at > clock_timestamp() - interval '1 hour'`,
+      [identifier, RESEND_SECONDS],
+    )
+  ).rows[0];
+  if (recent.last_minute > 0 || recent.last_hour >= HOURLY_LIMIT)
+    fail(
+      429,
+      "OTP_RATE_LIMIT",
+      recent.last_hour >= HOURLY_LIMIT
+        ? "Too many codes for this number. Try again in an hour."
+        : `Wait ${RESEND_SECONDS} seconds before asking for another code.`,
+    );
+  const token = randomToken();
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  if (input.previousChallengeToken) {
+    await pool.query(
+      `UPDATE otp_challenges
+          SET attempts = 5,
+              expires_at = clock_timestamp(),
+              consumed_at = CASE WHEN verified_at IS NOT NULL THEN coalesce(consumed_at, clock_timestamp()) ELSE NULL END
+        WHERE token_hash=$1 AND purpose='signup_mobile' AND consumed_at IS NULL`,
+      [digest(input.previousChallengeToken)],
+    );
+  }
+  const row = (
+    await pool.query(
+      `INSERT INTO otp_challenges(token_hash,purpose,identifier_digest,code_hash,expires_at)
+       VALUES($1,'signup_mobile',$2,$3,clock_timestamp() + make_interval(mins => $4)) RETURNING expires_at`,
+      [digest(token), identifier, codeHash(token, code), CODE_TTL_MINUTES],
+    )
+  ).rows[0];
+  try {
+    await provider!.send({ mobile, code, purpose: "signup_mobile" });
+  } catch (error) {
+    // QA Fix 5 (C-4): a failed delivery refunds the send budget —
+    // the challenge row must not count toward the hourly/resend
+    // limits when no code ever reached the handset.
+    await pool.query("DELETE FROM otp_challenges WHERE token_hash=$1", [digest(token)]);
+    throw error;
+  }
+  if (input.sessionKey) {
+    const used = recentSessionTimestamps(input.sessionKey, now);
+    used.push(now);
+    sessionOtpTimestamps.set(input.sessionKey, used);
+  }
+  return { challengeToken: token, expiresAt: row.expires_at, resendAfterSeconds: RESEND_SECONDS };
+}
+
 export const otpRouter = express.Router();
 const otpLimiter = createRateLimiter({ limit: 20, windowMs: 60_000 });
 otpRouter.get("/auth/otp/status", (_req, res) => {
@@ -165,8 +235,6 @@ otpRouter.post(
   otpLimiter,
   async (req, res, next) => {
     try {
-      if (!otpAvailable())
-        fail(503, "OTP_UNAVAILABLE", "Mobile verification is not enabled on this server.");
       const input = z
         .object({
           mobile: mobileInput,
@@ -178,67 +246,8 @@ otpRouter.post(
       const mobile = normalizeIdentifier("mobile", input.mobile);
       if (!mobile)
         fail(422, "IDENTIFIER_INVALID", "Enter an 11-digit Bangladeshi mobile number starting with 01.");
-      const now = Date.now();
-      if (input.sessionKey) {
-        const used = recentSessionTimestamps(input.sessionKey, now);
-        if (used.length >= SESSION_HOURLY_LIMIT)
-          fail(
-            429,
-            "OTP_RATE_LIMIT",
-            "এই সেশনে অনেকবার যাচাই কোড চাওয়া হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন। / Too many verification codes requested in this session. Please try again later.",
-          );
-      }
-      const identifier = identifierDigest("mobile", mobile);
-      const recent = (
-        await pool.query(
-          `SELECT count(*) FILTER (WHERE created_at > clock_timestamp() - make_interval(secs => $2))::int AS last_minute,
-                  count(*)::int AS last_hour
-             FROM otp_challenges WHERE identifier_digest=$1 AND created_at > clock_timestamp() - interval '1 hour'`,
-          [identifier, RESEND_SECONDS],
-        )
-      ).rows[0];
-      if (recent.last_minute > 0 || recent.last_hour >= HOURLY_LIMIT)
-        fail(
-          429,
-          "OTP_RATE_LIMIT",
-          recent.last_hour >= HOURLY_LIMIT
-            ? "Too many codes for this number. Try again in an hour."
-            : `Wait ${RESEND_SECONDS} seconds before asking for another code.`,
-        );
-      const token = randomToken();
-      const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-      if (input.previousChallengeToken) {
-        await pool.query(
-          `UPDATE otp_challenges
-              SET attempts = 5,
-                  expires_at = clock_timestamp(),
-                  consumed_at = CASE WHEN verified_at IS NOT NULL THEN coalesce(consumed_at, clock_timestamp()) ELSE NULL END
-            WHERE token_hash=$1 AND purpose='signup_mobile' AND consumed_at IS NULL`,
-          [digest(input.previousChallengeToken)],
-        );
-      }
-      const row = (
-        await pool.query(
-          `INSERT INTO otp_challenges(token_hash,purpose,identifier_digest,code_hash,expires_at)
-           VALUES($1,'signup_mobile',$2,$3,clock_timestamp() + make_interval(mins => $4)) RETURNING expires_at`,
-          [digest(token), identifier, codeHash(token, code), CODE_TTL_MINUTES],
-        )
-      ).rows[0];
-      try {
-        await provider!.send({ mobile, code, purpose: "signup_mobile" });
-      } catch (error) {
-        // QA Fix 5 (C-4): a failed delivery refunds the send budget —
-        // the challenge row must not count toward the hourly/resend
-        // limits when no code ever reached the handset.
-        await pool.query("DELETE FROM otp_challenges WHERE token_hash=$1", [digest(token)]);
-        throw error;
-      }
-      if (input.sessionKey) {
-        const used = recentSessionTimestamps(input.sessionKey, now);
-        used.push(now);
-        sessionOtpTimestamps.set(input.sessionKey, used);
-      }
-      res.status(202).json({ challengeToken: token, expiresAt: row.expires_at, resendAfterSeconds: RESEND_SECONDS });
+      const issued = await sendMobileOtpChallenge(mobile, input);
+      res.status(202).json(issued);
     } catch (error) {
       next(error);
     }
@@ -407,6 +416,23 @@ async function checkOtpCode(
   } finally {
     db.release();
   }
+}
+
+/** R36: verify a code for an exact mobile or fail with the standard OTP errors. */
+export async function verifyMobileOtpCodeOrFail(challengeToken: string, code: string, mobile: string) {
+  const outcome = await checkOtpCode(challengeToken, code, mobile);
+  if (outcome.ok) return;
+  if (outcome.exhausted)
+    fail(422, "OTP_ATTEMPTS_EXHAUSTED", "Too many incorrect tries for this code. Ask for a new code.");
+  if (outcome.expired)
+    fail(410, "OTP_EXPIRED", "This code has expired or was used. Ask for a new code.");
+  fail(
+    422,
+    "OTP_INVALID",
+    outcome.remaining > 0
+      ? `The code is not correct. ${outcome.remaining} tries left.`
+      : "The code is not correct. Ask for a new code.",
+  );
 }
 
 /**

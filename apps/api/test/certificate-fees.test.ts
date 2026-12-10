@@ -266,7 +266,8 @@ test("CERT-FEE: a self-registered office is pending, hidden from the public and 
   assert.equal(queue.status, 200, JSON.stringify(queue.body));
   const queued = queue.body.items.find((o: any) => o.id === id);
   assert.ok(queued, "the pending office is in the owner's queue");
-  assert.equal(queued.adminEmail, email);
+  // R36 privacy: owner queue masks contact email (need-to-know detail only).
+  assert.equal(queued.adminEmail, "c***@selfreg.test");
   const noReason = await req("POST", `/owner/tenants/${id}/verification`, { decision: "REJECTED" }, owner);
   assert.equal(noReason.status, 422, "a refusal needs a reason");
   const notOwner = await req("POST", `/owner/tenants/${id}/verification`, { decision: "VERIFIED" }, chair);

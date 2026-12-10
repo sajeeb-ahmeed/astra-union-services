@@ -708,7 +708,12 @@ export type FeeFacts = {
   officeLabelEn?: string;
 };
 
-export function feeSentence(f: FeeFacts, lang: Lang, bothAsked: boolean): string {
+export function feeSentence(f: FeeFacts, lang: Lang, bothAsked: boolean, mode?: ReplyMode): string {
+  // R36: Banglish in -> Banglish (Latin script) out, never Bangla script.
+  if (mode === "banglish") {
+    if (bothAsked) return `${f.serviceEn} Bangla ar English dutoi nile mot ৳${f.both}.`;
+    return `${f.serviceEn}: Bangla ৳${f.bn}, English ৳${f.en}, dutoi nile ৳${f.both}.`;
+  }
   if (lang === "bn") {
     if (bothAsked) return `${f.serviceBn} বাংলা ও ইংরেজি দুটোই নিলে মোট ৳${bnDigits(f.both)}।`;
     return `${f.serviceBn}: বাংলা ৳${bnDigits(f.bn)}, ইংরেজি ৳${bnDigits(f.en)}, দুটোই নিলে ৳${bnDigits(f.both)}।`;
@@ -743,13 +748,13 @@ function numbersNear(text: string, unit: RegExp): number[] {
  * none. A different taka figure, or a denial ("not in the system") next to
  * the card, is replaced by the system's own fee sentence.
  */
-export function enforceFeeConsistency(reply: string, f: FeeFacts | null, lang: Lang, bothAsked: boolean): string {
+export function enforceFeeConsistency(reply: string, f: FeeFacts | null, lang: Lang, bothAsked: boolean, mode?: ReplyMode): string {
   if (!f) return reply;
   const allowed = new Set([f.bn, f.en, f.both, f.officeCredits ?? -1, 0].map((n) => Math.round(n * 100) / 100));
   const said = numbersNear(reply, /টাকা|taka|tk|bdt/);
   const wrong = said.some((n) => !allowed.has(Math.round(n * 100) / 100));
   if (wrong || DENIAL.test(nfc(reply)) || (bothAsked && !said.includes(f.both)))
-    return `${feeSentence(f, lang, bothAsked)}${lang === "bn" ? " আর কিছু জানতে চাইলে বলুন।" : " Anything else you'd like to know?"}`;
+    return `${feeSentence(f, lang, bothAsked, mode)}${mode === "banglish" ? " Ar kichu jante chaile bolun." : lang === "bn" ? " আর কিছু জানতে চাইলে বলুন।" : " Anything else you'd like to know?"}`;
   return reply;
 }
 
@@ -758,11 +763,11 @@ export function enforceFeeConsistency(reply: string, f: FeeFacts | null, lang: L
  * (the card itself is not repeated on a follow-up), the system's fee sentence
  * is added — a fee question is never left without its answer.
  */
-export function ensureFeeAnswered(reply: string, f: FeeFacts | null, lang: Lang, asked: boolean, bothAsked: boolean): string {
+export function ensureFeeAnswered(reply: string, f: FeeFacts | null, lang: Lang, asked: boolean, bothAsked: boolean, mode?: ReplyMode): string {
   if (!f || !asked) return reply;
   const said = numbersNear(reply, /টাকা|taka|tk|bdt/);
   if (said.some((n) => n === f.bn || n === f.en || n === f.both)) return reply;
-  return `${reply}\n${feeSentence(f, lang, bothAsked)}`.trim();
+  return `${reply}\n${feeSentence(f, lang, bothAsked, mode)}`.trim();
 }
 
 /** A3: processing days only from the resolver — any other number of days is corrected. */

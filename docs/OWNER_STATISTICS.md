@@ -17,13 +17,17 @@ only office slugs/names and counts.
 
 ## Date range
 
-- `from` / `to` are UTC calendar days (`YYYY-MM-DD`).
-- The range is **from 00:00 UTC on `from`** (inclusive) to **00:00 UTC
-  the day after `to`** (exclusive).
+- `from` / `to` are Asia/Dhaka calendar days (`YYYY-MM-DD`) — R36,
+  superseding the earlier UTC bounds so owner figures agree with the
+  chairman dashboard and queue, which count Dhaka days.
+- The range is **from 00:00 Asia/Dhaka on `from`** (inclusive) to
+  **00:00 Asia/Dhaka the day after `to`** (exclusive).
 - A missing bound is unbounded. `from` after `to` is rejected (422).
-- All timestamps in the product are stored as `timestamptz`; the
-  comparison is done in UTC, so the same query returns the same
-  numbers regardless of the viewer's timezone.
+- `pending` is the office-waiting partition
+  (SUBMITTED/RESUBMITTED/UNDER_REVIEW/APPROVED); `today` counters are
+  always the current Asia/Dhaka day, independent of the range.
+  `categoryCounts` partitions the 47-service catalog (sums to
+  `totalServices`).
 
 ## Office scope
 
@@ -41,6 +45,6 @@ plus a `TOTAL` row, with the same range and scope as the JSON body.
 ## Implementation
 
 The aggregation is `owner_statistics(from date, to date, tenant uuid)`
-(migration 068), a `SECURITY DEFINER` function: the application role
+(migration 121; originally 068), a `SECURITY DEFINER` function: the application role
 cannot read across tenants (FORCE RLS), so the function runs as the
 migration owner. The API allows it to the owner role only.

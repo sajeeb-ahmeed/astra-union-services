@@ -33,6 +33,7 @@ import {
   payloadGeographyNames,
 } from "./geography.js";
 import { referenceDigits } from "./references.js";
+import { maskCitizenSummary, maskQueueContacts } from "./privacy.js";
 import type { Auth } from "./app.js";
 
 type Req = express.Request & { auth?: Auth };
@@ -175,8 +176,7 @@ partBRouter.get(
         extraMinor: q.system.extraMinor,
         discountMinor: q.discountMinor,
         totalMinor: q.totalMinor,
-        commissionBps: q.commissionBps,
-        commissionMinor: q.commissionMinor,
+        // R36 two-fee model: no legacy commission leg on any fee surface.
         source: q.systemFee.source,
         code: q.code,
         codeError: q.codeError,
@@ -211,10 +211,12 @@ partBRouter.get(
           const s = await chargeSettings(db);
           return {
             platform: { bn: s.platform.labelBn, en: s.platform.labelEn, enabled: s.platform.enabled },
-            office: { bn: s.office.labelBn, en: s.office.labelEn, enabled: s.office.enabled },
+            office: a.role === "citizen" ? null : { bn: s.office.labelBn, en: s.office.labelEn, enabled: s.office.enabled },
           };
         })(),
-        officeCredit: await resolveOfficeCredit(db, a.tenantId, no),
+        // Office-wallet credit is an office-internal charge, never a
+        // citizen fee line (R36): hidden from citizen previews.
+        officeCredit: a.role === "citizen" ? null : await resolveOfficeCredit(db, a.tenantId, no),
         orderPolicyConfigured: Boolean(policy),
         orderPolicy: policy ? camelRow(policy) : null,
         walletBalanceMinor:
@@ -277,7 +279,9 @@ partBRouter.get(
         }
       }
       return candidates.map((c) => {
-        const mapped = citizenRow(c);
+        // R36 picker privacy: masked summary only (full detail stays on
+        // the citizen/application detail the chairman opens).
+        const mapped = maskCitizenSummary(citizenRow(c))!;
         const comp = citizenProfileCompleteness(mapped, {
           geographyRequired: Boolean(tenantRow?.division_code),
         });
@@ -350,7 +354,7 @@ partBRouter.get(
   wrap(async (req, res) => {
     role(req, ["owner"]);
     const status = z.enum(["PENDING", "APPROVED", "REJECTED"]).default("PENDING").parse(req.query.status ?? undefined);
-    const items = (await pool.query("SELECT * FROM owner_wallet_topup_queue($1)", [status])).rows.map(camelRow);
+    const items = (await pool.query("SELECT * FROM owner_wallet_topup_queue($1)", [status])).rows.map((r: any) => maskQueueContacts(camelRow(r)));
     res.json({ items });
   }),
 );
@@ -487,7 +491,7 @@ partBRouter.get(
   wrap(async (req, res) => {
     role(req, ["owner"]);
     const status = z.enum(["PENDING", "APPROVED", "REJECTED"]).default("PENDING").parse(req.query.status ?? undefined);
-    const items = (await pool.query("SELECT * FROM owner_wallet_withdrawal_queue($1)", [status])).rows.map(camelRow);
+    const items = (await pool.query("SELECT * FROM owner_wallet_withdrawal_queue($1)", [status])).rows.map((r: any) => maskQueueContacts(camelRow(r)));
     res.json({ items });
   }),
 );

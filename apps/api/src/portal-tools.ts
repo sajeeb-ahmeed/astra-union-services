@@ -111,7 +111,7 @@ export const protectedToolsRouter = express.Router();
 // profile page can actually complete them. Before this, the page edited only
 // platform_users while completeness read citizens, so saving there never
 // moved the meter and the apply pre-step asked for the same data again.
-const citizenProfileColumns="full_name_bn,full_name_en,date_of_birth,address_bn,address_en,village_bn,village_en,post_office,post_code,birth_place_bn,birth_place_en,religion,weight_kg,height_cm,contact_email,present_address_type,present_post_office,present_post_code,present_ownership_type,marital_status,occupation";
+const citizenProfileColumns="full_name_bn,full_name_en,date_of_birth,address_bn,address_en,village_bn,village_en,post_office,post_code,road_bn,road_en,holding_bn,holding_en,thana,house_name,house_known_as,present_village_bn,present_village_en,present_road_bn,present_road_en,present_holding_bn,present_holding_en,present_thana,birth_place_bn,birth_place_en,religion,weight_kg,height_cm,contact_email,present_address_type,present_post_office,present_post_code,present_ownership_type,marital_status,occupation";
 const citizenCoreFields=(citizen:any)=>citizen?{
   citizenNameBn:citizen.full_name_bn??null,
   citizenNameEn:citizen.full_name_en??null,
@@ -122,6 +122,20 @@ const citizenCoreFields=(citizen:any)=>citizen?{
   villageEn:citizen.village_en??null,
   postOffice:citizen.post_office??null,
   postCode:citizen.post_code??null,
+  roadBn:citizen.road_bn??null,
+  roadEn:citizen.road_en??null,
+  holdingBn:citizen.holding_bn??null,
+  holdingEn:citizen.holding_en??null,
+  thana:citizen.thana??null,
+  houseName:citizen.house_name??null,
+  houseKnownAs:citizen.house_known_as??null,
+  presentVillageBn:citizen.present_village_bn??null,
+  presentVillageEn:citizen.present_village_en??null,
+  presentRoadBn:citizen.present_road_bn??null,
+  presentRoadEn:citizen.present_road_en??null,
+  presentHoldingBn:citizen.present_holding_bn??null,
+  presentHoldingEn:citizen.present_holding_en??null,
+  presentThana:citizen.present_thana??null,
   birthPlaceBn:citizen.birth_place_bn??null,
   birthPlaceEn:citizen.birth_place_en??null,
   religion:citizen.religion??null,
@@ -165,12 +179,12 @@ protectedToolsRouter.get("/profile",wrap(async(req,res)=>{
 const profileDateOfBirth=z.string().regex(/^\d{4}-\d{2}-\d{2}$/,"জন্ম তারিখ দিন। / Enter a date of birth.").refine((v)=>Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v&&v<=new Date().toISOString().slice(0,10)&&v>="1900-01-01","জন্ম তারিখ আজকের বা তার আগের হতে হবে। / Date of birth must be today or earlier.");
 protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
   const a=identity(req);
-  const d=z.object({displayName:text(120,2),nameBn:text(120,0).optional(),phone:z.string().regex(/^(?:01\d{9})?$/).optional(),address:text(1000,0).optional(),geography:geographyInput.optional(),presentAddress:presentAddressInput.optional(),citizenNameEn:z.string().trim().min(2).max(120).optional(),dateOfBirth:profileDateOfBirth.optional(),permanentAddressBn:z.string().trim().min(4).max(500).optional(),permanentAddressEn:z.string().trim().min(4).max(500).optional(),villageBn:z.string().trim().max(150).nullable().optional(),villageEn:z.string().trim().max(150).nullable().optional(),postOffice:z.string().trim().max(80).nullable().optional(),postCode:z.string().trim().max(20).nullable().optional(),birthPlaceBn:z.string().trim().max(150).nullable().optional(),birthPlaceEn:z.string().trim().max(150).nullable().optional(),religion:z.enum(["islam","hindu","christian","buddhist","other"]).nullable().optional(),weightKg:z.coerce.number().min(1).max(400).nullable().optional(),heightCm:z.coerce.number().min(30).max(260).nullable().optional(),contactEmail:z.string().trim().max(160).refine((v)=>!v||/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v),"সঠিক ইমেইল দিন। / Invalid email.").nullable().optional(),presentAddressType:z.enum(["UNION","MUNICIPALITY","CITY_CORPORATION"]).optional(),presentPostOffice:z.string().trim().max(120).nullable().optional(),presentPostCode:z.string().trim().max(20).nullable().optional(),presentOwnershipType:z.enum(["owner","tenant"]).nullable().optional(),maritalStatus:z.string().trim().max(60).nullable().optional(),occupation:z.string().trim().max(120).nullable().optional()}).strict().parse(req.body);
+  const d=z.object({displayName:text(120,2),nameBn:text(120,0).optional(),phone:z.string().regex(/^(?:01\d{9})?$/).optional(),address:text(1000,0).optional(),geography:geographyInput.optional(),presentAddress:presentAddressInput.optional(),citizenNameEn:z.string().trim().min(2).max(120).optional(),dateOfBirth:profileDateOfBirth.optional(),permanentAddressBn:z.string().trim().min(4).max(500).optional(),permanentAddressEn:z.string().trim().min(4).max(500).optional(),villageBn:z.string().trim().max(150).nullable().optional(),villageEn:z.string().trim().max(150).nullable().optional(),postOffice:z.string().trim().max(80).nullable().optional(),postCode:z.string().trim().max(20).nullable().optional(),roadBn:z.string().trim().max(150).nullable().optional(),roadEn:z.string().trim().max(150).nullable().optional(),holdingBn:z.string().trim().max(50).nullable().optional(),holdingEn:z.string().trim().max(50).nullable().optional(),thana:z.string().trim().max(80).nullable().optional(),houseName:z.string().trim().max(150).nullable().optional(),houseKnownAs:z.string().trim().max(150).nullable().optional(),presentVillageBn:z.string().trim().max(150).nullable().optional(),presentVillageEn:z.string().trim().max(150).nullable().optional(),presentRoadBn:z.string().trim().max(150).nullable().optional(),presentRoadEn:z.string().trim().max(150).nullable().optional(),presentHoldingBn:z.string().trim().max(50).nullable().optional(),presentHoldingEn:z.string().trim().max(50).nullable().optional(),presentThana:z.string().trim().max(80).nullable().optional(),birthPlaceBn:z.string().trim().max(150).nullable().optional(),birthPlaceEn:z.string().trim().max(150).nullable().optional(),religion:z.enum(["islam","hindu","christian","buddhist","other"]).nullable().optional(),weightKg:z.coerce.number().min(1).max(400).nullable().optional(),heightCm:z.coerce.number().min(30).max(260).nullable().optional(),contactEmail:z.string().trim().max(160).refine((v)=>!v||/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v),"সঠিক ইমেইল দিন। / Invalid email.").nullable().optional(),presentAddressType:z.enum(["UNION","MUNICIPALITY","CITY_CORPORATION"]).optional(),presentPostOffice:z.string().trim().max(120).nullable().optional(),presentPostCode:z.string().trim().max(20).nullable().optional(),presentOwnershipType:z.enum(["owner","tenant"]).nullable().optional(),maritalStatus:z.string().trim().max(60).nullable().optional(),occupation:z.string().trim().max(120).nullable().optional()}).strict().parse(req.body);
   if((d.geography||d.presentAddress) && (!a.tenantId || a.role!=="citizen")) fail(403,"GEOGRAPHY_PROFILE_UNAVAILABLE","Only citizen profiles can update an address hierarchy.");
   // QAFIX-01: the citizen-only core fields belong to the citizen record.
   // (nameBn is shared: every role keeps it on the account row; for a
   // citizen it is additionally synced to the citizen record below.)
-  const touchesCitizenOnly = d.citizenNameEn!==undefined || d.dateOfBirth!==undefined || d.permanentAddressBn!==undefined || d.permanentAddressEn!==undefined || d.villageBn!==undefined || d.villageEn!==undefined || d.postOffice!==undefined || d.postCode!==undefined || d.birthPlaceBn!==undefined || d.birthPlaceEn!==undefined || d.religion!==undefined || d.weightKg!==undefined || d.heightCm!==undefined || d.contactEmail!==undefined || d.presentAddressType!==undefined || d.presentPostOffice!==undefined || d.presentPostCode!==undefined || d.presentOwnershipType!==undefined || d.maritalStatus!==undefined || d.occupation!==undefined;
+  const touchesCitizenOnly = d.citizenNameEn!==undefined || d.dateOfBirth!==undefined || d.permanentAddressBn!==undefined || d.permanentAddressEn!==undefined || d.villageBn!==undefined || d.villageEn!==undefined || d.postOffice!==undefined || d.postCode!==undefined || d.roadBn!==undefined || d.roadEn!==undefined || d.holdingBn!==undefined || d.holdingEn!==undefined || d.thana!==undefined || d.houseName!==undefined || d.houseKnownAs!==undefined || d.presentVillageBn!==undefined || d.presentVillageEn!==undefined || d.presentRoadBn!==undefined || d.presentRoadEn!==undefined || d.presentHoldingBn!==undefined || d.presentHoldingEn!==undefined || d.presentThana!==undefined || d.birthPlaceBn!==undefined || d.birthPlaceEn!==undefined || d.religion!==undefined || d.weightKg!==undefined || d.heightCm!==undefined || d.contactEmail!==undefined || d.presentAddressType!==undefined || d.presentPostOffice!==undefined || d.presentPostCode!==undefined || d.presentOwnershipType!==undefined || d.maritalStatus!==undefined || d.occupation!==undefined;
   if(touchesCitizenOnly && (!a.tenantId || a.role!=="citizen")) fail(403,"CITIZEN_PROFILE_UNAVAILABLE","Only citizen profiles carry citizen record fields.");
   const touchesCitizenCore = a.role==="citizen" && (touchesCitizenOnly || d.nameBn!==undefined);
   const save=async(db:Pick<typeof pool,'query'>)=>{
@@ -209,6 +223,20 @@ protectedToolsRouter.patch("/profile",wrap(async(req,res)=>{
       put("village_en",nullable(d.villageEn));
       put("post_office",nullable(d.postOffice));
       put("post_code",nullable(d.postCode));
+      put("road_bn",nullable(d.roadBn));
+      put("road_en",nullable(d.roadEn));
+      put("holding_bn",nullable(d.holdingBn));
+      put("holding_en",nullable(d.holdingEn));
+      put("thana",nullable(d.thana));
+      put("house_name",nullable(d.houseName));
+      put("house_known_as",nullable(d.houseKnownAs));
+      put("present_village_bn",nullable(d.presentVillageBn));
+      put("present_village_en",nullable(d.presentVillageEn));
+      put("present_road_bn",nullable(d.presentRoadBn));
+      put("present_road_en",nullable(d.presentRoadEn));
+      put("present_holding_bn",nullable(d.presentHoldingBn));
+      put("present_holding_en",nullable(d.presentHoldingEn));
+      put("present_thana",nullable(d.presentThana));
       put("birth_place_bn",nullable(d.birthPlaceBn));
       put("birth_place_en",nullable(d.birthPlaceEn));
       put("religion",d.religion===undefined?undefined:(d.religion||null));
